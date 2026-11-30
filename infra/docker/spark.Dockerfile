@@ -20,10 +20,11 @@ RUN --mount=type=cache,target=/root/.cache/uv \
     && ln -s "$(python -c 'import pyspark, os; print(os.path.dirname(pyspark.__file__))')" /opt/spark
 # SPARK_HOME là site-packages/pyspark (root) → worker không tạo được $SPARK_HOME/work: dùng thư mục ghi được.
 ENV SPARK_HOME=/opt/spark PATH=/opt/spark/bin:$PATH SPARK_WORKER_DIR=/tmp/spark-work
-# Tải jar Delta (+ phụ thuộc) lúc build rồi chép vào $SPARK_HOME/jars → runtime không cần Internet,
+# Tải jar Delta + connector Kafka cho Structured Streaming (+ phụ thuộc) lúc build rồi chép vào $SPARK_HOME/jars → runtime không cần Internet,
 # không cần spark.jars.packages. Đổi version Delta = đổi pin trong pipelines/*/pyproject.toml rồi build lại.
 RUN python -c "from delta import configure_spark_with_delta_pip as c; from pyspark.sql import SparkSession as S; \
-c(S.builder.master('local[1]').config('spark.jars.ivy','/tmp/ivy').config('spark.hadoop.fs.defaultFS','file:///')).getOrCreate().stop()" \
+c(S.builder.master('local[1]').config('spark.jars.ivy','/tmp/ivy').config('spark.hadoop.fs.defaultFS','file:///'), \
+  extra_packages=['org.apache.spark:spark-sql-kafka-0-10_2.13:4.2.0']).getOrCreate().stop()" \
     && cp /tmp/ivy/jars/*.jar /opt/spark/jars/ && rm -rf /tmp/ivy
 COPY configs/spark/spark-defaults.conf /opt/spark/conf/spark-defaults.conf
 COPY contracts/ /opt/vnstock/contracts/

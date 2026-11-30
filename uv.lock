@@ -3035,6 +3035,9 @@ name = "vnstock-speed"
 version = "0.1.0"
 source = { editable = "pipelines/speed" }
 dependencies = [
+    { name = "kafka-python" },
+    { name = "pymongo" },
+    { name = "vnstock-batch" },
     { name = "vnstock-common" },
 ]
 
@@ -3047,7 +3050,10 @@ spark = [
 [package.metadata]
 requires-dist = [
     { name = "delta-spark", marker = "extra == 'spark'", specifier = "==4.4.1" },
+    { name = "kafka-python", specifier = ">=2.2" },
+    { name = "pymongo", specifier = ">=4.10" },
     { name = "pyspark", marker = "extra == 'spark'", specifier = "==4.2.0" },
+    { name = "vnstock-batch", editable = "pipelines/batch" },
     { name = "vnstock-common", editable = "libs/vnstock-common" },
 ]
 provides-extras = ["spark"]

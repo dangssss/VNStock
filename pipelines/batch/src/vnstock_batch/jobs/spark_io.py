@@ -45,8 +45,9 @@ SPARK_TYPES: dict[str, T.DataType] = {
 }
 
 
-def spark_session(app: str, local: bool = False) -> SparkSession:
-    """In the vnstock/spark image Delta is configured by spark-defaults.conf; ``local`` (tests, laptop) adds it here."""
+def spark_session(app: str, local: bool = False, kafka: bool = False) -> SparkSession:
+    """In the vnstock/spark image Delta (+ Kafka connector) come from spark-defaults.conf and $SPARK_HOME/jars;
+    ``local`` (tests, laptop) adds them here (``kafka``: the Structured Streaming Kafka source)."""
     builder = SparkSession.builder.appName(f"vnstock-{app}")
     if local:
         from delta import configure_spark_with_delta_pip
@@ -58,7 +59,8 @@ def spark_session(app: str, local: bool = False) -> SparkSession:
             .config("spark.sql.session.timeZone", "Asia/Ho_Chi_Minh")
             .config("spark.sql.shuffle.partitions", "2")
             .config("spark.ui.enabled", "false")
-            .config("spark.ui.showConsoleProgress", "false")
+            .config("spark.ui.showConsoleProgress", "false"),
+            extra_packages=["org.apache.spark:spark-sql-kafka-0-10_2.13:4.2.0"] if kafka else None,
         )
     return builder.getOrCreate()
 

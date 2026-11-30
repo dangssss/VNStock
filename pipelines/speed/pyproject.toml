@@ -5,6 +5,9 @@ description = "Speed layer — Spark Structured Streaming: tick → silver.tick 
 requires-python = ">=3.12,<3.13"
 dependencies = [
   "vnstock-common",
+  "vnstock-batch",                 # spark_io (Lake, conform) + quality runner dùng chung với batch
+  "kafka-python>=2.2",
+  "pymongo>=4.10",
 ]
 
 [project.optional-dependencies]
@@ -15,6 +18,7 @@ spark = [
 
 [tool.uv.sources]
 vnstock-common = { workspace = true }
+vnstock-batch = { workspace = true }
 
 [build-system]
 requires = ["hatchling"]

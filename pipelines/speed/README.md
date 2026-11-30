@@ -21,3 +21,18 @@ Speed layer — Spark Structured Streaming: tick → silver.tick + realtime view
 ```bash
 uv run --package vnstock-speed pytest pipelines/speed
 ```
+
+## `streaming` — Spark Structured Streaming
+
+```bash
+python -m vnstock_speed.streaming --local     # laptop: Spark local + Delta + Kafka connector (pip), Kafka/lake theo settings
+uv run pytest pipelines/speed                  # test Spark (cần `uv sync --all-packages --extra spark` + Java)
+```
+
+| Luồng | Mỗi micro-batch (`speed.trigger_interval`) | Ghi |
+|---|---|---|
+| `dnse.tick.v1` | parse theo contract → bỏ trùng `event_id` → `to_silver_tick` (VND, CP, % so tham chiếu, sàn + ngành từ `silver.sector_map`) → bản ghi vi phạm check `error` theo dòng của `silver_tick` → `ops.deadletter.v1` | `silver.tick` (MERGE), Mongo `serving_rt.tick` (TTL `speed.rt_ttl_days`), `serving_rt.rt_symbols` (tick mới nhất/mã, không lùi thời gian) |
+| `dnse.index.v1` | giá trị mới nhất, thay đổi, độ rộng (tăng/giảm/đứng/trần/sàn), chuỗi 1 phút của phiên | `serving_rt.rt_index` |
+
+- Checkpoint ở `lake._checkpoints/speed_*`: khởi động lại đọc tiếp từ offset đã commit; MERGE + upsert nên batch đọc lại vô hại.
+- Trên cluster: `spark.cores.max=1`, executor 512 MB (compose `spark-streaming`) để job batch vẫn chạy được.

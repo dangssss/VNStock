@@ -62,8 +62,10 @@ services:
     restart: unless-stopped
     environment:
       <<: *py-env
+    # 1 core + 512 MB: app streaming chạy suốt, chừa phần còn lại của worker (2 core, 1,5 GB) cho job batch
     command: ["spark-submit", "--master", "spark://spark-master:7077",
               "--conf", "spark.driver.host=spark-streaming",
+              "--conf", "spark.cores.max=1", "--conf", "spark.executor.memory=512m",
               "/opt/venv/lib/python3.12/site-packages/vnstock_speed/streaming/__main__.py"]
     depends_on:
       kafka: {condition: service_healthy}

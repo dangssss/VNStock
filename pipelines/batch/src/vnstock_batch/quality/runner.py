@@ -182,16 +182,32 @@ def run_checks(
     return [run_check(df, c, dataset, now) for c in ruleset.spec["checks"]]
 
 
+def quarantine_condition(ruleset: Contract) -> Column:
+    """Row-level ``error`` checks of a ruleset as one condition: rows where it is false go to quarantine."""
+    cond = F.lit(True)
+    for c in ruleset.spec["checks"]:
+        if c["severity"] == "error" and c["type"] in ("not_null", "regex", "range", "accepted_values", "expression"):
+            if c["type"] == "expression" and (c.get("params") or {}).get("scope"):
+                continue
+            cond = cond & _row_condition(c)
+    return cond
+
+
 def failed_errors(results: list[CheckResult]) -> list[CheckResult]:
     return [r for r in results if not r.passed and r.severity == "error"]
 
 
 def enforce(df: DataFrame, registry: ContractRegistry, dataset: str) -> list[CheckResult]:
-    """Run ``run_on: write`` rulesets before a write; an ``error`` failure raises (the job stops, old data stays)."""
+    """Run ``run_on: write|both`` rulesets before a write. An ``error`` failure in an ``on_failure: block`` ruleset
+    raises (the job stops, old data stays); ``quarantine``/``alert`` rulesets only report (the caller quarantines)."""
     results: list[CheckResult] = []
+    blocking: list[CheckResult] = []
     for rs in rulesets_for(registry, dataset, "write"):
-        results += run_checks(df, rs, registry.dataset(dataset))
-    if errors := failed_errors(results):
+        res = run_checks(df, rs, registry.dataset(dataset))
+        results += res
+        if rs.spec.get("on_failure", "block") == "block":
+            blocking += res
+    if errors := failed_errors(blocking):
         detail = "; ".join(f"{r.name}: {r.failed}/{r.total} {r.samples[:2]}" for r in errors)
         raise QualityError(f"{dataset} blocked by data quality: {detail}")
     return results
