@@ -3,13 +3,13 @@
 
 from __future__ import annotations
 
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, datetime, time, timedelta
 
 import mongomock
 import pytest
 from fastapi.testclient import TestClient
 
-from vnstock_api import deps
+from vnstock_api import calc, deps
 from vnstock_api.main import app
 
 KEY = {"X-API-Key": "k"}
@@ -36,9 +36,13 @@ def client(monkeypatch):
     monkeypatch.setenv("API_KEY", "k")
     mc = mongomock.MongoClient(tz_aware=True)
     deps.set_handles(mc, FakeES())
-    today = deps.now_vn().date().isoformat()
+    # data belongs to the latest session (before 9:00 or on a weekend that is an earlier day): tests must not depend
+    # on the hour they run (CI at 00:04 VN found it)
+    session = calc.last_session_day(deps.now_vn())
+    today = session.isoformat()
+    in_session = datetime.combine(session, time(10, 0), deps.VN).astimezone(UTC)
     b, rt, a = mc["serving_batch"], mc["serving_rt"], mc["app"]
-    computed = NOW - timedelta(minutes=10)
+    computed = in_session - timedelta(minutes=10)
     b["sectors"].insert_many([{"_id": "FPT", "name": "CTCP FPT", "exchange": "HOSE", "sector": "Phần mềm"},
                               {"_id": "HPG", "name": "CTCP Tập đoàn Hòa Phát", "exchange": "HOSE", "sector": "Thép"},
                               {"_id": "VNM", "name": "CTCP Sữa Việt Nam", "exchange": "HOSE", "sector": "Thực phẩm"}])  # fmt: skip
@@ -50,7 +54,7 @@ def client(monkeypatch):
                                          "computed_at": computed, "name": None, "exchange": "HOSE", "sector": None})  # fmt: skip
         b["bars_1d"].insert_one({"_id": f"{sym}|{today}", "symbol": sym, "trade_date": today, "open_vnd": close, "high_vnd": close,
                                  "low_vnd": close, "close_vnd": close, "volume_shares": vol})  # fmt: skip
-    rt["rt_symbols"].insert_one({"_id": "HPG", "symbol": "HPG", "ts": NOW - timedelta(minutes=1), "as_of": NOW, "match_price_vnd": 21_000,
+    rt["rt_symbols"].insert_one({"_id": "HPG", "symbol": "HPG", "ts": in_session, "as_of": in_session, "match_price_vnd": 21_000,
                                  "ref_price_vnd": 19_900, "pct_change": 5.53, "total_volume_shares": 12_000_000,
                                  "total_value_vnd": 252_000_000_000, "ceiling_price_vnd": 21_290, "floor_price_vnd": 18_510})  # fmt: skip
     rt["tick"].insert_many([{"symbol": "HPG", "ts": NOW - timedelta(seconds=s), "match_price_vnd": 21_000 - s, "match_volume_shares": 100}

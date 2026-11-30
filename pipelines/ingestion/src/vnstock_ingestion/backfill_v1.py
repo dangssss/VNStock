@@ -169,12 +169,43 @@ class WebHdfsSource:
         return self._get(f"{self.root}/{path}", "OPEN")
 
 
-def payloads(data: bytes) -> Iterator[Any]:
-    for p in pq.read_table(io.BytesIO(data), columns=["payload"]).column("payload").to_pylist():
-        try:
-            yield json.loads(p)
-        except (TypeError, ValueError):
-            yield None
+BATCH_ROWS = 5_000  # rows decoded at a time and records in flight before a flush (memory + backpressure)
+
+
+def payloads(data: bytes, batch_rows: int = BATCH_ROWS) -> Iterator[Any]:
+    """Payloads of one v1 Parquet file, decoded batch by batch (a tick file is ~1 GB of JSON once decoded)."""
+    for batch in pq.ParquetFile(io.BytesIO(data)).iter_batches(batch_size=batch_rows, columns=["payload"]):
+        for p in batch.column(0).to_pylist():
+            try:
+                yield json.loads(p)
+            except (TypeError, ValueError):
+                yield None
+
+
+class CheckedProducer:
+    """Wrap a kafka-python producer so delivery failures are counted: ``flush()`` does not raise on them, and a file
+    with lost messages must not be marked as replayed."""
+
+    def __init__(self, producer: Any) -> None:
+        self.producer = producer
+        self.failed = 0
+
+    def _fail(self, exc: Exception) -> None:
+        self.failed += 1
+        if self.failed in (1, 100) or self.failed % 10_000 == 0:
+            log.error("Kafka delivery failed (%d so far): %s", self.failed, exc)
+
+    def send(self, topic: str, key: Any = None, value: Any = None) -> Any:
+        fut = self.producer.send(topic, key=key, value=value)
+        if hasattr(fut, "add_errback"):
+            fut.add_errback(self._fail)
+        return fut
+
+    def flush(self) -> None:
+        self.producer.flush()
+
+    def close(self) -> None:
+        self.producer.close()
 
 
 # ── replay ────────────────────────────────────────────────────────────
@@ -190,13 +221,22 @@ class Backfill:
 
     def replay_file(self, stream: str, path: str) -> dict:
         c: Counter[str] = Counter()
+        producer = self.router.producer
+        failed_before = getattr(producer, "failed", 0)
+        in_flight = 0
         for payload in payloads(self.source.read(path)):
             recs = records(stream, payload)
             if not recs:
                 c["skipped"] += 1
             for dataset, key, rec in recs:
                 c["sent" if self.router.send(dataset, key, rec) else "deadletter"] += 1
-        self.router.producer.flush()
+                in_flight += 1
+            if in_flight >= BATCH_ROWS:  # backpressure: never let the client buffer the whole file
+                producer.flush()
+                in_flight = 0
+        producer.flush()
+        if (lost := getattr(producer, "failed", 0) - failed_before) > 0:
+            raise RuntimeError(f"{path}: {lost} messages not delivered to Kafka — not marked as replayed, run again")
         if self.done is not None:
             self.done.update_one({"_id": path}, {"$set": {"at": datetime.now(UTC), **c}}, upsert=True)
         self.counts.update(c)
@@ -239,7 +279,7 @@ def main(argv: list[str] | None = None) -> int:
         done = MongoClient(uri, serverSelectionTimeoutMS=5000)[settings["serving"]["mongo"]["databases"]["ops"]][
             "backfill_v1"
         ]
-    producer = kafka_producer(settings, "backfill-v1", max_request_size=4 * 1024 * 1024)
+    producer = CheckedProducer(kafka_producer(settings, "backfill-v1", max_request_size=4 * 1024 * 1024))
     result = Backfill(source, ContractRouter(producer, "pipelines/ingestion/backfill_v1"), done).run(
         args.streams or list(STREAMS)
     )

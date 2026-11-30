@@ -148,3 +148,50 @@ def test_replay_local_copy_is_idempotent(tmp_path: Path):
         "tick/dt=2026-11-25/part-20261125100000-aaaa.parquet",
     ]
     assert Backfill(LocalSource(str(tmp_path)), router(), done).run(["tick", "bars", "news"]) == {}  # already done
+
+
+def test_payloads_are_read_in_batches(tmp_path: Path):
+    from vnstock_ingestion.backfill_v1 import payloads
+
+    write_v1(tmp_path, "tick", "2026-11-25", [V1_TICK] * 7)
+    data = next((tmp_path / "tick").glob("dt=*/*.parquet")).read_bytes()
+    assert len(list(payloads(data, batch_rows=3))) == 7
+
+
+class FailingFuture:
+    def __init__(self, ok: bool) -> None:
+        self.ok = ok
+
+    def add_errback(self, fn) -> None:
+        if not self.ok:
+            fn(RuntimeError("NotLeaderForPartitionError"))
+
+
+class FlakyKafka:
+    def __init__(self, fail_every: int) -> None:
+        self.n, self.fail_every = 0, fail_every
+
+    def send(self, topic, key=None, value=None):
+        self.n += 1
+        return FailingFuture(self.n % self.fail_every != 0)
+
+    def flush(self) -> None:
+        pass
+
+
+def test_lost_messages_keep_the_file_unmarked(tmp_path: Path):
+    """kafka-python's flush() does not raise on failed batches: the file must stay 'to do' (found replaying v1)."""
+    import pytest
+
+    from vnstock_ingestion.backfill_v1 import CheckedProducer
+
+    write_v1(tmp_path, "tick", "2026-11-25", [V1_TICK] * 4)
+    done = Done()
+    bf = Backfill(LocalSource(str(tmp_path)), ContractRouter(CheckedProducer(FlakyKafka(fail_every=2)), "test"), done)
+    with pytest.raises(RuntimeError, match="2 messages not delivered"):
+        bf.run(["tick"])
+    assert done.docs == {}
+    ok = Backfill(
+        LocalSource(str(tmp_path)), ContractRouter(CheckedProducer(FlakyKafka(fail_every=10**9)), "test"), done
+    )
+    assert ok.run(["tick"]) == {"sent": 4} and len(done.docs) == 1
