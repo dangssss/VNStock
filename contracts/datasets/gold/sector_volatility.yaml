@@ -3,7 +3,7 @@ kind: Dataset
 metadata:
   name: gold.sector_volatility
   layer: gold
-  version: 1.0.0
+  version: 1.0.1
   owner: data-analysis
   consumers: [data-science]
   status: draft
@@ -11,7 +11,9 @@ metadata:
 spec:
   upstream: [gold.bars_1d]
   producer: pipelines/batch/jobs/volatility
-  storage: {system: hdfs-delta, location: /lake/gold/sector_volatility, partition_by: [trade_date], write_mode: overwrite}
+  # không partition: ~22 ngành × mỗi ngày GD từ 2000 ≈ 130k dòng; partition theo ngày = ~6.000 thư mục file tí hon,
+  # tính lại toàn bộ làm executor 1 GB nghẽn (đo 30/11/2026)
+  storage: {system: hdfs-delta, location: /lake/gold/sector_volatility, write_mode: overwrite}
   serving:
     - {system: parquet, target: /lake/exports/gold/sector_volatility, refresh: daily}
   primary_key: [sector, trade_date]

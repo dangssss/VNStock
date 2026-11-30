@@ -1,0 +1,225 @@
+"""Batch views on a local Spark + Delta (skipped where pyspark / Java are not installed, e.g. CI's lint job).
+
+Run locally: ``uv sync --all-packages --extra spark && uv run pytest pipelines/batch/tests/test_jobs_spark.py``.
+"""
+
+from __future__ import annotations
+
+import math
+import shutil
+from datetime import date, datetime, timedelta
+from pathlib import Path
+from zoneinfo import ZoneInfo
+
+import pytest
+
+pytest.importorskip("pyspark")
+pytest.importorskip("delta")
+if not shutil.which("java"):
+    pytest.skip("no Java runtime", allow_module_level=True)
+
+from pyspark.sql import functions as F  # noqa: E402, N812
+
+from vnstock_batch.jobs import views  # noqa: E402
+from vnstock_batch.jobs.spark_io import Lake, conform, spark_session  # noqa: E402
+from vnstock_common.contracts import load_registry  # noqa: E402
+
+REG = load_registry()
+VN = ZoneInfo("Asia/Ho_Chi_Minh")
+UTC = ZoneInfo("UTC")
+
+
+@pytest.fixture(scope="module")
+def spark():
+    s = spark_session("tests", local=True)
+    s.sparkContext.setLogLevel("ERROR")
+    yield s
+    s.stop()
+
+
+@pytest.fixture()
+def lake(spark, tmp_path: Path) -> Lake:
+    settings = {"lake": {"uri": f"file://{tmp_path}"}, "serving": {"mongo": {"uri_env": "NO_MONGO_FOR_TESTS"}}}
+    return Lake(spark, settings, REG)
+
+
+def ts(d: date, hh: int = 0) -> datetime:
+    return datetime(d.year, d.month, d.day, hh, tzinfo=UTC)
+
+
+def bronze_bars(spark, rows):
+    cols = "symbol string, resolution string, kind string, bar_time timestamp, open double, high double, low double, "
+    cols += "close double, volume long, asset_type string, run_id string, ingest_time timestamp, trade_date date"
+    return spark.createDataFrame(rows, cols)
+
+
+def days(n: int, start: date = date(2026, 10, 1)) -> list[date]:
+    out, d = [], start
+    while len(out) < n:
+        if d.weekday() < 5:
+            out.append(d)
+        d += timedelta(days=1)
+    return out
+
+
+def bar(sym, d, close, volume=1000, ingest_h=10, kind="history", asset="STOCK"):
+    return (sym, "1D", kind, ts(d), close, close * 1.01, close * 0.99, close, volume, asset, "r", ts(d, ingest_h), d)
+
+
+def test_session_fraction():
+    d = date(2026, 11, 30)
+    assert views.session_fraction(d, datetime(2026, 11, 30, 8, 0, tzinfo=VN)) == views.MIN_SESSION_FRACTION
+    assert views.session_fraction(d, datetime(2026, 11, 30, 11, 30, tzinfo=VN)) == pytest.approx(150 / 255)
+    assert views.session_fraction(d, datetime(2026, 11, 30, 12, 15, tzinfo=VN)) == pytest.approx(150 / 255)
+    assert views.session_fraction(d, datetime(2026, 11, 30, 15, 0, tzinfo=VN)) == 1.0
+    assert views.session_fraction(d, datetime(2026, 12, 1, 10, 0, tzinfo=VN)) == 1.0
+
+
+def test_sector_map_uses_latest_snapshots(spark):
+    sectors = spark.createDataFrame(
+        [
+            ("FPT", "1", "cong-nghe", "Công nghệ", 10, date(2026, 11, 22), "r1", ts(date(2026, 11, 22))),
+            ("FPT", "2", "old", "Cũ", 10, date(2026, 11, 15), "r0", ts(date(2026, 11, 15))),
+            ("HPG", "3", "thep", "Thép", 5, date(2026, 11, 22), "r1", ts(date(2026, 11, 22))),
+            ("XYZ", "3", "thep", "Thép", 5, date(2026, 11, 22), "r1", ts(date(2026, 11, 22))),
+        ],
+        "symbol string, sector_id string, sector_slug string, sector_name string, sector_size int, "
+        "snapshot_date date, run_id string, ingest_time timestamp",
+    )
+    instruments = spark.createDataFrame(
+        [
+            ("FPT", "STO", "ST", date(2026, 11, 30)),
+            ("HPG", "STX", "ST", date(2026, 11, 30)),
+            ("XYZ", "DVX", "FU", date(2026, 11, 30)),
+        ],
+        "symbol string, marketId string, securityGroupId string, snapshot_date date",
+    ).withColumn("ingest_time", F.current_timestamp())
+    rows = {r.symbol: r for r in views.sector_map(sectors, instruments).collect()}
+    assert sorted(rows) == ["FPT", "HPG"]
+    assert rows["FPT"].sector == "Công nghệ" and rows["FPT"].exchange == "HOSE" and rows["HPG"].exchange == "HNX"
+
+
+def test_bars_1d_latest_ingest_wins_and_converts_units(spark):
+    d1, d2 = days(2)
+    raw = bronze_bars(
+        spark,
+        [
+            bar("FPT", d1, 100.0),
+            bar("FPT", d2, 110.0, ingest_h=9, kind="snapshot"),
+            bar("FPT", d2, 105.5, ingest_h=12),  # later ingest (history, adjusted) wins
+            bar("VNINDEX", d2, 1687.0, asset="INDEX"),
+            ("FPT", "1m", "snapshot", ts(d2), 1.0, 1.0, 1.0, 1.0, 1, "STOCK", "r", ts(d2), d2),
+        ],
+    )
+    sectors = spark.createDataFrame([("FPT", "HOSE", "Công nghệ")], "symbol string, exchange string, sector string")
+    rows = {r.trade_date: r for r in views.bars_1d(raw, sectors).collect()}
+    assert sorted(rows) == [d1, d2]
+    r = rows[d2]
+    assert r.close_vnd == 105_500 and r.volume_shares == 1000 and r.value_vnd == 105_500_000
+    assert r.pct_change == 5.5 and r.sector == "Công nghệ" and r.year == d2.year
+    assert [x.trade_date for x in views.bars_1d(raw, sectors, since=d2).collect()] == [d2]
+
+
+def gold_bars(spark, closes: dict[str, list[float]], volumes=None, sector="Thép"):
+    rows = []
+    for sym, cs in closes.items():
+        for i, (d, c) in enumerate(zip(days(len(cs)), cs, strict=True)):
+            v = (volumes or {}).get(sym, [1000] * len(cs))[i]
+            rows.append((sym, d, d.year, "HOSE", sector, int(c), int(c), int(c), int(c), v, int(c) * v, None))
+    return spark.createDataFrame(
+        rows,
+        "symbol string, trade_date date, year int, exchange string, sector string, open_vnd long, high_vnd long, "
+        "low_vnd long, close_vnd long, volume_shares long, value_vnd long, pct_change double",
+    )
+
+
+def test_market_snapshot(spark):
+    closes = [10_000 + 100 * i for i in range(25)]
+    closes[-1] = 9_000  # last day: drops, not ATH
+    vols = [1000] * 24 + [3000]
+    bars = gold_bars(spark, {"HPG": closes, "NEW": [5_000] * 25}, {"HPG": vols})
+    day = days(25)[-1]
+    refs = spark.createDataFrame(
+        [("HPG", 12.4, day, ts(day, 1)), ("HPG", 99.0, day - timedelta(days=1), ts(day, 1))],
+        "symbol string, basicPrice double, trade_date date, ingest_time timestamp",
+    )
+    rows = {r.symbol: r for r in views.market_snapshot(bars, refs, day, fraction=0.5).collect()}
+    h = rows["HPG"]
+    assert h.trade_date == day and h.close_vnd == 9_000
+    assert h.pct_change == round((9_000 / 12_400 - 1) * 100, 2)  # vs official reference, not previous close
+    assert h.pct_change_7d == round((9_000 / closes[-8] - 1) * 100, 2)
+    assert h.avg_volume_20d == 1000 and h.volume_ratio == 6.0  # 3000 shares at half session ⇒ 6× pace
+    assert h.is_ath is False and rows["NEW"].is_ath is True
+    assert rows["NEW"].pct_change == 0.0  # no reference that day → previous close
+
+
+def test_sector_volatility(spark):
+    up = [10_000 * (1.01**i) for i in range(30)]  # constant log-return ⇒ stdev 0
+    zigzag = [10_000 * (1.02 if i % 2 else 0.98) for i in range(30)]
+    bars = gold_bars(spark, {"A": up, "B": zigzag})
+    rows = sorted(views.sector_volatility(bars).collect(), key=lambda r: r.trade_date)
+    assert len(rows) == 30 - 20  # first value needs 20 returns = 21 closes
+    last = rows[-1]
+    assert last.n_symbols == 2 and last.sector == "Thép"
+    lr = [math.log(int(zigzag[i]) / int(zigzag[i - 1])) for i in range(10, 30)]
+    mean = sum(lr) / 20
+    vol_b = math.sqrt(sum((x - mean) ** 2 for x in lr) / 19) * math.sqrt(252) * 100
+    assert last.volatility_20d == pytest.approx(vol_b / 2, abs=0.05)  # A contributes ~0
+    assert last.return_20d == pytest.approx(
+        ((int(up[29]) / int(up[9]) - 1) * 100 + (int(zigzag[29]) / int(zigzag[9]) - 1) * 100) / 2, abs=1e-3
+    )
+
+
+def test_lake_write_modes(lake, spark):
+    bars = gold_bars(spark, {"HPG": [10_000, 10_100]})
+    lake.write(bars, "gold.bars_1d")  # merge, first run creates
+    lake.write(bars.withColumn("close_vnd", bars.close_vnd + 1), "gold.bars_1d")  # same keys → updated, not added
+    out = lake.read("gold.bars_1d").orderBy("trade_date").collect()
+    assert [r.close_vnd for r in out] == [10_001, 10_101]
+    assert lake.read("gold.bars_1d").columns == [f["name"] for f in REG.dataset("gold.bars_1d").spec["schema"]]
+
+    d1, d2 = days(2)
+    snap = conform(views.market_snapshot(bars, lake.empty("bronze.dnse_refs"), d1), REG.dataset("gold.market_snapshot"))
+    lake.write(snap, "gold.market_snapshot", replace_where=f"trade_date = '{d1}'")
+    lake.write(
+        views.market_snapshot(bars, lake.empty("bronze.dnse_refs"), d2),
+        "gold.market_snapshot",
+        replace_where=f"trade_date = '{d2}'",
+    )
+    lake.write(
+        views.market_snapshot(bars, lake.empty("bronze.dnse_refs"), d2),
+        "gold.market_snapshot",
+        replace_where=f"trade_date = '{d2}'",
+    )
+    assert sorted(r.trade_date for r in lake.read("gold.market_snapshot").collect()) == [d1, d2]
+
+    assert lake.export_parquet("gold.bars_1d")[0].endswith("/lake/exports/gold/bars_1d")
+    assert spark.read.parquet(lake.root + "/lake/exports/gold/bars_1d").count() == 2
+    assert lake.to_mongo(bars, "gold.market_snapshot") == 0  # no MONGO_URI → skipped
+    assert lake.read("gold.sector_volatility").count() == 0  # missing table → empty frame with contract schema
+
+
+def test_jobs_end_to_end_and_compact(lake, spark):
+    d = days(30)
+    raw = bronze_bars(
+        spark,
+        [
+            bar(s, x, 10.0 + i * (0.1 if s == "FPT" else -0.05), 1000 + i)
+            for s in ("FPT", "HPG")
+            for i, x in enumerate(d)
+        ],
+    )
+    raw.write.format("delta").partitionBy("resolution", "trade_date").save(lake.uri("bronze.dnse_bars"))
+    for x in d[:3]:  # several small appends, like the sink
+        ref = spark.createDataFrame(
+            [("FPT", 10.0, x, ts(x, 1))], "symbol string, basicPrice double, trade_date date, ingest_time timestamp"
+        )
+        ref.write.mode("append").format("delta").save(lake.uri("bronze.dnse_refs"))
+    assert views.job_sectors(lake)["symbols"] == 0  # no sector snapshots yet → empty map, jobs still run
+    assert views.job_bars(lake)["rows"] == 60
+    res = views.job_market(lake)
+    assert res["trade_date"] == d[-1].isoformat() and res["rows"] == 2
+    assert views.job_volatility(lake)["rows"] == 0  # sectors unknown → no sector rows
+    compact = views.job_compact(lake, retain_hours=168)
+    assert compact["bronze.dnse_refs"]["removed"] == 3 and compact["bronze.dnse_refs"]["added"] == 1
+    assert set(compact) >= {"bronze.dnse_bars", "gold.bars_1d", "gold.market_snapshot", "silver.sector_map"}

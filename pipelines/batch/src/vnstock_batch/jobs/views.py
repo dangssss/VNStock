@@ -1,0 +1,239 @@
+"""Batch views (Spark): pure DataFrame transforms + the jobs that read/write them through ``Lake``.
+
+Port of archive/v1-poc:batch/views.py. The Lambda rule is unchanged: a view is a function of ALL raw data, recomputed
+(not incremented), and the latest ingest of a bar wins (DNSE adjusts history after ex-dates).
+
+    sectors     bronze.dnse_sectors ⋈ bronze.dnse_instruments            → silver.sector_map (+ Mongo sectors)
+    bars        bronze.dnse_bars (1D, stocks) ⋈ silver.sector_map         → gold.bars_1d (+ Parquet export)
+    market      gold.bars_1d + bronze.dnse_refs of the day               → gold.market_snapshot (+ Mongo)
+    volatility  gold.bars_1d                                              → gold.sector_volatility (+ Parquet export)
+    compact     every Delta table in contracts                            → OPTIMIZE + VACUUM (7 days)
+
+Units: bronze keeps DNSE units (price in thousand VND); gold is in VND / shares (docs/02-data-layer §3).
+v1 jobs not ported as such: ``stats`` (ATH, 20-day volume) and ``daily`` (session summary) are columns of
+gold.market_snapshot; ``refs`` is read directly from bronze; ``bars`` → Mongo export waits for the API port.
+"""
+
+from __future__ import annotations
+
+import logging
+import math
+from datetime import date, datetime, time, timedelta
+from typing import Any
+from zoneinfo import ZoneInfo
+
+from pyspark.sql import DataFrame, Window
+from pyspark.sql import functions as F  # noqa: N812 (PySpark convention)
+
+from vnstock_batch.jobs.spark_io import Lake
+
+log = logging.getLogger(__name__)
+VN = ZoneInfo("Asia/Ho_Chi_Minh")
+EXCHANGES = {"STO": "HOSE", "STX": "HNX", "UPX": "UPCOM"}
+PRICE_UNIT = 1_000  # bronze price: thousand VND
+SESSION = ((time(9, 0), time(11, 30)), (time(13, 0), time(14, 45)))  # continuous + ATC, HOSE
+SESSION_MINUTES = sum((e.hour * 60 + e.minute) - (s.hour * 60 + s.minute) for s, e in SESSION)
+MIN_SESSION_FRACTION = 0.05  # first minutes: do not divide by ~0
+
+
+def latest_by(df: DataFrame, keys: list[str], order: str = "ingest_time") -> DataFrame:
+    w = Window.partitionBy(*keys).orderBy(F.col(order).desc_nulls_last())
+    return df.withColumn("_rn", F.row_number().over(w)).where("_rn = 1").drop("_rn")
+
+
+def latest_snapshot(df: DataFrame, col: str = "snapshot_date") -> DataFrame:
+    last = df.agg(F.max(col)).first()[0]
+    return df.where(F.col(col) == F.lit(last)) if last is not None else df.limit(0)
+
+
+def exchange_of(market_id: Any) -> Any:
+    expr = F.lit(None).cast("string")
+    for mid, name in EXCHANGES.items():
+        expr = F.when(market_id == mid, name).otherwise(expr)
+    return expr
+
+
+def session_fraction(day: date, now: datetime | None = None) -> float:
+    """Share of the trading session elapsed on ``day`` at ``now`` (1.0 once it is over, or for a past day)."""
+    now = (now or datetime.now(VN)).astimezone(VN)
+    if now.date() != day:
+        return 1.0
+    minutes = now.hour * 60 + now.minute
+    done = 0
+    for s, e in SESSION:
+        start, end = s.hour * 60 + s.minute, e.hour * 60 + e.minute
+        done += max(0, min(minutes, end) - start)
+    return max(MIN_SESSION_FRACTION, min(1.0, done / SESSION_MINUTES))
+
+
+# ── transforms ────────────────────────────────────────────────────────
+def sector_map(sectors: DataFrame, instruments: DataFrame) -> DataFrame:
+    """Latest DNSE sector snapshot, one row per listed symbol, exchange from the latest instruments."""
+    sec = latest_by(latest_snapshot(sectors), ["symbol"])
+    ins = latest_by(latest_snapshot(instruments), ["symbol"]).select(
+        "symbol", exchange_of(F.col("marketId")).alias("exchange")
+    )
+    updated = sec.agg(F.max("ingest_time")).first()[0]
+    return (
+        sec.join(ins, "symbol")
+        .where(F.col("exchange").isNotNull())
+        .select(
+            "symbol",
+            "exchange",
+            "sector_id",
+            F.col("sector_name").alias("sector"),
+            F.lit(None).cast("string").alias("sub_sector"),
+            F.lit(updated).cast("timestamp").alias("updated_at"),
+        )
+    )
+
+
+def bars_1d(bars: DataFrame, sectors: DataFrame, since: date | None = None) -> DataFrame:
+    """bronze.dnse_bars → one daily bar per (stock, trade_date) in VND, latest ingest wins, % vs previous close."""
+    b = latest_by(
+        bars.where((F.col("resolution") == "1D") & (F.col("asset_type") == "STOCK")), ["symbol", "trade_date"]
+    )
+    w = Window.partitionBy("symbol").orderBy("trade_date")
+
+    def vnd(c: str) -> Any:
+        return F.round(F.col(c) * PRICE_UNIT).cast("long")
+
+    out = (
+        b.select(
+            "symbol",
+            "trade_date",
+            vnd("open").alias("open_vnd"),
+            vnd("high").alias("high_vnd"),
+            vnd("low").alias("low_vnd"),
+            vnd("close").alias("close_vnd"),
+            F.col("volume").cast("long").alias("volume_shares"),
+        )
+        .withColumn("year", F.year("trade_date"))
+        .withColumn("value_vnd", (F.col("close_vnd") * F.col("volume_shares")).cast("long"))
+        .withColumn("pct_change", F.round((F.col("close_vnd") / F.lag("close_vnd").over(w) - 1) * 100, 2))
+        .join(sectors.select("symbol", "exchange", "sector"), "symbol", "left")
+    )
+    return out.where(F.col("trade_date") >= F.lit(since)) if since else out
+
+
+def market_snapshot(bars: DataFrame, refs: DataFrame, day: date, fraction: float = 1.0) -> DataFrame:
+    """One row per stock for ``day``: close, % vs reference, 7-session %, volume vs its 20-session average, ATH."""
+    w = Window.partitionBy("symbol").orderBy("trade_date")
+    prev20 = w.rowsBetween(-20, -1)
+    hist = (
+        bars.where(F.col("trade_date") <= F.lit(day))
+        .withColumn("prev_close", F.lag("close_vnd").over(w))
+        .withColumn("close_7", F.lag("close_vnd", 7).over(w))
+        .withColumn("avg20", F.avg("volume_shares").over(prev20))
+        .withColumn("n20", F.count("volume_shares").over(prev20))
+        .withColumn("max_prev_close", F.max("close_vnd").over(w.rowsBetween(Window.unboundedPreceding, -1)))
+    )
+    ref = latest_by(refs.where(F.col("trade_date") == F.lit(day)), ["symbol"]).select(
+        "symbol", F.round(F.col("basicPrice") * PRICE_UNIT).cast("long").alias("ref_vnd")
+    )
+    avg20 = F.when(F.col("n20") >= 5, F.col("avg20"))
+    ref_price = F.coalesce(F.col("ref_vnd"), F.col("prev_close"))
+    return (
+        hist.where(F.col("trade_date") == F.lit(day))
+        .join(ref, "symbol", "left")
+        .select(
+            "symbol",
+            "trade_date",
+            "exchange",
+            "sector",
+            "close_vnd",
+            F.round((F.col("close_vnd") / ref_price - 1) * 100, 2).alias("pct_change"),
+            F.round((F.col("close_vnd") / F.col("close_7") - 1) * 100, 2).alias("pct_change_7d"),
+            "volume_shares",
+            "value_vnd",
+            F.round(avg20, 0).alias("avg_volume_20d"),
+            F.round(F.col("volume_shares") / F.lit(fraction) / avg20, 2).alias("volume_ratio"),
+            (F.col("close_vnd") >= F.coalesce(F.col("max_prev_close"), F.col("close_vnd"))).alias("is_ath"),
+        )
+    )
+
+
+def sector_volatility(bars: DataFrame) -> DataFrame:
+    """Per sector and day: mean of each stock's 20-session log-return stdev (× √252, %) and 20-session return."""
+    w = Window.partitionBy("symbol").orderBy("trade_date")
+    w20 = w.rowsBetween(-19, 0)
+    per_symbol = (
+        bars.where(F.col("sector").isNotNull() & (F.col("close_vnd") > 0))
+        .withColumn("lr", F.log(F.col("close_vnd") / F.lag("close_vnd").over(w)))
+        .withColumn("n", F.count("lr").over(w20))
+        .withColumn("vol", F.when(F.col("n") == 20, F.stddev_samp("lr").over(w20) * math.sqrt(252) * 100))
+        .withColumn("ret", (F.col("close_vnd") / F.lag("close_vnd", 20).over(w) - 1) * 100)
+        .where(F.col("vol").isNotNull())
+    )
+    return per_symbol.groupBy("sector", "trade_date").agg(
+        F.count("*").cast("int").alias("n_symbols"),
+        F.round(F.avg("vol"), 4).alias("volatility_20d"),
+        F.round(F.avg("ret"), 4).alias("return_20d"),
+    )
+
+
+# ── jobs ──────────────────────────────────────────────────────────────
+def job_sectors(lake: Lake, **_: Any) -> dict:
+    df = sector_map(lake.read("bronze.dnse_sectors"), lake.read("bronze.dnse_instruments")).cache()
+    lake.write(df, "silver.sector_map")
+    mongo = lake.to_mongo(df, "silver.sector_map")
+    n = df.count()
+    df.unpersist()
+    return {"symbols": n, "mongo": mongo}
+
+
+def job_bars(lake: Lake, since: date | None = None, **_: Any) -> dict:
+    df = bars_1d(lake.read("bronze.dnse_bars"), lake.read("silver.sector_map"), since).cache()
+    lake.write(df, "gold.bars_1d")
+    n, last = df.count(), df.agg(F.max("trade_date")).first()[0]
+    df.unpersist()
+    return {"rows": n, "last_trade_date": str(last), "exports": lake.export_parquet("gold.bars_1d")}
+
+
+def job_market(lake: Lake, day: date | None = None, **_: Any) -> dict:
+    bars = lake.read("gold.bars_1d")
+    day = day or bars.agg(F.max("trade_date")).first()[0]
+    if day is None:
+        return {"rows": 0}
+    refs = lake.read("bronze.dnse_refs").where(F.col("trade_date") == F.lit(day))
+    df = market_snapshot(bars, refs, day, session_fraction(day)).cache()
+    lake.write(df, "gold.market_snapshot", replace_where=f"trade_date = '{day.isoformat()}'")
+    mongo = lake.to_mongo(df, "gold.market_snapshot")
+    n = df.count()
+    df.unpersist()
+    return {"trade_date": day.isoformat(), "rows": n, "mongo": mongo, "session_fraction": session_fraction(day)}
+
+
+def job_volatility(lake: Lake, **_: Any) -> dict:
+    df = sector_volatility(lake.read("gold.bars_1d")).cache()
+    lake.write(df, "gold.sector_volatility")
+    n = df.count()
+    df.unpersist()
+    return {"rows": n, "exports": lake.export_parquet("gold.sector_volatility")}
+
+
+def job_compact(lake: Lake, retain_hours: int = 168, **_: Any) -> dict:
+    """OPTIMIZE (bin-packing the sinks' small files) + VACUUM every existing Delta table declared in contracts."""
+    done = {}
+    for ds in lake.registry.of_kind("Dataset"):
+        if (ds.spec.get("storage") or {}).get("system") != "hdfs-delta" or not lake.exists(ds.name):
+            continue
+        uri = lake.uri(ds.name)
+        metrics = lake.spark.sql(f"OPTIMIZE delta.`{uri}`").first()
+        lake.spark.sql(f"VACUUM delta.`{uri}` RETAIN {retain_hours} HOURS")
+        m = metrics["metrics"] if metrics else None
+        done[ds.name] = {"removed": m["numFilesRemoved"], "added": m["numFilesAdded"]} if m else {}
+    return done
+
+
+JOBS = {
+    "sectors": job_sectors,
+    "bars": job_bars,
+    "market": job_market,
+    "volatility": job_volatility,
+    "compact": job_compact,
+}
+
+
+def default_since(days: int) -> date:
+    return datetime.now(VN).date() - timedelta(days=days)

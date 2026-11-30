@@ -29,7 +29,7 @@
 | `gold.bars_1d` v1.0.0 | data-engineering | data-analysis, data-science | active | `/lake/gold/bars_1d` | symbol, trade_date | P1D | Nến ngày chuẩn hoá (VND, CP) toàn thị trường — bản duy nhất cho mọi phân tích và feature theo ngày. |
 | `gold.market_snapshot` v1.0.0 | data-analysis | data-engineering, data-science | active | `/lake/gold/market_snapshot` | symbol, trade_date | PT10M | Ảnh chụp thị trường theo mã cho dashboard — xếp hạng, nổi bật, độ rộng (batch view). |
 | `gold.price_predictions` v1.0.0 | data-science | data-engineering, data-analysis | draft | `/lake/gold/price_predictions` | symbol, prediction_date, model_version | P1D | Kết quả batch prediction (biến động giá/ngành) — giao diện giữa DS và serving/alert. |
-| `gold.sector_volatility` v1.0.0 | data-analysis | data-science | draft | `/lake/gold/sector_volatility` | sector, trade_date | P1D | Biến động (volatility) theo mã và theo ngành, cửa sổ 20 phiên — đầu vào feature cho ml-trainer. |
+| `gold.sector_volatility` v1.0.1 | data-analysis | data-science | draft | `/lake/gold/sector_volatility` | sector, trade_date | P1D | Biến động (volatility) theo mã và theo ngành, cửa sổ 20 phiên — đầu vào feature cho ml-trainer. |
 
 ## Metrics
 

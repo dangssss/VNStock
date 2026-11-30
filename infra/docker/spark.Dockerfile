@@ -18,7 +18,8 @@ COPY services/ services/
 RUN --mount=type=cache,target=/root/.cache/uv \
     uv sync --frozen --no-dev --no-editable --package vnstock-batch --package vnstock-speed --extra spark \
     && ln -s "$(python -c 'import pyspark, os; print(os.path.dirname(pyspark.__file__))')" /opt/spark
-ENV SPARK_HOME=/opt/spark PATH=/opt/spark/bin:$PATH
+# SPARK_HOME là site-packages/pyspark (root) → worker không tạo được $SPARK_HOME/work: dùng thư mục ghi được.
+ENV SPARK_HOME=/opt/spark PATH=/opt/spark/bin:$PATH SPARK_WORKER_DIR=/tmp/spark-work
 # Tải jar Delta (+ phụ thuộc) lúc build rồi chép vào $SPARK_HOME/jars → runtime không cần Internet,
 # không cần spark.jars.packages. Đổi version Delta = đổi pin trong pipelines/*/pyproject.toml rồi build lại.
 RUN python -c "from delta import configure_spark_with_delta_pip as c; from pyspark.sql import SparkSession as S; \

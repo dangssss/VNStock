@@ -60,3 +60,24 @@ python -m vnstock_batch.enrichment retag --since 2026-11-01   # đổi luật �
 - Tập mã niêm yết: bản chụp mới nhất của `bronze.dnse_instruments` (cổ phiếu HOSE/HNX/UPCoM), đọc lại mỗi giờ; lake lỗi →
   giữ tập cũ. Chưa có instruments → giữ nguyên mã Senses, không tìm thêm.
 - Bản ghi không dùng được → `ops.deadletter.v1`.
+
+## `jobs` — Spark batch views
+
+```bash
+python -m vnstock_batch.jobs bars --local              # laptop: Spark local + Delta từ pip, lake theo settings
+spark-submit --master spark://spark-master:7077 \
+  /opt/venv/lib/python3.12/site-packages/vnstock_batch/jobs/__main__.py market --day 2026-11-30   # như Airflow
+uv sync --all-packages --extra spark && uv run pytest pipelines/batch/tests/test_jobs_spark.py      # test Spark (CI bỏ qua)
+```
+
+| Job | Đọc | Ghi | Phục vụ |
+|---|---|---|---|
+| `sectors` | `bronze.dnse_sectors` + `bronze.dnse_instruments` (bản chụp mới nhất) | `silver.sector_map` (overwrite) | Mongo `serving_batch.sectors` |
+| `bars` | `bronze.dnse_bars` 1D cổ phiếu + `silver.sector_map` | `gold.bars_1d` (merge `symbol, trade_date`) | Parquet `/lake/exports/gold/bars_1d` |
+| `market` | `gold.bars_1d` + `bronze.dnse_refs` của ngày | `gold.market_snapshot` (thay partition ngày) | Mongo `serving_batch.market_snapshot` |
+| `volatility` | `gold.bars_1d` | `gold.sector_volatility` (overwrite) | Parquet `/lake/exports/gold/sector_volatility` |
+| `compact` | mọi bảng Delta trong contract | OPTIMIZE + VACUUM 7 ngày | — |
+
+- `spark_io.Lake`: đọc/ghi theo tên dataset; mọi lần ghi `conform` đúng cột + kiểu contract và theo `storage.write_mode`.
+- View = hàm của toàn bộ bronze (tính lại, không cộng dồn); nến: bản ingest sau cùng thắng (DNSE điều chỉnh giá sau GDKHQ).
+- `volume_ratio` trong phiên chia theo phần phiên đã trôi qua (9:00–11:30, 13:00–14:45).

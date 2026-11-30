@@ -1,5 +1,6 @@
-"""Spark batch jobs: bars, market, stats, volatility, compact.
+"""Spark batch jobs: silver/gold views recomputed from the Delta lake.
 
-Outputs : gold.bars_1d, gold.market_snapshot, gold.sector_volatility
+Outputs : silver.sector_map, gold.bars_1d, gold.market_snapshot, gold.sector_volatility
+          (+ Parquet exports, Mongo copies)
 Port from: archive/v1-poc → batch/views.py, pipeline/analytics.py
 """
