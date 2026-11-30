@@ -16,7 +16,7 @@ Nguyên tắc khi port: **đổi chỗ + chuẩn hoá, chưa đổi hành vi** (
 |---|---|---|---|---|---|
 | `pipeline/config.py` | `configs/env/base.yaml` + `vnstock_common.settings` | DE-1 | S1 | phần DNSE xong (`dnse.*`); phần sink/batch port cùng module đó | ◐ |
 | `pipeline/retry.py`, `market_calendar.py`, `slack_notify.py` | `libs/vnstock-common` (`retry`, `market_calendar`, `slack`) | DE-1 | S1 | dùng chung mọi package | ☑ |
-| `pipeline/producer_dnse.py`, `dnse_common.py`, `symbols.py` | `pipelines/ingestion/…/producer_dnse` + `dnse_client.py` | DE-1 | S1 | `ContractRouter` + deadletter; topic `.v1`; chỉ kênh tick/quote/index/secdef (xem §2) | ☑ |
+| `pipeline/producer_dnse.py`, `dnse_common.py`, `symbols.py` | `pipelines/ingestion/…/producer_dnse` + `dnse_client.py` | DE-1 | S1 | `ContractRouter` + deadletter; topic `.v1`; kênh tick/quote/index/secdef + (S2) foreign/expected/session; nến đóng tắt (§2) | ☑ |
 | `pipeline/dnse_rest.py` | `pipelines/ingestion/…/dnse_client.py` (`RestClient`) | DE-1 | S1 | | ☑ |
 | `pipeline/jobs.py` (snapshot, history, backfill) | `pipelines/ingestion/…/rest_ingest` | DE-1 | S1 | 1 bản ghi/nến; trạng thái ở Mongo `ops` | ☑ |
 | `pipeline/jobs.py` (refs, instruments) | `pipelines/ingestion/…/rest_ingest` | DE-1 | S1 | `bronze.dnse_refs`, `bronze.dnse_instruments`; refs ưu tiên mã theo dõi rồi theo GT | ☑ |
@@ -53,18 +53,18 @@ Nguyên tắc khi port: **đổi chỗ + chuẩn hoá, chưa đổi hành vi** (
 `dnse.session` → `dnse.session.v1` · `dnse.ohlc` → `dnse.ohlc.v1` · `corp.events` → `corp.events.v1` · `corp.results` → `corp.results.v1`
 (contract Sprint 2). `dnse.secdef` không có topic: producer chỉ dùng nội bộ để gắn giá TC vào tick. (`dnse.refs`, `dnse.instruments` → `.v1`, đã port.)
 
-**Kênh DNSE tạm tắt** (v1 có subscribe, v2 chưa bật). Contract đã có từ Sprint 2 — bật = thêm route trong
-`configs/env/base.yaml → dnse.routes` và kênh vào `dnse.per_symbol_channels` (hoặc kênh chung), port cùng producer:
+**Kênh DNSE v1 bật lại ở Sprint 2** (contract + route `configs/env/base.yaml → dnse.routes`, kênh ở
+`dnse.per_symbol_channels` / `dnse.session_markets`):
 
 | Kênh | T | Dataset → topic | Bật? |
 |---|---|---|---|
-| `foreign.G1` | `f` | `bronze.dnse_foreign` → `dnse.foreign.v1` | có (AL-06) |
-| `expected_price.G1` | `e` | `bronze.dnse_expected` → `dnse.expected.v1` | có |
-| `session.{STO,STX,UPX}.G1` | `s` | `bronze.dnse_session` → `dnse.session.v1` | có (kênh chung, không tốn stream theo mã) |
+| `foreign.G1` | `f` | `bronze.dnse_foreign` → `dnse.foreign.v1` | ☑ bật |
+| `expected_price.G1` | `e` | `bronze.dnse_expected` → `dnse.expected.v1` | ☑ bật |
+| `session.{STO,STX,UPX}.G1` | `s` | `bronze.dnse_session` → `dnse.session.v1` | ☑ bật (kênh chung, không tốn stream theo mã) |
 | `ohlc_closed.1` / `.1D` | `bc` | `bronze.dnse_ohlc_closed` → `dnse.ohlc.v1` (draft) | **không** — trùng nến REST, chỉ sớm hơn |
 
-Mỗi kênh theo mã tốn 1 stream/mã (200 stream/kết nối): 3 kênh hiện tại = 63 mã/kết nối, thêm foreign + expected
-= 5 kênh → 38 mã/kết nối (380 mã với 10 kết nối); bật cả nến đóng = 7 kênh → 27 mã/kết nối.
+Mỗi kênh theo mã tốn 1 stream/mã (200 stream/kết nối): trước đây 3 kênh = 63 mã/kết nối; nay 5 kênh = 38 mã/kết nối
+(380 mã với 10 kết nối); bật cả nến đóng = 7 kênh → 27 mã/kết nối.
 
 **Mongo** (DB `market` v1 → 3 DB):
 

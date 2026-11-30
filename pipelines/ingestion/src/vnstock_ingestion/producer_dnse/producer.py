@@ -1,4 +1,4 @@
-"""DNSE OpenAPI WebSocket → Kafka bronze topics (dnse.tick.v1, dnse.quote.v1, dnse.index.v1).
+"""DNSE OpenAPI WebSocket → Kafka bronze topics (dnse.tick/quote/index/foreign/expected/session.v1).
 
 - Dynamic symbol set (watchlist ∪ baskets ∪ top lists ∪ extra), recomputed every ``refresh_seconds``; only the
   difference is (un)subscribed — no restart needed.
@@ -10,7 +10,9 @@
 - Ops alerts → Slack #stock-ops: auth failure, server errors, unhandled messages, no ticks during trading hours.
 
 Protocol per docs + official SDK, verified live 25/11/2026: the server confirms *.msgpack channels even when json
-is requested; index channels must NOT carry "symbols". Ported from archive/v1-poc:pipeline/producer_dnse.py.
+is requested; index and session channels must NOT carry "symbols". foreign/expected_price/session added 30/11/2026
+(payloads captured live; ohlc_closed stays off — same bars as REST).
+Ported from archive/v1-poc:pipeline/producer_dnse.py.
 """
 
 from __future__ import annotations
@@ -55,6 +57,8 @@ class DnseConfig:
     per_symbol_channels: list[str] = field(default_factory=lambda: ["tick.G1.json"])
     index_channel: str = "market_index.{index}.json"
     indexes: list[str] = field(default_factory=list)
+    session_channel: str = "session.{market}.{board}.json"
+    session_markets: list[str] = field(default_factory=list)
     routes: dict[str, str] = field(default_factory=dict)
     internal_types: list[str] = field(default_factory=list)
 
@@ -63,6 +67,7 @@ class DnseConfig:
         d = settings["dnse"]
         keys = ("board", "stream_budget", "max_connections", "refresh_seconds", "no_tick_alert_seconds")
         keys += ("ops_cooldown_seconds", "per_symbol_channels", "index_channel", "routes", "internal_types")
+        keys += ("session_channel", "session_markets")
         return cls(
             ws_url=d["ws_url"],
             api_key=api_key,
@@ -73,7 +78,9 @@ class DnseConfig:
 
     def global_channels(self) -> list[dict]:
         """Channels that are not per symbol — subscribed on connection 0 only, WITHOUT "symbols"."""
-        return [{"name": self.index_channel.format(index=idx)} for idx in self.indexes]
+        out = [{"name": self.index_channel.format(index=idx)} for idx in self.indexes]
+        out += [{"name": self.session_channel.format(market=m, board=self.board)} for m in self.session_markets]
+        return out
 
     def capacity(self, shard_idx: int) -> int:
         budget = self.stream_budget - (len(self.global_channels()) if shard_idx == 0 else 0)

@@ -13,7 +13,7 @@ from vnstock_common.contracts import load_registry, record_errors
 from vnstock_common.kafka_io import ContractRouter
 from vnstock_common.settings import load_settings
 from vnstock_ingestion.dnse_client import RestClient, pick_secdef, sign, to_iso
-from vnstock_ingestion.producer_dnse.messages import event_id, to_bronze, unit_fields
+from vnstock_ingestion.producer_dnse.messages import event_id, exchange_time, to_bronze, unit_fields
 from vnstock_ingestion.producer_dnse.producer import DnseConfig, Hub, assign
 
 REG = load_registry()
@@ -148,6 +148,97 @@ def test_unparseable_time_is_dead_lettered():
     assert topic == "ops.deadletter.v1" and key == "dnse.tick.v1" and any("time" in e for e in value["errors"])
 
 
+# real payloads captured 30/11/2026 (multicastReceiveTime runs ~34 s behind the exchange clock)
+FOREIGN = {
+    "T": "f",
+    "boardId": "G1",
+    "buyTradedAmount": 1903760000,
+    "buyVolume": 152300,
+    "foreignInvestorTypeCode": "10",
+    "foreignerBuyPossibleQuantity": 440736487,
+    "foreignerOrderLimitQuantity": 355895199,
+    "marketId": "STX",
+    "multicastReceiveTime": {"Nanos": 31119905, "Seconds": 1796022631},
+    "sellTradedAmount": 423400000,
+    "sellVolume": 33900,
+    "symbol": "SHS",
+    "totalBuyTradedAmount": 1904472500,
+    "totalBuyVolume": 152357,
+    "totalSellTradedAmount": 423400000,
+    "totalSellVolume": 33900,
+    "tradingSessionId": "40",
+    "transactTime": "071100056",
+}
+EXPECTED = {
+    "T": "e",
+    "boardId": "G1",
+    "closePrice": 20.05,
+    "expectedTradePrice": 20.05,
+    "expectedTradeQuantity": 193940,
+    "isin": "VN000000HPG4",
+    "marketId": "STO",
+    "multicastReceiveTime": {"Nanos": 902766385, "Seconds": 1796024673},
+    "symbol": "HPG",
+    "time": {"Nanos": 967000000, "Seconds": 1796024702},
+}
+SESSION = {
+    "T": "s",
+    "boardId": "G1",
+    "boardIdOriginal": "G1",
+    "eventId": "AC2",
+    "marketId": "STO",
+    "multicastReceiveTime": {"Nanos": 165913935, "Seconds": 1796024666},
+    "sendingTime": {"Nanos": 900000000, "Seconds": 1796024700},
+    "tradingSessionId": "99",
+    "tscProdGrpId": "STO",
+}
+
+
+def test_foreign_time_is_exchange_time_not_multicast():
+    key, rec = to_bronze(FOREIGN, "bronze.dnse_foreign")
+    assert key == "SHS" and rec["msg_type"] == "f"
+    assert rec["time"] == "2026-11-30T07:11:00.056000+00:00"  # trade date + transactTime (UTC)
+    assert rec["multicastReceiveTime"].startswith("2026-11-30T07:10:31")
+    assert rec["trade_date"] == "2026-11-30"
+    assert record_errors(REG.dataset("bronze.dnse_foreign"), rec) == []
+
+
+def test_foreign_with_bad_transact_time_is_dead_lettered():
+    fake = FakeKafka()
+    _, rec = to_bronze({**FOREIGN, "transactTime": "7:11"}, "bronze.dnse_foreign")
+    assert "time" not in rec and rec["transactTime"] == "7:11"
+    assert ContractRouter(fake, "test").send("bronze.dnse_foreign", "SHS", rec) is False
+    assert fake.messages[0][0] == "ops.deadletter.v1"
+
+
+def test_exchange_time_parsing():
+    assert exchange_time("023000000", "2026-11-30T02:29:30+00:00") == "2026-11-30T02:30:00+00:00"
+    assert exchange_time("250000000", "2026-11-30T02:29:30+00:00") is None
+    assert exchange_time(None, "2026-11-30T02:29:30+00:00") is None
+
+
+def test_expected_to_bronze_matches_contract():
+    key, rec = to_bronze(EXPECTED, "bronze.dnse_expected")
+    assert key == "HPG" and rec["time"].startswith("2026-11-30T07:45:02.967")
+    assert rec["time_raw"] == EXPECTED["time"] and rec["trade_date"] == "2026-11-30"
+    assert record_errors(REG.dataset("bronze.dnse_expected"), rec) == []
+
+
+def test_session_to_bronze_keys_by_market_and_uses_sending_time():
+    key, rec = to_bronze(SESSION, "bronze.dnse_session")
+    assert key == "STO" and rec["time"] == "2026-11-30T07:45:00.900000+00:00" == rec["sendingTime"]
+    assert rec["sendingTime_raw"] == SESSION["sendingTime"]
+    assert record_errors(REG.dataset("bronze.dnse_session"), rec) == []
+
+
+def test_session_channels_are_global_and_counted_in_capacity(cfg):
+    names = [c["name"] for c in cfg.global_channels()]
+    assert {"session.STO.G1.json", "session.STX.G1.json", "session.UPX.G1.json"} <= set(names)
+    assert {"foreign.G1.json", "expected_price.G1.json"} <= set(cfg.per_symbol_channels)
+    assert not any(c.startswith("ohlc_closed") for c in cfg.per_symbol_channels)
+    assert cfg.capacity(1) == 190 // len(cfg.per_symbol_channels)
+
+
 def test_tick_units_match_exchange_units():
     u = unit_fields(TICK)
     assert u == {
@@ -173,6 +264,9 @@ class StaticSymbols:
         return [("FPT", "test"), ("HPG", "test"), ("VCB", "test")]
 
 
+WS_TOPICS = {"dnse.tick.v1", "dnse.quote.v1", "dnse.index.v1", "dnse.foreign.v1", "dnse.expected.v1", "dnse.session.v1"}
+
+
 def test_producer_end_to_end_with_mock_server(cfg):
     mock = _load_mock()
     websockets = pytest.importorskip("websockets")
@@ -186,13 +280,13 @@ def test_producer_end_to_end_with_mock_server(cfg):
             task = asyncio.create_task(hub.run())
             for _ in range(100):
                 await asyncio.sleep(0.05)
-                if {"dnse.tick.v1", "dnse.quote.v1", "dnse.index.v1"} <= fake.topics() and len(fake.messages) > 20:
+                if fake.topics() >= WS_TOPICS and len(fake.messages) > 20:
                     break
             hub.stop.set()
             await asyncio.wait_for(task, 5)
 
     asyncio.run(scenario())
-    assert {"dnse.tick.v1", "dnse.quote.v1", "dnse.index.v1"} <= fake.topics()
+    assert fake.topics() >= WS_TOPICS
     assert "ops.deadletter.v1" not in fake.topics(), [m for m in fake.messages if m[0] == "ops.deadletter.v1"][:1]
     ticks = [v for t, _, v in fake.messages if t == "dnse.tick.v1"]
     assert all(v["ref_price"] for v in ticks)  # secdef from the sd channel was applied

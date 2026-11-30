@@ -8,7 +8,7 @@ Ingestion layer — collectors đẩy dữ liệu nguồn vào Kafka (bronze top
 
 | Module | Làm gì | Output (contract) | Port từ `archive/v1-poc` |
 |---|---|---|---|
-| `producer_dnse` | DNSE WebSocket → dnse.tick.v1 / dnse.quote.v1 / dnse.index.v1 | bronze.dnse_tick, bronze.dnse_quote, bronze.dnse_index | `pipeline/producer_dnse.py, dnse_common.py, symbols.py, market_calendar.py` |
+| `producer_dnse` | DNSE WebSocket → dnse.tick / quote / index / foreign / expected / session `.v1` | bronze.dnse_tick, dnse_quote, dnse_index, dnse_foreign, dnse_expected, dnse_session | `pipeline/producer_dnse.py, dnse_common.py, symbols.py, market_calendar.py` |
 | `rest_ingest` | DNSE REST → dnse.bars.v1 (snapshot 6', lịch sử, backfill) | bronze.dnse_bars | `pipeline/jobs.py, dnse_rest.py` |
 | `news_crawler` | DNSE Senses (Playwright) → news.raw.v1 | bronze.news_raw | `pipeline/crawler.py, corp_events.py` |
 | `sector_loader` | Bảng giá DNSE → silver.sector_map (job tuần) | silver.sector_map | `pipeline/tools/fetch_sectors_dnse.py, data/sectors_dnse.csv` |
@@ -62,6 +62,9 @@ exit 1). Cấu hình: `configs/env/base.yaml → sector_loader.*`.
 
 Cấu hình ở `configs/env/base.yaml → dnse.*` (kênh, route message → dataset, giới hạn kết nối). Message không
 khớp contract → `ops.deadletter.v1` (xem bằng `kafka-console-consumer --topic ops.deadletter.v1`).
+5 kênh theo mã (tick, top_price, security_definition, foreign, expected_price) → 38 mã/kết nối, tối đa 380 mã; kênh
+session.<sàn> là kênh chung trên kết nối 0. Giá dự kiến chỉ có trong ATO/ATC; `multicastReceiveTime` của DNSE chậm
+~34 s nên `time` luôn là giờ sàn.
 
 ## Quy ước
 

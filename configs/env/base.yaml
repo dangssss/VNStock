@@ -22,16 +22,20 @@ dnse:
   refresh_seconds: 60                      # tính lại tập mã theo dõi
   no_tick_alert_seconds: 120               # cảnh báo #stock-ops khi không có tick trong giờ GD
   ops_cooldown_seconds: 1800
-  # Kênh theo mã. CHỈ đăng ký kênh có message type đã có dataset contract (routes) hoặc dùng nội bộ.
-  # Contract đã có (Sprint 2): foreign.G1 (f), expected_price.G1 (e), session.<sàn>.G1 (s) — bật cùng lúc port producer;
-  # ohlc_closed.1/1D (bc) để tắt: trùng nến REST (MIGRATION.md §2).
-  per_symbol_channels: [tick.G1.json, top_price.G1.json, security_definition.G1.json]
+  # Kênh theo mã (1 stream/mã). CHỈ đăng ký kênh có message type đã có dataset contract (routes) hoặc dùng nội bộ.
+  # 5 kênh → 38 mã/kết nối. ohlc_closed.1/1D (bc) có contract draft nhưng để tắt: trùng nến REST (MIGRATION.md §2).
+  per_symbol_channels: [tick.G1.json, top_price.G1.json, security_definition.G1.json, foreign.G1.json, expected_price.G1.json]
   index_channel: "market_index.{index}.json"
+  session_channel: "session.{market}.{board}.json"   # kênh chung trên kết nối 0, không nhận symbols
+  session_markets: [STO, STX, UPX]
   routes:                                  # trường T của DNSE → dataset contract (topic lấy từ contract)
     t: bronze.dnse_tick
     te: bronze.dnse_tick
     q: bronze.dnse_quote
     mi: bronze.dnse_index
+    f: bronze.dnse_foreign
+    e: bronze.dnse_expected
+    s: bronze.dnse_session
   internal_types: [sd]                     # security_definition: chỉ để gắn giá TC/trần/sàn vào tick
 
 rest_ingest:

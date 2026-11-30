@@ -1,6 +1,7 @@
 """Mock DNSE WebSocket server — ONLY for testing without an API key (data is fake).
 
-Follows the real protocol: welcome → HMAC auth check → subscribed → T-typed messages (t, q, mi, sd) + pings.
+Follows the real protocol: welcome → HMAC auth check → subscribed → T-typed messages (t, q, mi, sd, f, e, s) + pings.
+Shapes of f/e/s copied from payloads captured 30/11/2026 (transactTime 'HHMMSSmmm' UTC, money in VND for f).
 
     uv run python pipelines/ingestion/tests/fixtures/mock_dnse_server.py          # ws://localhost:8765
     VNSTOCK__DNSE__WS_URL=ws://localhost:8765 DNSE_API_KEY=test DNSE_API_SECRET=test \\
@@ -15,7 +16,7 @@ import asyncio
 import json
 import random
 import time
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta, timezone
 
 import websockets
 
@@ -54,6 +55,22 @@ async def handler(ws, interval: float = 0.5) -> None:
     for s, p in PRICES.items():
         ref = {"basicPrice": p, "ceilingPrice": round(p * 1.07, 2), "floorPrice": round(p * 0.93, 2)}
         await ws.send(json.dumps({"T": "sd", "boardId": "G1", "symbol": s, "time": today, **ref}))
+    sent = now_time()
+    await ws.send(
+        json.dumps(
+            {
+                "T": "s",
+                "boardId": "G1",
+                "boardIdOriginal": "G1",
+                "eventId": "BC1",
+                "marketId": "STO",
+                "tradingSessionId": "30",
+                "tscProdGrpId": "STO",
+                "sendingTime": sent,
+                "multicastReceiveTime": {"Seconds": sent["Seconds"] - 34, "Nanos": 0},
+            }
+        )
+    )
     vol = dict.fromkeys(PRICES, 0)
     i = 0
     try:
@@ -70,6 +87,15 @@ async def handler(ws, interval: float = 0.5) -> None:
                 ask = [{"price": round(p + 0.05 * k, 2), "qtty": 90 * k} for k in (1, 2, 3)]
                 quote = {"T": "q", "marketId": "STO", "boardId": "G1", "symbol": s, "bid": book, "offer": ask}
                 await ws.send(json.dumps(quote | {"time": now_time()}))
+                utc = datetime.now(UTC)
+                foreign = {"T": "f", "marketId": "STO", "boardId": "G1", "symbol": s, "buyVolume": vol[s] * 3}
+                foreign |= {"sellVolume": vol[s], "buyTradedAmount": int(vol[s] * 3 * p * 1000)}
+                foreign |= {"sellTradedAmount": int(vol[s] * p * 1000), "tradingSessionId": "30"}
+                foreign |= {"transactTime": utc.strftime("%H%M%S") + f"{utc.microsecond // 1000:03d}"}
+                await ws.send(json.dumps(foreign | {"multicastReceiveTime": now_time()}))
+                expected = {"T": "e", "marketId": "STO", "boardId": "G1", "symbol": s, "expectedTradePrice": p}
+                expected |= {"expectedTradeQuantity": vol[s] // 10, "time": now_time()}
+                await ws.send(json.dumps(expected))
             idx = {"T": "mi", "indexName": "VNINDEX", "valueIndexes": round(1250 + random.gauss(0, 2), 2)}  # noqa: S311
             idx |= {"changedRatio": 0.12, "totalVolumeTraded": 1_000_000 + i, "transactTime": int(time.time() * 1000)}
             await ws.send(json.dumps(idx))

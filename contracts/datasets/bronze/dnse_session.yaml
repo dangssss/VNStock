@@ -3,7 +3,7 @@ kind: Dataset
 metadata:
   name: bronze.dnse_session
   layer: bronze
-  version: 1.0.0
+  version: 1.0.1
   owner: data-engineering
   consumers: [data-analysis, data-science]
   status: active
@@ -24,8 +24,8 @@ spec:
     - {name: tscProdGrpId, type: string, description: "Nhóm sản phẩm của phiên (30/11/2026 = marketId)", example: STO}
     - {name: boardId, type: string, description: "Bảng giao dịch", example: G1}
     - {name: boardIdOriginal, type: string, description: "Bảng gốc (tên trường DNSE)", example: G1}
-    - {name: tradingSessionId, type: string, required: true, description: "Mã phiên MỚI. Đã thấy 30/11/2026: '40' khớp liên tục (từ message khối ngoại), '30' ATC (14:30 STO/STX), '60' sau giờ PLO (14:45 STX), '99' đóng cửa (14:45 STO, STX) — mã khác: giữ nguyên, silver map"}
-    - {name: eventId, type: string, description: "Mã sự kiện chuyển phiên của sàn (tên trường DNSE). Đã thấy: BC1 (vào ATC), AC2 (đóng cửa), AD1 (vào PLO)"}
+    - {name: tradingSessionId, type: string, required: true, description: "Mã phiên MỚI — mã khác: giữ nguyên, silver map. Đã thấy 30/11/2026 (giờ VN): 14:30 STO/STX '30' (ATC); 14:45 STO '99', STX '99' rồi '60' (PLO); 14:55 STX '40'; 15:00 STX/UPX '99'. '40' cũng là mã phiên liên tục trong message khối ngoại"}
+    - {name: eventId, type: string, description: "Mã sự kiện chuyển phiên của sàn (tên trường DNSE). Đã thấy: BC1 (vào ATC), AC2 (hết ATC), AD1 (vào PLO), AB1, AB2 (đóng cửa 15:00)"}
     - {name: time, type: timestamp, required: true, description: "Giờ sàn phát = sendingTime ({Seconds, Nanos} → ISO UTC)"}
     - {name: multicastReceiveTime, type: timestamp, description: "Thời điểm DNSE nhận multicast → ISO UTC (đồng hồ lệch ~34 s, chỉ để đối soát)"}
     - {name: ingest_time, type: timestamp, required: true, description: "Thời điểm producer nhận"}
