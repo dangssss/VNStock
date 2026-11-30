@@ -8,6 +8,7 @@ from datetime import UTC, datetime
 
 import pytest
 
+from vnstock_common import market_calendar as cal
 from vnstock_common.contracts import load_registry, record_errors
 from vnstock_common.settings import load_settings
 from vnstock_ingestion.rest_ingest.bars import bar_records
@@ -58,9 +59,9 @@ class FakeRest:
 
     def instruments(self):
         return [
-            {"symbol": "FPT", "securityGroupId": "ST"},
-            {"symbol": "HPG", "securityGroupId": "ST"},
-            {"symbol": "E1VFVN30", "securityGroupId": "EF"},  # ETF: not a stock
+            {"symbol": "FPT", "marketId": "STO", "securityGroupId": "ST"},
+            {"symbol": "HPG", "marketId": "STO", "securityGroupId": "ST"},
+            {"symbol": "E1VFVN30", "marketId": "STO", "securityGroupId": "EF"},  # ETF: not a stock
         ]
 
     def ohlc(self, symbol, resolution, start, end, kind="STOCK"):
@@ -173,3 +174,66 @@ def test_invalid_bar_is_dead_lettered(cfg):
     doc = ingest.snapshot()
     assert doc["rejected"] == 3 and doc["records"] == 0 and doc["status"] == "empty"
     assert len(kafka.on("ops.deadletter.v1")) == 3
+
+
+# ── reference data: instruments + refs ───────────────────────────────
+class RefRest(FakeRest):
+    """FakeRest plus /price/{sym}/secdef and the full instrument list of real payload shapes."""
+
+    def __init__(self, statuses: dict[str, int] | None = None, **kw) -> None:
+        super().__init__(**kw)
+        self.statuses = statuses or {}
+        self.secdef_calls: list[str] = []
+
+    def instruments(self):
+        return super().instruments() + [
+            {"symbol": "VNINDEX", "marketId": "STO", "securityGroupId": "", "listedDate": "", "indexName": None},
+        ]
+
+    def get(self, path, query=None):
+        sym = path.split("/")[2]
+        self.secdef_calls.append(sym)
+        status = self.statuses.get(sym, 200)
+        today = cal.now_vn().strftime("%Y-%m-%d 08:00:10.380")
+        rec = {"symbol": sym, "boardId": "G1", "marketId": "STO", "basicPrice": 44.6, "ceilingPrice": 47.7}
+        return status, [rec | {"floorPrice": 41.5, "time": today}] if status == 200 else {"error": "x"}
+
+
+def test_instruments_snapshot_all_groups_once_per_day(cfg):
+    ingest, kafka, state = make(cfg, RefRest())
+    doc = ingest.instruments()
+    rows = kafka.on("dnse.instruments.v1")
+    assert {r["symbol"] for r in rows} == {"FPT", "HPG", "E1VFVN30", "VNINDEX"}  # every group, not only ST
+    vnindex = next(r for r in rows if r["symbol"] == "VNINDEX")
+    assert vnindex["listedDate"] is None and doc["rejected"] == 0
+    assert ingest.instruments() == {}  # already done today
+
+
+def test_refs_validated_and_resumable(cfg):
+    rest = RefRest()
+    ingest, kafka, state = make(cfg, rest, tracked=lambda: ["HPG"])
+    ingest.liquidity = {"FPT": 1e9}
+    assert ingest.refs(limit=1, sleep=lambda s: None) == 1
+    assert rest.secdef_calls == ["HPG"]  # tracked symbols first
+    (rec,) = kafka.on("dnse.refs.v1")
+    assert rec["symbol"] == "HPG" and rec["time_raw"].endswith("08:00:10.380") and rec["time"].endswith("+00:00")
+    assert ingest.refs(sleep=lambda s: None) == 1  # resumes: only FPT left (HPG done today)
+    assert rest.secdef_calls == ["HPG", "FPT"]
+    assert ingest.refs(sleep=lambda s: None) == 0
+
+
+def test_refs_rate_limit_pauses_and_errors_are_recorded(cfg):
+    cfg.rate_limit_pause_seconds = 0
+    rest = RefRest(statuses={"FPT": 429, "HPG": 500})
+    ingest, kafka, state = make(cfg, rest, tracked=list)
+    assert ingest.refs(sleep=lambda s: None) == 0
+    assert kafka.on("dnse.refs.v1") == []
+    assert state.runs[-1]["errors"] == 1 and state.runs[-1]["error_sample"][0][0] == "HPG"
+    assert state.done_on("refs", cal.now_vn().date().isoformat()) == set()  # both retried next run
+
+
+def test_refs_stop_event_interrupts(cfg):
+    ingest, kafka, _ = make(cfg, RefRest())
+    stop = threading.Event()
+    stop.set()
+    assert ingest.refs(stop=stop, sleep=lambda s: None) == 0 and kafka.on("dnse.refs.v1") == []

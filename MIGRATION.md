@@ -19,7 +19,7 @@ Nguyên tắc khi port: **đổi chỗ + chuẩn hoá, chưa đổi hành vi** (
 | `pipeline/producer_dnse.py`, `dnse_common.py`, `symbols.py` | `pipelines/ingestion/…/producer_dnse` + `dnse_client.py` | DE-1 | S1 | `ContractRouter` + deadletter; topic `.v1`; chỉ kênh tick/quote/index/secdef (xem §2) | ☑ |
 | `pipeline/dnse_rest.py` | `pipelines/ingestion/…/dnse_client.py` (`RestClient`) | DE-1 | S1 | | ☑ |
 | `pipeline/jobs.py` (snapshot, history, backfill) | `pipelines/ingestion/…/rest_ingest` | DE-1 | S1 | 1 bản ghi/nến; trạng thái ở Mongo `ops` | ☑ |
-| `pipeline/jobs.py` (refs, instruments) | `pipelines/ingestion/…/rest_ingest` | DE-1 | S2 | **cần contract** `bronze.dnse_refs`, `bronze.dnse_instruments` | ☐ |
+| `pipeline/jobs.py` (refs, instruments) | `pipelines/ingestion/…/rest_ingest` | DE-1 | S1 | `bronze.dnse_refs`, `bronze.dnse_instruments`; refs ưu tiên mã theo dõi rồi theo GT | ☑ |
 | `pipeline/crawler.py` | `pipelines/ingestion/…/news_crawler` | DE-1 | S1 | | ☐ |
 | `pipeline/corp_events.py` | `pipelines/ingestion/…/news_crawler` | DE-1 | S2 | **cần contract mới** `bronze.corp_events`, `bronze.business_results` | ☐ |
 | `pipeline/tools/fetch_sectors_dnse.py`, `data/sectors_dnse.csv` | `…/sector_loader` + `data/reference` (DVC) | DE-1 | S1 | | ☐ |
@@ -50,7 +50,7 @@ Nguyên tắc khi port: **đổi chỗ + chuẩn hoá, chưa đổi hành vi** (
 **Kafka topic** (v1 → mới): `dnse.tick` → `dnse.tick.v1` · `dnse.quote` → `dnse.quote.v1` · `dnse.index` → `dnse.index.v1` ·
 `dnse.bars` → `dnse.bars.v1` · `news.raw` → `news.raw.v1` · `news.tagged` → `news.tagged.v1` · `alerts` → `alerts.fired.v1` ·
 `dnse-deadletter` → `ops.deadletter.v1`. Topic v1 khác (`dnse.secdef`, `dnse.foreign`, `dnse.expected`, `dnse.session`,
-`dnse.refs`, `dnse.instruments`, `corp.*`) cần contract trước khi port.
+`corp.*`) cần contract trước khi port. (`dnse.refs`, `dnse.instruments` → `.v1`, đã port.)
 
 **Kênh DNSE tạm tắt** (v1 có subscribe, v2 chưa có contract): `foreign.G1` (khối ngoại), `expected_price.G1` (giá dự kiến),
 `ohlc_closed.1` / `ohlc_closed.1D` (nến đóng), `session.*` (trạng thái phiên). Bật lại = thêm dataset bronze + topic vào

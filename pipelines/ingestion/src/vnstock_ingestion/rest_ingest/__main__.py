@@ -4,6 +4,8 @@
     python -m vnstock_ingestion.rest_ingest snapshot
     python -m vnstock_ingestion.rest_ingest history [SYM ...]
     python -m vnstock_ingestion.rest_ingest backfill [SYM ...]
+    python -m vnstock_ingestion.rest_ingest instruments
+    python -m vnstock_ingestion.rest_ingest refs [N]          # first N symbols only (throttled to the quota)
 
 Env: DNSE_API_KEY, DNSE_API_SECRET, MONGO_URI (ops state; without it a throw-away in-memory state is used,
 so the OHLC quota guard and "already has history" checks do not persist), SLACK_WEBHOOK_OPS.
@@ -43,8 +45,10 @@ def build_state(settings: dict) -> tuple[State, object]:
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="rest_ingest", description=__doc__.split("\n")[0])
-    parser.add_argument("cmd", nargs="?", default="run", choices=["run", "snapshot", "history", "backfill"])
-    parser.add_argument("symbols", nargs="*", help="limit history/backfill to these symbols")
+    parser.add_argument(
+        "cmd", nargs="?", default="run", choices=["run", "snapshot", "history", "backfill", "instruments", "refs"]
+    )
+    parser.add_argument("symbols", nargs="*", help="history/backfill: these symbols · refs: a count limit")
     args = parser.parse_args(argv)
 
     settings = load_settings()
@@ -84,6 +88,10 @@ def main(argv: list[str] | None = None) -> int:
             ingest.snapshot()
         elif args.cmd == "history":
             ingest.history(only)
+        elif args.cmd == "instruments":
+            ingest.instruments()
+        elif args.cmd == "refs":
+            ingest.refs(limit=int(args.symbols[0]) if args.symbols else None)
         else:
             ingest.backfill(only)
     finally:

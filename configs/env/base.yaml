@@ -40,6 +40,10 @@ rest_ingest:
   backfill_every_minutes: 10               # mã theo dõi chưa có lịch sử 1D/1H/1m
   ohlc_quota_guard: 90000                  # DNSE GET /price/ohlc 100.000 request/ngày — chừa 10%
   workers: 4
+  refs_start_at: "08:01"                   # giá TC chính thức có từ ~08:00 ngày GD
+  secdef_per_minute: 15                    # DNSE secdef 1.000/giờ, 10.000/ngày → 900/giờ
+  refs_batch: 100                          # 1 ingest_run / 100 mã để batch cập nhật dần
+  rate_limit_pause_seconds: 300            # HTTP 429 → nghỉ 5 phút
   history_depth:                           # độ sâu thực tế DNSE (PRD-01 §6)
     "1D": "2000-01-01"
     "1H": P1096D

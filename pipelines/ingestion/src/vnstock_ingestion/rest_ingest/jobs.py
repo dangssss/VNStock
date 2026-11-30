@@ -1,16 +1,19 @@
-"""REST ingest jobs: DNSE OpenAPI OHLC → dnse.bars.v1 (bronze.dnse_bars). No views are computed here.
+"""REST ingest jobs: DNSE OpenAPI → dnse.bars.v1, dnse.refs.v1, dnse.instruments.v1. No views computed here.
 
 - snapshot  every ``snapshot_every_minutes`` during trading hours + once at ``close_snapshot_at``:
             last ``snapshot_lookback_days`` of 1D bars for every listed stock + every index (1 request/symbol).
 - history   once a day outside trading hours: stocks without 1D history → full 1D history (from 2000).
 - backfill  every ``backfill_every_minutes``: tracked symbols without history → 1D / 1H / 1m at full depth.
+- instruments  once a day: full symbol list (every security group) → bronze.dnse_instruments.
+- refs      trading days from ``refs_start_at``, in a background thread throttled to the secdef quota
+            (1 000/hour): official reference/ceiling/floor price of every stock → bronze.dnse_refs.
+            Tracked symbols first, then by traded value from the latest snapshot; skips symbols done today.
 
 Each run writes one ``ops.ingest_runs`` document with the last Kafka offset per partition, so a downstream
 sensor (Airflow) can wait until the sink has committed past it. A daily OHLC request budget is enforced in
 ``ops.api_usage`` (DNSE allows 100 000/day).
 
-Not ported yet (no contract): dnse.refs (official reference prices) and dnse.instruments (symbol universe)
-— see MIGRATION.md. Ported from archive/v1-poc:pipeline/jobs.py.
+Ported from archive/v1-poc:pipeline/jobs.py.
 """
 
 from __future__ import annotations
@@ -30,12 +33,13 @@ from typing import Any
 from vnstock_common import market_calendar as cal
 from vnstock_common.kafka_io import ContractRouter
 from vnstock_common.slack import ops_alert
-from vnstock_ingestion.dnse_client import RestClient
+from vnstock_ingestion.dnse_client import RestClient, pick_secdef
 from vnstock_ingestion.rest_ingest.bars import API_RESOLUTION, bar_records
+from vnstock_ingestion.rest_ingest.reference import instrument_record, ref_record
 from vnstock_ingestion.rest_ingest.state import State
 
 log = logging.getLogger(__name__)
-DATASET = "bronze.dnse_bars"
+BARS, REFS, INSTRUMENTS = "bronze.dnse_bars", "bronze.dnse_refs", "bronze.dnse_instruments"
 PRODUCER_NAME = "pipelines/ingestion/rest_ingest"
 _DAYS = re.compile(r"^P(\d+)D$")
 
@@ -48,6 +52,10 @@ class RestIngestConfig:
     backfill_every_minutes: int = 10
     ohlc_quota_guard: int = 90_000
     workers: int = 4
+    refs_start_at: str = "08:01"
+    secdef_per_minute: int = 15
+    refs_batch: int = 100
+    rate_limit_pause_seconds: int = 300
     history_depth: dict[str, str] = field(default_factory=lambda: {"1D": "2000-01-01", "1H": "P1096D", "1m": "P92D"})
     indexes: list[str] = field(default_factory=list)
 
@@ -93,10 +101,10 @@ class Run:
         self.errors: list[tuple[str, str]] = []
         self.lock = threading.Lock()
 
-    def send_bars(self, records: list[dict]) -> None:
+    def send(self, dataset: str, records: list[dict]) -> None:
         with self.lock:
             for rec in records:
-                if self.router.send(DATASET, rec["symbol"], rec):
+                if self.router.send(dataset, rec.get("symbol"), rec):
                     self.records += 1
                 else:
                     self.rejected += 1
@@ -126,7 +134,7 @@ class Run:
             **extra,
         }
         self.state.record_run(doc)
-        log.info("%s: %d bars, %d rejected, %d errors", self.id, self.records, self.rejected, len(self.errors))
+        log.info("%s: %d records, %d rejected, %d errors", self.id, self.records, self.rejected, len(self.errors))
         return doc
 
 
@@ -140,17 +148,19 @@ class RestIngest:
         tracked: Callable[[], list[str]] = list,
     ) -> None:
         self.cfg, self.rest, self.producer, self.state, self.tracked = cfg, rest, producer, state, tracked
-        self._universe: dict[str, Any] = {"day": None, "symbols": []}
+        self._universe: dict[str, Any] = {"day": None, "symbols": [], "all": []}
+        self.liquidity: dict[str, float] = {}  # traded value of the last snapshot bar, orders the refs job
 
     # ── universe ──────────────────────────────────────────────────────
     def stock_universe(self) -> list[str]:
         """Listed stocks (securityGroupId=ST) from /market/instruments, reloaded once a day."""
         day = cal.now_vn().date()
         if self._universe["day"] != day:
-            symbols = sorted(x["symbol"] for x in self.rest.instruments() if x.get("securityGroupId") == "ST")
+            everything = self.rest.instruments()
+            symbols = sorted(x["symbol"] for x in everything if x.get("securityGroupId") == "ST")
             if not symbols:
                 raise RuntimeError("/market/instruments returned no stocks")
-            self._universe.update(day=day, symbols=symbols)
+            self._universe.update(day=day, symbols=symbols, all=everything)
         return self._universe["symbols"]
 
     def asset_type(self, symbol: str) -> str:
@@ -160,7 +170,9 @@ class RestIngest:
         now = datetime.now(UTC)
         api_res = API_RESOLUTION[resolution]
         bars = self.rest.ohlc(symbol, api_res, int(start.timestamp()), int(now.timestamp()), self.asset_type(symbol))
-        run.send_bars(bar_records(symbol, api_res, bars, kind, self.asset_type(symbol), run.id, now))
+        run.send(BARS, bar_records(symbol, api_res, bars, kind, self.asset_type(symbol), run.id, now))
+        if kind == "snapshot" and bars and bars[-1].get("v") is not None:
+            self.liquidity[symbol] = float(bars[-1]["c"]) * float(bars[-1]["v"])
         return len(bars)
 
     # ── jobs ──────────────────────────────────────────────────────────
@@ -229,6 +241,66 @@ class RestIngest:
             self.state.mark_have(sym, res, n)
         return doc
 
+    def instruments(self) -> dict:
+        """Daily snapshot of the whole symbol list (every security group), once per VN day."""
+        day = cal.now_vn().date()
+        if "*" in self.state.done_on("instruments", day.isoformat()):
+            return {}
+        self.stock_universe()
+        run = Run("instruments", self.producer, self.state)
+        run.send(INSTRUMENTS, [instrument_record(x, day, run.id) for x in self._universe["all"]])
+        doc = run.finish(symbols=len(self._universe["all"]))
+        if run.records:
+            self.state.mark_done("instruments", "*", day.isoformat())
+        return doc
+
+    def refs_order(self, day: str) -> list[str]:
+        """Stocks still missing today's refs: tracked first, then by traded value, then the rest."""
+        done = self.state.done_on("refs", day)
+        stocks = self.stock_universe()
+        universe = set(stocks)
+        by_value = sorted(stocks, key=lambda s: -self.liquidity.get(s, 0.0))
+        ordered = [s for s in self.tracked() if s in universe] + by_value
+        return [s for s in dict.fromkeys(ordered) if s not in done]
+
+    def refs(
+        self,
+        stop: threading.Event | None = None,
+        limit: int | None = None,
+        sleep: Callable[[float], None] = time.sleep,
+    ) -> int:
+        """Official refs of the day → bronze.dnse_refs, throttled to the secdef quota; one run per batch."""
+        stop = stop or threading.Event()
+        today = cal.now_vn().date()
+        todo = self.refs_order(today.isoformat())[: limit or None]
+        interval = 60 / self.cfg.secdef_per_minute
+        run, sent = Run("refs", self.producer, self.state), 0
+        for i, sym in enumerate(todo):
+            if stop.is_set():
+                break
+            t0 = time.monotonic()
+            status, body = self.rest.get(f"/price/{sym}/secdef", {"boardId": "G1"})
+            if status == 429:
+                log.warning("secdef rate limited — pause %ss", self.cfg.rate_limit_pause_seconds)
+                stop.wait(self.cfg.rate_limit_pause_seconds)
+                continue
+            rec = pick_secdef(body, "G1", today) if status == 200 else None
+            if rec:
+                before = run.records
+                run.send(REFS, [ref_record(rec, run.id)])
+                if run.records > before:
+                    self.state.mark_done("refs", sym, today.isoformat())
+                    sent += 1
+            elif status != 200:
+                run.error(sym, RuntimeError(f"secdef HTTP {status}"))
+            if (i + 1) % self.cfg.refs_batch == 0:
+                run.finish()
+                run = Run("refs", self.producer, self.state)
+            sleep(max(interval - (time.monotonic() - t0), 0))
+        run.finish(symbols=len(todo))
+        log.info("refs %s: %d/%d symbols", today, sent, len(todo))
+        return sent
+
     # ── service loop ──────────────────────────────────────────────────
     def run_forever(self, stop: threading.Event, tick_seconds: float = 20) -> None:
         snap_every = timedelta(minutes=self.cfg.snapshot_every_minutes)
@@ -238,11 +310,21 @@ class RestIngest:
         last = {"snap": cal.now_vn() if last_snap and datetime.now(UTC) - last_snap < snap_every else None}
         last["backfill"] = None
         done_today: dict[str, str] = {}
+        refs_at = dtime.fromisoformat(self.cfg.refs_start_at)
+        refs_thread: threading.Thread | None = None
         log.info("rest_ingest started")
         while not stop.is_set():
             now = cal.now_vn()
             today = now.date().isoformat()
             try:
+                if done_today.get("instruments") != today:
+                    done_today["instruments"] = today
+                    self.instruments()
+                refs_due = cal.is_trading_day(now.date()) and now.time() >= refs_at
+                if refs_due and done_today.get("refs") != today and not (refs_thread and refs_thread.is_alive()):
+                    done_today["refs"] = today
+                    refs_thread = threading.Thread(target=self.refs, args=(stop,), name="refs", daemon=True)
+                    refs_thread.start()
                 if cal.is_trading_time(now) and (last["snap"] is None or now - last["snap"] >= snap_every):
                     last["snap"] = now
                     self.snapshot()
@@ -259,4 +341,6 @@ class RestIngest:
                 log.exception("rest_ingest job failed")
                 ops_alert("⚠️ rest_ingest: REST job failed", error=f"{type(e).__name__}: {e}")
             stop.wait(tick_seconds)
+        if refs_thread:
+            refs_thread.join(timeout=10)
         log.info("rest_ingest stopped")

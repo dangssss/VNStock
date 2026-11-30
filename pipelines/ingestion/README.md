@@ -30,7 +30,9 @@ VNSTOCK__MARKET__EXTRA_SYMBOLS='[FPT, HPG, VCB]' uv run python -m vnstock_ingest
 ```bash
 uv run python -m vnstock_ingestion.rest_ingest snapshot            # nến 1D 14 ngày toàn thị trường
 uv run python -m vnstock_ingestion.rest_ingest backfill FPT VNINDEX # 1D/1H/1m đủ độ sâu
-uv run python -m vnstock_ingestion.rest_ingest                     # service: lịch 6'/10'/chốt 15:05/history
+uv run python -m vnstock_ingestion.rest_ingest instruments         # danh mục mã (mọi nhóm), 1 lần/ngày
+uv run python -m vnstock_ingestion.rest_ingest refs 20             # giá TC/trần/sàn chính thức, 15 mã/phút
+uv run python -m vnstock_ingestion.rest_ingest                     # service: lịch 6'/10'/chốt 15:05/history/refs 08:01
 ```
 
 Trạng thái vận hành (hạn mức OHLC/ngày, mã đã có lịch sử, `ingest_runs` kèm offset Kafka) ở Mongo DB `ops`;

@@ -6,7 +6,7 @@ metadata:
   version: 1.0.0
   owner: data-engineering
   consumers: [data-analysis, data-science]
-  status: draft
+  status: active
   description: >-
     Giá tham chiếu / trần / sàn CHÍNH THỨC trong ngày và trạng thái giao dịch của từng mã (DNSE REST
     /price/{symbol}/secdef, board G1). Cần cho UPCoM (tham chiếu = giá bình quân phiên trước, khác giá đóng cửa)

@@ -6,7 +6,7 @@ metadata:
   version: 1.0.0
   owner: data-engineering
   consumers: [data-analysis, data-science]
-  status: draft
+  status: active
   description: >-
     Ảnh chụp hằng ngày danh mục mã của DNSE (GET /market/instruments): mọi nhóm chứng khoán — cổ phiếu, ETF,
     chứng quyền, trái phiếu, phái sinh, quỹ, chỉ số — kèm sàn, tên, ngày niêm yết, rổ chỉ số. Silver lọc theo nhu cầu.

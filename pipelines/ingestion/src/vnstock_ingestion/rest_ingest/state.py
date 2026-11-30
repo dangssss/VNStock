@@ -22,6 +22,8 @@ class State(Protocol):
     def mark_have(self, symbol: str, resolution: str, n: int) -> None: ...
     def record_run(self, doc: dict) -> None: ...
     def last_run(self, kind: str) -> datetime | None: ...
+    def done_on(self, task: str, day: str) -> set[str]: ...
+    def mark_done(self, task: str, key: str, day: str) -> None: ...
 
 
 class MongoState:
@@ -55,12 +57,22 @@ class MongoState:
         doc = self.db["ingest_runs"].find_one({"kind": kind}, sort=[("finished_at", -1)])
         return doc["finished_at"].replace(tzinfo=UTC) if doc else None
 
+    def done_on(self, task: str, day: str) -> set[str]:
+        """Keys (symbols, or "*") already processed by ``task`` on ``day``."""
+        pattern = f"\\|{re.escape(task)}$"
+        rows = self.db["ingest_state"].find({"_id": {"$regex": pattern}, "date": day}, {"_id": 1})
+        return {x["_id"].rsplit("|", 1)[0] for x in rows}
+
+    def mark_done(self, task: str, key: str, day: str) -> None:
+        self.db["ingest_state"].update_one({"_id": f"{key}|{task}"}, {"$set": {"date": day}}, upsert=True)
+
 
 class MemoryState:
     def __init__(self) -> None:
         self.quota: dict[str, int] = {}
         self.history: dict[str, int] = {}
         self.runs: list[dict] = []
+        self.markers: dict[tuple[str, str], str] = {}
 
     def use_quota(self, n: int, guard: int) -> bool:
         day = now_vn().date().isoformat()
@@ -81,3 +93,9 @@ class MemoryState:
     def last_run(self, kind: str) -> datetime | None:
         times = [r["finished_at"] for r in self.runs if r["kind"] == kind]
         return max(times) if times else None
+
+    def done_on(self, task: str, day: str) -> set[str]:
+        return {k for (t, k), d in self.markers.items() if t == task and d == day}
+
+    def mark_done(self, task: str, key: str, day: str) -> None:
+        self.markers[(task, key)] = day
