@@ -104,6 +104,14 @@ lake:
   checkpoints: /lake/_checkpoints
   exports: /lake/exports          # Parquet cho DA/DS đọc bằng DuckDB/pandas
 
+sinks:
+  hdfs:                           # Kafka → bronze Delta (pipelines/batch/sinks/hdfs_sink)
+    group_id: hdfs-sink           # cũng là tiền tố app id của offset lưu trong Delta: <group_id>/<topic>/<partition>
+    flush_records: 50000          # ghi khi đủ chừng này bản ghi chờ…
+    flush_seconds: 120            # …hoặc bản ghi cũ nhất đã chờ chừng này giây (ít file nhỏ; compact_lake gộp tiếp)
+    poll_timeout_ms: 1000
+    max_poll_records: 5000
+
 serving:
   mongo:
     uri_env: MONGO_URI            # tên biến môi trường chứa URI (secret)

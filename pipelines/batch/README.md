@@ -8,7 +8,7 @@ Batch layer — sinks vào lake, enrichment, Spark jobs tính lại view, data q
 
 | Module | Làm gì | Output (contract) | Port từ `archive/v1-poc` |
 |---|---|---|---|
-| `sinks` | Kafka → HDFS bronze (Delta) và → Elasticsearch | bronze.* (Delta), ES dnse-*/news | `pipeline/sink_hdfs.py, webhdfs.py, consumer_es.py` |
+| `sinks` | Kafka → HDFS bronze (Delta) ☑ `hdfs` và → Elasticsearch ☐ `es` | bronze.* (Delta), ES dnse-*/news | `pipeline/sink_hdfs.py, webhdfs.py, consumer_es.py` |
 | `enrichment` | news.raw.v1 → gắn mã + chủ đề → news.tagged.v1 | silver.news_tagged | `pipeline/news_processor.py, news_tagging.py` |
 | `jobs` | Spark batch jobs: bars, market, stats, volatility, compact | gold.bars_1d, gold.market_snapshot, gold.sector_volatility | `batch/views.py, pipeline/analytics.py` |
 | `quality` | Runner đọc contracts/rules/quality/*.yaml, chạy check trên DataFrame | báo cáo DQ → Mongo serving_batch.dq_runs + #stock-ops | `(mới)` |
@@ -23,3 +23,18 @@ Batch layer — sinks vào lake, enrichment, Spark jobs tính lại view, data q
 ```bash
 uv run --package vnstock-batch pytest pipelines/batch
 ```
+
+## `sinks hdfs` — Kafka → bronze Delta
+
+```bash
+python -m vnstock_batch.sinks tables     # topic → bảng Delta (đọc từ contracts/topics.yaml: consumers có hdfs_sink)
+python -m vnstock_batch.sinks hdfs       # service (compose: hdfs-sink)
+VNSTOCK__LAKE__URI=file:///tmp/lake python -m vnstock_batch.sinks hdfs   # ghi ra đĩa thay vì HDFS
+```
+
+- Ghi bằng `deltalake` (delta-rs, nói chuyện thẳng với namenode/datanode, không cần JVM); Spark đọc lại bằng delta-spark.
+- Cột = schema contract + `_extra` (JSON: trường ngoài contract, giá trị không đổi được kiểu) — bronze không bỏ dữ liệu.
+- Gom lô: ghi khi đủ `sinks.hdfs.flush_records` bản ghi hoặc bản ghi cũ nhất chờ `flush_seconds` giây; 1 commit Delta/bảng/lần.
+- Mỗi commit lưu offset Kafka cuối từng partition (Delta `SetTransaction`); khởi động lại → đọc tiếp sau offset đó, bỏ
+  message đã có ⇒ mỗi message vào bronze đúng 1 lần dù sink chết trước khi commit Kafka.
+- HDFS lỗi → thử lại với backoff, không commit gì (Kafka giữ 7 ngày). Trạng thái mỗi bảng: Mongo `ops.lake_sink`.

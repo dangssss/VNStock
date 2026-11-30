@@ -184,7 +184,8 @@
             "properties": {
               "name": {
                 "type": "string",
-                "pattern": "^[a-z_][a-zA-Z0-9_]*$"
+                "pattern": "^[a-z][a-zA-Z0-9_]*$",
+                "description": "Không bắt đầu bằng '_': tiền tố '_' dành cho cột kỹ thuật do sink thêm (vd. _extra ở bronze Delta)"
               },
               "type": {
                 "enum": [
@@ -222,7 +223,8 @@
           }
         },
         "allow_extra_fields": {
-          "type": "boolean"
+          "type": "boolean",
+          "description": "Bản ghi được có trường ngoài schema (bronze nhận trường mới của nguồn). Ở bảng Delta, hdfs_sink gom các trường này vào cột _extra (JSON) thay vì bỏ"
         },
         "sla": {
           "type": "object",

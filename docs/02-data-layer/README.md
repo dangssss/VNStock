@@ -44,6 +44,21 @@ flowchart LR
 Bất kỳ view nào ở silver/gold đều **tính lại được** từ bronze (`make job` / Airflow backfill) — đây là tính chất
 cốt lõi của Lambda. Delta giữ lịch sử phiên bản (`time travel`) nên có thể so sánh trước/sau khi đổi logic.
 
+**Bảng bronze do `hdfs_sink` ghi** (Kafka → Delta, mỗi topic có `pipelines/batch/sinks/hdfs_sink` trong `consumers` ở
+`contracts/topics.yaml` là 1 bảng):
+
+- Cột = `spec.schema` của dataset, đúng kiểu contract (`timestamp` → timestamp UTC, `date` → date, `json` → chuỗi JSON,
+  `array<json>` → mảng chuỗi JSON); partition theo `storage.partition_by`.
+- Thêm đúng 1 cột kỹ thuật **`_extra`** (chuỗi JSON, null nếu không có): trường không có trong schema (dataset
+  `allow_extra_fields`) và giá trị không đổi được sang kiểu contract — bronze không bỏ dữ liệu nào. Tên trường
+  contract không được bắt đầu bằng `_` (dành cho cột kỹ thuật).
+- **Không trùng khi ghi lại**: mỗi commit Delta lưu offset Kafka cuối đã ghi cho từng partition topic (Delta
+  `SetTransaction`, app id `hdfs-sink/<topic>/<partition>`). Sink khởi động lại đọc offset này, đọc tiếp từ sau nó và
+  bỏ bản ghi có offset ≤ offset đã lưu ⇒ mỗi message Kafka vào bronze đúng 1 lần. Silver vẫn khử trùng theo
+  `primary_key` (producer có thể gửi lại cùng nội dung).
+- Thêm cột optional vào contract (MINOR) → bảng tự thêm cột ở lần ghi sau (schema merge); đổi kiểu/xoá cột = MAJOR,
+  topic mới, bảng mới.
+
 ## 2. Bố trí đường dẫn
 
 ```

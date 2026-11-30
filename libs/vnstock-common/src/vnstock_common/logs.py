@@ -7,7 +7,7 @@ import logging
 import sys
 from datetime import UTC, datetime
 
-QUIET = ("kafka", "py4j", "urllib3", "websockets")
+QUIET = ("kafka", "py4j", "pymongo", "urllib3", "websockets")
 
 
 class JsonFormatter(logging.Formatter):

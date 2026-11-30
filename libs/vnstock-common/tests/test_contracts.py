@@ -84,3 +84,11 @@ def test_bronze_allows_extra_fields():
     schema = dataset_json_schema(load_registry(CONTRACTS).dataset("bronze.dnse_tick"))
     assert schema["additionalProperties"] is True
     assert "symbol" in schema["required"]
+
+
+def test_field_names_cannot_use_sink_prefix(tmp_contracts: Path):
+    """'_' prefix is reserved for columns the sinks add (bronze Delta ``_extra``)."""
+    path = tmp_contracts / "datasets/bronze/dnse_tick.yaml"
+    _edit(path, lambda d: d["spec"]["schema"].append({"name": "_extra", "type": "json", "description": "x"}))
+    errors = load_registry(tmp_contracts).validate()
+    assert any("_extra" in e and "does not match" in e for e in errors)
