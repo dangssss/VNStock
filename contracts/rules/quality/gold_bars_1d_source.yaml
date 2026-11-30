@@ -1,0 +1,22 @@
+apiVersion: vnstock/v1
+kind: QualityRuleSet
+metadata:
+  name: gold_bars_1d_source
+  version: 1.0.0
+  owner: data-engineering
+  consumers: [data-analysis, data-science]
+  status: active
+  description: >-
+    Kiểm tính nhất quán OHLC của nến DNSE. Lịch sử DNSE có ~0,8% nến (29 nghìn/3,5 triệu, 30/11/2026) có high/low
+    không bao open/close (vd. open = close = 12 720, high = low = 13 330 — high/low điều chỉnh khác open/close).
+    Lỗi nguồn: giữ nguyên bản ghi, báo #stock-ops hằng ngày, không chặn publish.
+spec:
+  dataset: gold.bars_1d
+  run_on: schedule
+  on_failure: alert
+  checks:
+    - name: ohlc_consistent
+      type: expression
+      columns: [open_vnd, high_vnd, low_vnd, close_vnd]
+      params: {expr: "low_vnd <= least(open_vnd, close_vnd) and high_vnd >= greatest(open_vnd, close_vnd)"}
+      severity: warn

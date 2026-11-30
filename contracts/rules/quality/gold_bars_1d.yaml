@@ -2,7 +2,7 @@ apiVersion: vnstock/v1
 kind: QualityRuleSet
 metadata:
   name: gold_bars_1d
-  version: 1.0.0
+  version: 1.1.0
   owner: data-engineering
   consumers: [data-analysis, data-science]
   status: active
@@ -11,13 +11,8 @@ spec:
   dataset: gold.bars_1d
   run_on: write
   on_failure: block
-  checks:
+  checks:  # high/low ⊇ open/close: gold_bars_1d_source (alert) — dữ liệu nguồn, không chặn publish
     - {name: pk_unique, type: unique, columns: [symbol, trade_date], severity: error}
     - {name: ohlc_present, type: not_null, columns: [open_vnd, high_vnd, low_vnd, close_vnd, volume_shares], severity: error}
-    - name: ohlc_consistent
-      type: expression
-      columns: [open_vnd, high_vnd, low_vnd, close_vnd]
-      params: {expr: "low_vnd <= least(open_vnd, close_vnd) and high_vnd >= greatest(open_vnd, close_vnd)"}
-      severity: error
     - {name: enough_symbols, type: row_count, params: {min_per_partition: 1500, partition: trade_date}, severity: warn,
        description: "Mỗi ngày phải có ≥ 1.500 mã (HOSE+HNX+UPCoM)"}

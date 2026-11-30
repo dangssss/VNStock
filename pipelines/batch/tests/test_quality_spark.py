@@ -60,11 +60,14 @@ def test_window_and_duration():
 
 def test_gold_bars_rules(spark):
     (rs,) = rulesets_for(REG, "gold.bars_1d", "write")
-    ok = {r.name: r for r in run_checks(bars(spark, GOOD), rs, REG.dataset("gold.bars_1d"))}
+    (src,) = rulesets_for(REG, "gold.bars_1d", "schedule")  # OHLC consistency: source data → alert only
+    assert rs.spec["on_failure"] == "block" and src.spec["on_failure"] == "alert"
+    ds = REG.dataset("gold.bars_1d")
+    ok = {r.name: r for r in run_checks(bars(spark, GOOD), rs, ds) + run_checks(bars(spark, GOOD), src, ds)}
     assert all(ok[n].passed for n in ("pk_unique", "ohlc_present", "ohlc_consistent"))
     assert not ok["enough_symbols"].passed and ok["enough_symbols"].severity == "warn"  # 2 symbols < 1,500
     bad = bars(spark, [*GOOD, ("FPT", D2, 105, 104, 100, 106, 9), ("VNM", D2, None, 1, 1, 1, 1)])
-    res = {r.name: r for r in run_checks(bad, rs, REG.dataset("gold.bars_1d"))}
+    res = {r.name: r for r in run_checks(bad, rs, ds) + run_checks(bad, src, ds)}
     assert res["pk_unique"].failed == 1 and res["pk_unique"].samples == [["FPT", D2]]
     assert res["ohlc_consistent"].failed == 1  # high < close (Spark least/greatest skip nulls: not_null catches it)
     assert res["ohlc_present"].failed == 1
@@ -73,9 +76,10 @@ def test_gold_bars_rules(spark):
 def test_lake_write_is_blocked_by_error_checks(spark, tmp_path: Path):
     lake = Lake(spark, {"lake": {"uri": f"file://{tmp_path}"}, "serving": {"mongo": {"uri_env": "NONE"}}}, REG)
     lake.write(bars(spark, GOOD), "gold.bars_1d")
-    with pytest.raises(QualityError, match="ohlc_consistent"):
-        lake.write(bars(spark, [("FPT", D2, 105, 104, 100, 106, 9)]), "gold.bars_1d")
+    with pytest.raises(QualityError, match="ohlc_present"):
+        lake.write(bars(spark, [("VNM", D2, None, 1, 1, 1, 1)]), "gold.bars_1d")
     assert sorted(r.high_vnd for r in lake.read("gold.bars_1d").collect()) == [21, 107, 110]  # old data kept
+    lake.write(bars(spark, [("FPT", D2, 105, 104, 100, 106, 9)]), "gold.bars_1d")  # inconsistent OHLC: not blocked
     assert {r.name for r in lake.quality["gold.bars_1d"]} >= {"pk_unique", "enough_symbols"}
 
 
