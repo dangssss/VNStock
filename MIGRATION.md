@@ -35,7 +35,7 @@ Nguyên tắc khi port: **đổi chỗ + chuẩn hoá, chưa đổi hành vi** (
 | `pipeline/notifier.py` | `services/notifier` (Slack client ở `vnstock_common.slack`) | DE-3 | S3 | hành vi v1 (gửi ngay alert đầu, gom 60 s, giờ im lặng, tổng hợp 15:30, trạng thái + độ trễ trong `app.alerts`, gửi nốt khi khởi động lại); gửi theo `channel` của luật (`dashboard` = không lên Slack); tham số từ `defaults` của contract luật; **mới**: `ops.deadletter.v1` → 1 tin #stock-ops / topic nguồn / 5 phút | ☑ |
 | `app/api/main.py` (34 endpoint) | `services/api` (`market`, `content`, `user`) | DE-3 | S3 | `contracts/api/openapi.yaml` 1.1.0 (30 path, 37 operation, envelope `{meta, data}`); ghép batch `serving_batch.market_snapshot` + speed `serving_rt.rt_symbols` (LA-01); tiền thị trường theo VND (`*_vnd`), cấu hình người dùng giữ nghìn đ như `app.*` v1; top_search chưa có bản phục vụ | ☑ |
 | `pipeline/portfolio.py` | `services/api/…/portfolio.py` + router portfolios | DE-3 | S3 | port nguyên (giá vốn nghìn đ/cp) | ☑ |
-| `app/ui/streamlit_app.py` (9 trang) | `services/app` (1 file/trang) | DA-1 | S3 | chỉ gọi API; chuẩn màu `docs/04-*` | ☐ |
+| `app/ui/streamlit_app.py` (9 trang) | `services/app` (`views/<trang>.py`) | DA-1 | S3 | chỉ gọi API v1.1 (giá nhận VND, hiển thị nghìn đ); màu theo `docs/04`; cấu hình cảnh báo watchlist theo luật contract; trang Mã: thay sổ lệnh (v2 không phục vụ quote) bằng TC/trần/sàn | ☑ |
 | `pipeline/tools/kibana_setup.py` | `infra/kibana/` (ndjson + script) | DE-1 | S3 | | ☐ |
 | `ops/load_sampler.py`, `load_report.py` | `infra/scripts/load/` | DE-1 | S3 | | ☐ |
 | `tests/test_*.py` | `tests/` cạnh package tương ứng | owner module | theo module | | ☐ |
