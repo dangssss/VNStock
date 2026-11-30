@@ -171,7 +171,9 @@ class BronzeTable:
         """Last Kafka offset already in the table, per topic partition (partitions never written are absent)."""
         if not DeltaTable.is_deltatable(self.uri, storage_options=self.storage_options):
             return {}
-        dt = DeltaTable(self.uri, storage_options=self.storage_options)
+        # only the log's SetTransaction actions are needed: without the file list a table with many files loads
+        # in ~0.2 s instead of ~12 s — this runs inside the rebalance listener, which blocks Kafka heartbeats
+        dt = DeltaTable(self.uri, storage_options=self.storage_options, without_files=True)
         out = {}
         for p in partitions:
             if (v := dt.transaction_version(self.app_id(p))) is not None:
