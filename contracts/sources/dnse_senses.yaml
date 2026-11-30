@@ -2,25 +2,30 @@ apiVersion: vnstock/v1
 kind: Source
 metadata:
   name: dnse_senses
-  version: 1.1.0
+  version: 1.2.0
   owner: data-engineering
   status: active
-  description: DNSE Senses — tin tức theo mã và khối "Top tìm kiếm" (crawl HTML bằng Playwright).
+  description: DNSE Senses — tin tức theo mã, khối "Top tìm kiếm", sự kiện doanh nghiệp và KQKD (crawl HTML bằng Playwright).
 spec:
   type: html
   endpoint: https://www.dnse.com.vn/senses
   auth:
     method: none
   schedule: "*/15 8-17 * * 1-5"
-  availability: 15 phút/lần 8–18h ngày GD, 60 phút/lần ngoài giờ
+  availability: Tin 15 phút/lần 8–18h ngày GD, 60 phút/lần ngoài giờ; sự kiện + KQKD 18:00 ngày GD
   limits:
     max_requests_per_minute: 30        # ≥ 2 s giữa 2 lần tải trang, 1 trình duyệt, tuần tự
-  emits: [bronze.news_raw, bronze.senses_top_search]
+  emits: [bronze.news_raw, bronze.senses_top_search, bronze.corp_events, bronze.business_results]
   known_quirks:
     - "Trang render phía client: chờ domcontentloaded + phần tử cần đọc, KHÔNG chờ networkidle (chặn ảnh/font thì không bao giờ idle)"
     - "Thời gian bài dạng 'HH:MM dd/mm/yyyy' giờ VN"
     - "Khối 'Trong bài viết này' có thể nằm trong băng chuyền — lấy mọi link /co-phieu- NGOÀI thân bài"
     - "Khối 'Top tìm kiếm' nằm dưới màn hình đầu — phải cuộn để nạp"
+    - "Trang /co-phieu-<mã>/su-kien: ≤ 20 mục 'DD ⏎ MM/YYYY (= GDKHQ) ⏎ Loại ⏎ Mô tả ⏎ Thực hiện: …'; mã chưa có sự kiện thì trống — chờ footer, không chờ danh sách"
+    - "Khối 'Sự kiện sắp diễn ra' không có link, không có số tiền; ngày ĐKCC chỉ có ở khối này và trang chi tiết"
+    - "Nhiều đợt chi cùng ngày GDKHQ là các mục riêng (FPT 28/05/2026: đợt 2/2025 + năm 2025, mỗi đợt 1.000 đ)"
+    - "Bài BCTC: số trong câu dùng kiểu VN (2.723,12), bảng 5 kỳ dùng kiểu Anh (8.19%, 9,854 tỷ); tiêu đề có thể là số luỹ kế ('9 tháng', 'nửa đầu năm')"
   terms: >-
     Tôn trọng robots.txt và nhịp ≤ 30 trang/phút. CHỈ lưu tiêu đề, tóm tắt (sapo), URL, thời điểm đăng và danh sách
-    mã Senses gắn cho bài — KHÔNG lưu toàn văn bài viết (ADR-0009). Không phân phối lại dữ liệu ra ngoài team.
+    mã Senses gắn cho bài — KHÔNG lưu toàn văn bài viết (ADR-0009). Sự kiện và KQKD: chỉ lưu ngày, tỉ lệ, số tiền,
+    số liệu tài chính tách ra và tiêu đề — không lưu văn bản bài. Không phân phối lại dữ liệu ra ngoài team.

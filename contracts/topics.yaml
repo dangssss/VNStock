@@ -2,7 +2,7 @@ apiVersion: vnstock/v1
 kind: TopicRegistry
 metadata:
   name: topics
-  version: 1.3.0
+  version: 1.4.0
   owner: data-engineering
   consumers: [data-analysis, data-science]
   status: active
@@ -32,6 +32,32 @@ spec:
       producer: pipelines/ingestion/producer_dnse
       consumers: [pipelines/speed/streaming, pipelines/batch/sinks/hdfs_sink]
       description: Chỉ số thị trường VNINDEX, VN30, HNX… (DNSE T="mi").
+    - name: dnse.foreign.v1
+      dataset: bronze.dnse_foreign
+      key: symbol
+      producer: pipelines/ingestion/producer_dnse
+      consumers: [pipelines/speed/streaming, pipelines/batch/sinks/hdfs_sink]
+      description: Khối ngoại mua/bán luỹ kế trong phiên (DNSE T="f"); speed layer bắn cảnh báo AL-06.
+    - name: dnse.ohlc.v1
+      dataset: bronze.dnse_ohlc_closed
+      key: symbol
+      producer: pipelines/ingestion/producer_dnse
+      consumers: [pipelines/batch/sinks/hdfs_sink]
+      description: Nến vừa đóng 1m/1D (DNSE T="bc") — chưa bật kênh, xem contract.
+    - name: dnse.expected.v1
+      dataset: bronze.dnse_expected
+      key: symbol
+      producer: pipelines/ingestion/producer_dnse
+      consumers: [pipelines/speed/streaming, pipelines/batch/sinks/hdfs_sink]
+      description: Giá/KL khớp dự kiến trong ATO, ATC (DNSE T="e").
+    - name: dnse.session.v1
+      dataset: bronze.dnse_session
+      key: marketId
+      partitions: 1
+      retention: P30D
+      producer: pipelines/ingestion/producer_dnse
+      consumers: [pipelines/speed/streaming, pipelines/batch/sinks/hdfs_sink]
+      description: Chuyển phiên giao dịch theo sàn (DNSE T="s").
     - name: dnse.bars.v1
       dataset: bronze.dnse_bars
       key: symbol
@@ -71,6 +97,22 @@ spec:
       producer: pipelines/ingestion/news_crawler
       consumers: [pipelines/batch/sinks/hdfs_sink, pipelines/batch/sinks/mongo_sink]
       description: Ảnh chụp khối Top tìm kiếm của Senses (mỗi lần crawl 1 bản ghi).
+    - name: corp.events.v1
+      dataset: bronze.corp_events
+      key: symbol
+      partitions: 1
+      retention: P30D
+      producer: pipelines/ingestion/news_crawler
+      consumers: [pipelines/batch/sinks/hdfs_sink]
+      description: Quan sát sự kiện doanh nghiệp (cổ tức, phát hành, ĐHCĐ) — chỉ khi mới hoặc đổi.
+    - name: corp.results.v1
+      dataset: bronze.business_results
+      key: symbol
+      partitions: 1
+      retention: P30D
+      producer: pipelines/ingestion/news_crawler
+      consumers: [pipelines/batch/sinks/hdfs_sink, pipelines/speed/streaming]
+      description: Số liệu KQKD tách từ bài BCTC (1 bản ghi/bài); speed layer bắn cảnh báo BR-03.
     - name: news.tagged.v1
       dataset: silver.news_tagged
       key: article_id

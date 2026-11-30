@@ -1,0 +1,42 @@
+apiVersion: vnstock/v1
+kind: Dataset
+metadata:
+  name: bronze.business_results
+  layer: bronze
+  version: 1.0.0
+  owner: data-engineering
+  consumers: [data-analysis, data-science]
+  status: active
+  description: >-
+    Kết quả kinh doanh tách từ bài "BCTC …" ở trang Kết quả kinh doanh của DNSE Senses: 1 bản ghi / bài. Chỉ lưu số
+    liệu tách ra (lợi nhuận, % tăng trưởng, bảng 5 kỳ) và metadata bài, không lưu văn bản bài (ADR-0009). Nhiều bài cùng
+    kỳ (BCTC soát xét, kiểm toán) → silver.business_results giữ bản mới nhất.
+spec:
+  source: dnse_senses
+  topic: corp.results.v1
+  producer: pipelines/ingestion/news_crawler
+  storage: {system: hdfs-delta, location: /lake/bronze/business_results, partition_by: [crawl_date], write_mode: append}
+  primary_key: [article_id, parser_version]
+  schema:
+    - {name: article_id, type: string, required: true, description: "Mã bài Senses", example: "35289872"}
+    - {name: url, type: string, required: true, description: "URL bài, đã bỏ query"}
+    - {name: symbol, type: string, required: true, description: "Mã chứng khoán", example: FPT}
+    - {name: title, type: string, required: true, description: "Tiêu đề bài", example: "BCTC Quý 3/2026 FPT - Lợi nhuận sau thuế công ty mẹ Q3/2026 tăng 11,84% so với cùng kỳ, đạt 2.723,12 tỷ đồng."}
+    - {name: period, type: string, required: true, description: "Kỳ báo cáo: 'YYYYQn' (quý) hoặc 'YYYY' (năm). Bài không tách được kỳ → không gửi, ghi lỗi", example: "2026Q3"}
+    - {name: published_at, type: timestamp, description: "Thời điểm đăng bài ('HH:MM dd/mm/yyyy' giờ VN → UTC)"}
+    - {name: npat_parent_bn, type: double, description: "LNST công ty mẹ của kỳ", unit: "tỷ VND"}
+    - {name: npat_yoy_pct, type: double, description: "LNST công ty mẹ so với cùng kỳ (âm = giảm)", unit: "%"}
+    - {name: revenue_yoy_pct, type: double, description: "Doanh thu thuần so với cùng kỳ", unit: "%"}
+    - {name: ytd_revenue_bn, type: double, description: "Doanh thu thuần luỹ kế từ đầu năm", unit: "tỷ VND"}
+    - {name: ytd_revenue_yoy_pct, type: double, description: "Doanh thu luỹ kế so với cùng kỳ", unit: "%"}
+    - {name: ytd_npat_parent_bn, type: double, description: "LNST công ty mẹ luỹ kế", unit: "tỷ VND"}
+    - {name: ytd_npat_yoy_pct, type: double, description: "LNST luỹ kế so với cùng kỳ", unit: "%"}
+    - {name: growth, type: json, description: "Bảng 'Kết quả kinh doanh' 5 kỳ: {kỳ: {chỉ tiêu: % so với cùng kỳ}}, vd {'2026Q3': {'Doanh thu thuần': -20.05, 'LNST công ty mẹ': 11.84}}", unit: "%"}
+    - {name: balance, type: json, description: "Bảng cân đối của kỳ báo cáo: {current_assets|long_term_assets|liabilities|equity: {chỉ tiêu: giá trị}}", unit: "tỷ VND"}
+    - {name: parser_version, type: string, required: true, description: "Phiên bản bộ tách số liệu", example: "1"}
+    - {name: source, type: string, required: true, description: "Adapter crawl", allowed_values: [senses.results]}
+    - {name: run_id, type: string, required: true, description: "Lần crawl"}
+    - {name: crawled_at, type: timestamp, required: true, description: "Thời điểm crawl"}
+    - {name: crawl_date, type: date, required: true, description: "Ngày crawl (giờ VN) — partition"}
+  sla: {freshness: P1D}
+  retention: {lake: forever, kafka: P30D}

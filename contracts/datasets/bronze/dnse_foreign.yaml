@@ -1,0 +1,45 @@
+apiVersion: vnstock/v1
+kind: Dataset
+metadata:
+  name: bronze.dnse_foreign
+  layer: bronze
+  version: 1.0.0
+  owner: data-engineering
+  consumers: [data-analysis, data-science]
+  status: active
+  description: >-
+    Giao dịch khối ngoại luỹ kế trong phiên theo mã, thô từ kênh foreign.G1 của DNSE WebSocket (T="f"), khoảng 1 bản
+    ghi/phút/mã, đến trễ 0–85 s (trung vị 35 s) sau giờ sàn. Khác tick: tiền tính bằng ĐỒNG, khối lượng bằng CỔ PHIẾU
+    (đối chiếu 30/11/2026: GT/KL ≈ giá khớp × 1.000).
+spec:
+  source: dnse_websocket
+  topic: dnse.foreign.v1
+  producer: pipelines/ingestion/producer_dnse
+  storage: {system: hdfs-delta, location: /lake/bronze/dnse_foreign, partition_by: [trade_date], write_mode: append}
+  primary_key: [event_id]
+  allow_extra_fields: true
+  schema:
+    - {name: event_id, type: string, required: true, description: "SHA1 nội dung message"}
+    - {name: msg_type, type: string, required: true, description: "Trường T của DNSE", allowed_values: ["f"]}
+    - {name: symbol, type: string, required: true, description: "Mã chứng khoán", example: FPT}
+    - {name: marketId, type: string, description: "Sàn: STO (HOSE), STX (HNX), UPX (UPCoM)", allowed_values: [STO, STX, UPX]}
+    - {name: boardId, type: string, description: "Bảng giao dịch", example: G1}
+    - {name: buyVolume, type: long, required: true, description: "KL khối ngoại mua luỹ kế, lô chẵn", unit: "CP"}
+    - {name: sellVolume, type: long, required: true, description: "KL khối ngoại bán luỹ kế, lô chẵn", unit: "CP"}
+    - {name: buyTradedAmount, type: long, required: true, description: "GT khối ngoại mua luỹ kế, lô chẵn", unit: "VND"}
+    - {name: sellTradedAmount, type: long, required: true, description: "GT khối ngoại bán luỹ kế, lô chẵn", unit: "VND"}
+    - {name: totalBuyVolume, type: long, description: "KL mua luỹ kế mọi bảng (gồm lô lẻ) — cảnh báo AL-06 dùng total*", unit: "CP"}
+    - {name: totalSellVolume, type: long, description: "KL bán luỹ kế mọi bảng", unit: "CP"}
+    - {name: totalBuyTradedAmount, type: long, description: "GT mua luỹ kế mọi bảng", unit: "VND"}
+    - {name: totalSellTradedAmount, type: long, description: "GT bán luỹ kế mọi bảng", unit: "VND"}
+    - {name: foreignerBuyPossibleQuantity, type: long, description: "Room khối ngoại còn được mua (tên trường DNSE)", unit: "CP"}
+    - {name: foreignerOrderLimitQuantity, type: long, description: "Giới hạn KL đặt lệnh của khối ngoại (tên trường DNSE, chưa đối chiếu với sàn)", unit: "CP"}
+    - {name: foreignInvestorTypeCode, type: string, description: "Mã loại nhà đầu tư nước ngoài (tên trường DNSE)", example: "10"}
+    - {name: tradingSessionId, type: string, description: "Mã phiên lúc phát (DNSE, vd '40' = khớp lệnh liên tục)"}
+    - {name: transactTime, type: string, description: "Giờ sàn dạng 'HHMMSSmmm' UTC, không có ngày — giữ nguyên", example: "071000016"}
+    - {name: time, type: timestamp, required: true, description: "Giờ sàn = ngày GD + transactTime (UTC) → ISO UTC. KHÔNG dùng multicastReceiveTime (chậm ~34 s, xem source)"}
+    - {name: multicastReceiveTime, type: timestamp, description: "Thời điểm DNSE nhận multicast → ISO UTC (đồng hồ lệch, chỉ để đối soát)"}
+    - {name: ingest_time, type: timestamp, required: true, description: "Thời điểm producer nhận"}
+    - {name: trade_date, type: date, required: true, description: "Ngày giao dịch (giờ VN) — partition"}
+  sla: {freshness: PT2M}
+  retention: {lake: forever, kafka: P7D}

@@ -1,0 +1,45 @@
+apiVersion: vnstock/v1
+kind: Dataset
+metadata:
+  name: silver.corp_events
+  layer: silver
+  version: 1.0.0
+  owner: data-engineering
+  consumers: [data-analysis, data-science]
+  status: draft
+  description: >-
+    Lịch sự kiện doanh nghiệp đã hợp nhất, 1 dòng / sự kiện (event_key). Gộp mọi lần quan sát bronze: trường mới không
+    ghi đè giá trị cũ bằng null, nhiều đợt chi cùng ngày GDKHQ cộng dồn (vd FPT 28/05/2026: 1.000 + 1.000 đ), điều khoản
+    mâu thuẫn → conflict_terms. Dùng để tính giá tham chiếu điều chỉnh ngày GDKHQ (EV-07) và cảnh báo AL-10.
+spec:
+  upstream: [bronze.corp_events]
+  producer: pipelines/batch/jobs/corp_events
+  storage: {system: hdfs-delta, location: /lake/silver/corp_events, write_mode: merge}
+  serving:
+    - {system: mongo, target: serving_batch.corp_events, refresh: daily}
+  primary_key: [event_key]
+  schema:
+    - {name: event_key, type: string, required: true, description: "Khoá sự kiện EV-04 (xem bronze.corp_events)"}
+    - {name: symbol, type: string, required: true, description: "Mã chứng khoán"}
+    - {name: type, type: string, required: true, description: "Loại sự kiện", allowed_values: [cash_dividend, stock_dividend, bonus_shares, rights_issue, agm, egm, written_opinion, other]}
+    - {name: title, type: string, required: true, description: "Mô tả; nhiều đợt → nối bằng ' + '"}
+    - {name: event_date, type: date, description: "Ngày dùng để xếp lịch: ngày họp (agm, egm), còn lại ngày GDKHQ"}
+    - {name: ex_date, type: date, description: "Ngày GDKHQ"}
+    - {name: record_date, type: date, description: "Ngày ĐKCC"}
+    - {name: exec_date, type: date, description: "Ngày thực hiện"}
+    - {name: meeting_date, type: date, description: "Ngày họp ĐHCĐ"}
+    - {name: ratio_old, type: double, description: "Vế trái tỉ lệ a:b (đã cộng các đợt cùng gốc)"}
+    - {name: ratio_new, type: double, description: "Vế phải tỉ lệ a:b (đã cộng các đợt cùng gốc)"}
+    - {name: cash_per_share, type: double, description: "Tổng cổ tức tiền mặt các đợt cùng ngày GDKHQ", unit: "VND/CP"}
+    - {name: issue_price, type: double, description: "Giá phát hành quyền mua", unit: "VND/CP"}
+    - {name: tranches, type: "array<json>", description: "Các đợt đã cộng: [{title, cash_per_share, ratio_old, ratio_new, issue_price}]; null nếu 1 đợt"}
+    - {name: adjusts_price, type: boolean, required: true, description: "Sự kiện làm điều chỉnh giá tham chiếu ngày GDKHQ (cổ tức tiền/cổ phiếu, thưởng, quyền mua)"}
+    - {name: complete, type: boolean, required: true, description: "EV-09: đủ dữ liệu để tính hệ số điều chỉnh (và không mâu thuẫn điều khoản)"}
+    - {name: conflict_terms, type: boolean, required: true, description: "Các quan sát cùng khoá có điều khoản không cộng được → cần xem lại, loại khỏi xếp hạng ngày GDKHQ"}
+    - {name: variants, type: "array<string>", description: "Các mô tả mâu thuẫn (khi conflict_terms)"}
+    - {name: article_ids, type: "array<string>", description: "Các bài Senses đã góp vào sự kiện"}
+    - {name: history, type: "array<json>", description: "Lịch sử thay đổi [{at, changes: [{field, old, new}]}] — old/new dạng chuỗi"}
+    - {name: first_seen, type: timestamp, required: true, description: "Lần quan sát đầu tiên"}
+    - {name: updated_at, type: timestamp, required: true, description: "Lần trường nghiệp vụ đổi gần nhất"}
+  sla: {freshness: P1D}
+  retention: {lake: forever}

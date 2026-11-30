@@ -1,0 +1,35 @@
+apiVersion: vnstock/v1
+kind: Dataset
+metadata:
+  name: bronze.dnse_expected
+  layer: bronze
+  version: 1.0.0
+  owner: data-engineering
+  consumers: [data-analysis, data-science]
+  status: active
+  description: >-
+    Giá và khối lượng khớp dự kiến trong phiên khớp lệnh định kỳ (ATO, ATC), thô từ kênh expected_price.G1 của DNSE
+    WebSocket (T="e"). Chỉ có message trong phiên định kỳ — ngoài đó kênh im lặng (30/11/2026: bắt đầu đúng 14:30).
+spec:
+  source: dnse_websocket
+  topic: dnse.expected.v1
+  producer: pipelines/ingestion/producer_dnse
+  storage: {system: hdfs-delta, location: /lake/bronze/dnse_expected, partition_by: [trade_date], write_mode: append}
+  primary_key: [event_id]
+  allow_extra_fields: true
+  schema:
+    - {name: event_id, type: string, required: true, description: "SHA1 nội dung message"}
+    - {name: msg_type, type: string, required: true, description: "Trường T của DNSE", allowed_values: ["e"]}
+    - {name: symbol, type: string, required: true, description: "Mã chứng khoán", example: HPG}
+    - {name: isin, type: string, description: "Mã ISIN", example: VN000000SHS3}
+    - {name: marketId, type: string, description: "Sàn: STO (HOSE), STX (HNX), UPX (UPCoM)", allowed_values: [STO, STX, UPX]}
+    - {name: boardId, type: string, description: "Bảng giao dịch", example: G1}
+    - {name: expectedTradePrice, type: double, required: true, description: "Giá khớp dự kiến", unit: "nghìn VND"}
+    - {name: expectedTradeQuantity, type: long, required: true, description: "KL khớp dự kiến — × 10 = KL khớp ATC (đối chiếu nến 14:45 ngày 30/11/2026: FPT, HPG, SHS)", unit: "lô 10 CP"}
+    - {name: closePrice, type: double, description: "Giá đóng cửa — chỉ có ở message cuối của ATC (14:45), = giá khớp ATC", unit: "nghìn VND"}
+    - {name: time, type: timestamp, required: true, description: "Giờ sàn tính giá dự kiến ({Seconds, Nanos} → ISO UTC)"}
+    - {name: multicastReceiveTime, type: timestamp, description: "Thời điểm DNSE nhận multicast → ISO UTC (đồng hồ lệch ~34 s, chỉ để đối soát)"}
+    - {name: ingest_time, type: timestamp, required: true, description: "Thời điểm producer nhận"}
+    - {name: trade_date, type: date, required: true, description: "Ngày giao dịch — partition"}
+  sla: {freshness: PT5S}
+  retention: {lake: forever, kafka: P7D}

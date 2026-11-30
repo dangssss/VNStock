@@ -23,7 +23,8 @@ dnse:
   no_tick_alert_seconds: 120               # cảnh báo #stock-ops khi không có tick trong giờ GD
   ops_cooldown_seconds: 1800
   # Kênh theo mã. CHỈ đăng ký kênh có message type đã có dataset contract (routes) hoặc dùng nội bộ.
-  # v1 còn foreign.G1, expected_price.G1, ohlc_closed.1/1D, session.* — bật lại khi có contract.
+  # Contract đã có (Sprint 2): foreign.G1 (f), expected_price.G1 (e), session.<sàn>.G1 (s) — bật cùng lúc port producer;
+  # ohlc_closed.1/1D (bc) để tắt: trùng nến REST (MIGRATION.md §2).
   per_symbol_channels: [tick.G1.json, top_price.G1.json, security_definition.G1.json]
   index_channel: "market_index.{index}.json"
   routes:                                  # trường T của DNSE → dataset contract (topic lấy từ contract)

@@ -21,7 +21,7 @@ Nguyên tắc khi port: **đổi chỗ + chuẩn hoá, chưa đổi hành vi** (
 | `pipeline/jobs.py` (snapshot, history, backfill) | `pipelines/ingestion/…/rest_ingest` | DE-1 | S1 | 1 bản ghi/nến; trạng thái ở Mongo `ops` | ☑ |
 | `pipeline/jobs.py` (refs, instruments) | `pipelines/ingestion/…/rest_ingest` | DE-1 | S1 | `bronze.dnse_refs`, `bronze.dnse_instruments`; refs ưu tiên mã theo dõi rồi theo GT | ☑ |
 | `pipeline/crawler.py` (news, top_search) | `pipelines/ingestion/…/news_crawler` | DE-1 | S1 | không lưu toàn văn (ADR-0009); top search → topic `senses.top_search.v1` | ☑ |
-| `pipeline/corp_events.py` | `pipelines/ingestion/…/news_crawler` | DE-1 | S2 | **cần contract mới** `bronze.corp_events`, `bronze.business_results` | ☐ |
+| `pipeline/corp_events.py` | `pipelines/ingestion/…/news_crawler` (tách) + `pipelines/batch/…/jobs` (gộp) | DE-1 + DE-2 | S2 | contract có: crawler gửi từng quan sát → `bronze.corp_events` / `bronze.business_results`; gộp đợt, lịch sử, `complete` → `silver.corp_events` / `silver.business_results` (batch) | ☐ |
 | `pipeline/tools/fetch_sectors_dnse.py` | `…/sector_loader` → `dnse.sectors.v1` | DE-1 | S1 | đọc theo cấu trúc bảng (không theo pixel), chỉ publish khi đủ mọi ngành; CSV không còn cần | ☑ |
 | `pipeline/dev/mock_dnse_server.py` | `pipelines/ingestion/tests/fixtures/` | DE-1 | S1 | test e2e trong pytest | ☑ |
 | `pipeline/sink_hdfs.py`, `webhdfs.py` | `pipelines/batch/…/sinks` (hdfs) | DE-2 | S2 | **viết lại**: ghi Delta bằng Spark/`deltalake` thay WebHDFS + Parquet | ☐ |
@@ -49,13 +49,22 @@ Nguyên tắc khi port: **đổi chỗ + chuẩn hoá, chưa đổi hành vi** (
 
 **Kafka topic** (v1 → mới): `dnse.tick` → `dnse.tick.v1` · `dnse.quote` → `dnse.quote.v1` · `dnse.index` → `dnse.index.v1` ·
 `dnse.bars` → `dnse.bars.v1` · `news.raw` → `news.raw.v1` · `news.tagged` → `news.tagged.v1` · `alerts` → `alerts.fired.v1` ·
-`dnse-deadletter` → `ops.deadletter.v1`. Topic v1 khác (`dnse.secdef`, `dnse.foreign`, `dnse.expected`, `dnse.session`,
-`corp.*`) cần contract trước khi port. (`dnse.refs`, `dnse.instruments` → `.v1`, đã port.)
+`dnse-deadletter` → `ops.deadletter.v1`. `dnse.foreign` → `dnse.foreign.v1` · `dnse.expected` → `dnse.expected.v1` ·
+`dnse.session` → `dnse.session.v1` · `dnse.ohlc` → `dnse.ohlc.v1` · `corp.events` → `corp.events.v1` · `corp.results` → `corp.results.v1`
+(contract Sprint 2). `dnse.secdef` không có topic: producer chỉ dùng nội bộ để gắn giá TC vào tick. (`dnse.refs`, `dnse.instruments` → `.v1`, đã port.)
 
-**Kênh DNSE tạm tắt** (v1 có subscribe, v2 chưa có contract): `foreign.G1` (khối ngoại), `expected_price.G1` (giá dự kiến),
-`ohlc_closed.1` / `ohlc_closed.1D` (nến đóng), `session.*` (trạng thái phiên). Bật lại = thêm dataset bronze + topic vào
-`contracts/`, thêm route trong `configs/env/base.yaml → dnse.routes` và kênh vào `dnse.per_symbol_channels`.
-Tắt bớt kênh làm dung lượng tăng từ 27 lên 63 mã/kết nối.
+**Kênh DNSE tạm tắt** (v1 có subscribe, v2 chưa bật). Contract đã có từ Sprint 2 — bật = thêm route trong
+`configs/env/base.yaml → dnse.routes` và kênh vào `dnse.per_symbol_channels` (hoặc kênh chung), port cùng producer:
+
+| Kênh | T | Dataset → topic | Bật? |
+|---|---|---|---|
+| `foreign.G1` | `f` | `bronze.dnse_foreign` → `dnse.foreign.v1` | có (AL-06) |
+| `expected_price.G1` | `e` | `bronze.dnse_expected` → `dnse.expected.v1` | có |
+| `session.{STO,STX,UPX}.G1` | `s` | `bronze.dnse_session` → `dnse.session.v1` | có (kênh chung, không tốn stream theo mã) |
+| `ohlc_closed.1` / `.1D` | `bc` | `bronze.dnse_ohlc_closed` → `dnse.ohlc.v1` (draft) | **không** — trùng nến REST, chỉ sớm hơn |
+
+Mỗi kênh theo mã tốn 1 stream/mã (200 stream/kết nối): 3 kênh hiện tại = 63 mã/kết nối, thêm foreign + expected
+= 5 kênh → 38 mã/kết nối (380 mã với 10 kết nối); bật cả nến đóng = 7 kênh → 27 mã/kết nối.
 
 **Mongo** (DB `market` v1 → 3 DB):
 

@@ -1,0 +1,47 @@
+apiVersion: vnstock/v1
+kind: Dataset
+metadata:
+  name: bronze.corp_events
+  layer: bronze
+  version: 1.0.0
+  owner: data-engineering
+  consumers: [data-analysis, data-science]
+  status: active
+  description: >-
+    Sự kiện doanh nghiệp (cổ tức, thưởng/phát hành cổ phiếu, ĐHCĐ) đọc từ trang Sự kiện của DNSE Senses. Mỗi bản ghi
+    là 1 LẦN QUAN SÁT 1 sự kiện ở 1 khối trang (danh sách, "Sự kiện sắp diễn ra", trang chi tiết); chỉ gửi khi nội
+    dung quan sát mới hoặc đổi. Gộp nhiều đợt chi cùng ngày, lịch sử thay đổi, cờ đủ dữ liệu → silver.corp_events.
+spec:
+  source: dnse_senses
+  topic: corp.events.v1
+  producer: pipelines/ingestion/news_crawler
+  storage: {system: hdfs-delta, location: /lake/bronze/corp_events, partition_by: [crawl_date], write_mode: append}
+  primary_key: [observation_id]
+  schema:
+    - {name: observation_id, type: string, required: true, description: "SHA1 các trường quan sát (trừ run_id, crawled_at) — cùng nội dung ⇒ cùng id, sink bỏ trùng"}
+    - {name: event_key, type: string, required: true, description: "Khoá sự kiện EV-04: '<mã>|<loại>|<ngày GDKHQ, hoặc ngày họp>'; thiếu cả hai → 10 ký tự đầu SHA1 tiêu đề", example: "FPT|cash_dividend|2026-11-27"}
+    - {name: symbol, type: string, required: true, description: "Mã chứng khoán (trang /senses/co-phieu-<mã>/su-kien)", example: FPT}
+    - {name: type, type: string, required: true, description: "Loại sự kiện, map từ nhãn trên trang", allowed_values: [cash_dividend, stock_dividend, bonus_shares, rights_issue, agm, egm, written_opinion, other]}
+    - {name: type_label, type: string, required: true, description: "Nhãn loại nguyên văn trên trang", example: "Trả cổ tức bằng tiền mặt"}
+    - {name: title, type: string, required: true, description: "Mô tả 1 dòng của sự kiện (gồm tỉ lệ / số tiền / giá)", example: "Trả cổ tức đợt 1 năm 2026 bằng tiền 1000 đồng/CP"}
+    - {name: ex_date, type: date, description: "Ngày giao dịch không hưởng quyền (GDKHQ)"}
+    - {name: record_date, type: date, description: "Ngày đăng ký cuối cùng (ĐKCC) — chỉ có ở trang chi tiết và khối sắp diễn ra"}
+    - {name: exec_date, type: date, description: "Ngày thực hiện (chi trả / phát hành); với ĐHCĐ là ngày họp"}
+    - {name: meeting_date, type: date, description: "Ngày họp ĐHCĐ (agm, egm) = exec_date"}
+    - {name: ratio_old, type: double, description: "Vế trái tỉ lệ a:b (cổ phiếu đang sở hữu). 'tỷ lệ 15%' cổ phiếu → 100"}
+    - {name: ratio_new, type: double, description: "Vế phải tỉ lệ a:b (cổ phiếu được nhận / được mua). 'tỷ lệ 15%' → 15"}
+    - {name: cash_per_share, type: double, description: "Cổ tức tiền mặt mỗi cổ phiếu; 'tỷ lệ 10%' → 10% × mệnh giá 10.000 đ", unit: "VND/CP"}
+    - {name: issue_price, type: double, description: "Giá phát hành quyền mua (rights_issue)", unit: "VND/CP"}
+    - {name: origin, type: string, required: true, description: "Khối trang của lần quan sát", allowed_values: [list, upcoming, detail]}
+    - {name: article_id, type: string, description: "Mã bài Senses của sự kiện (khối danh sách và chi tiết; khối sắp diễn ra không có link)", example: "35303646"}
+    - {name: url, type: string, description: "URL bài sự kiện, đã bỏ query"}
+    - {name: published_at, type: timestamp, description: "Thời điểm đăng bài sự kiện (chỉ trang chi tiết)"}
+    - {name: parser_version, type: string, required: true, description: "Phiên bản bộ tách điều khoản — đổi regex ⇒ tăng, silver biết bản nào mới hơn", example: "1"}
+    - {name: source, type: string, required: true, description: "Adapter crawl", allowed_values: [senses.events]}
+    - {name: run_id, type: string, required: true, description: "Lần crawl"}
+    - {name: crawled_at, type: timestamp, required: true, description: "Thời điểm crawl"}
+    - {name: crawl_date, type: date, required: true, description: "Ngày crawl (giờ VN) — partition"}
+  sla:
+    freshness: P1D
+    completeness: "Mọi mã theo dõi + mã có trong top lists được crawl mỗi ngày giao dịch (18:00)"
+  retention: {lake: forever, kafka: P30D}

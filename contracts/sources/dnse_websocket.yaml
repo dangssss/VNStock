@@ -2,10 +2,10 @@ apiVersion: vnstock/v1
 kind: Source
 metadata:
   name: dnse_websocket
-  version: 1.0.0
+  version: 1.1.0
   owner: data-engineering
   status: active
-  description: DNSE OpenAPI Light Speed — luồng realtime khớp lệnh, bước giá, chỉ số qua WebSocket.
+  description: DNSE OpenAPI Light Speed — luồng realtime khớp lệnh, bước giá, chỉ số, khối ngoại, giá dự kiến, phiên qua WebSocket.
 spec:
   type: websocket
   endpoint: wss://ws-openapi.dnse.com.vn
@@ -20,10 +20,15 @@ spec:
     stream_budget: 190
     max_connections: 10
     session_ttl: PT8H
-  emits: [bronze.dnse_tick, bronze.dnse_quote, bronze.dnse_index]
+  emits: [bronze.dnse_tick, bronze.dnse_quote, bronze.dnse_index, bronze.dnse_foreign, bronze.dnse_expected, bronze.dnse_session,
+         bronze.dnse_ohlc_closed]
   known_quirks:
     - "Server trả kênh *.msgpack dù xin encoding=json → consumer phải đọc được cả JSON và msgpack"
     - "Kênh market_index.<IDX> không nhận tham số symbols"
     - "bid/offer là mảng {price, qtty} (docs ghi quantity)"
     - "Giá theo nghìn đồng, KL theo lô 10 CP, GT theo tỷ đồng"
+    - "Riêng khối ngoại (T=f): GT theo ĐỒNG, KL theo CỔ PHIẾU; giá dự kiến (T=e): KL theo lô 10 CP"
+    - "multicastReceiveTime chậm ~34 s so với giờ sàn (time/sendingTime/transactTime) ở mọi loại message (30/11/2026) — không dùng làm thời điểm sự kiện"
+    - "Khối ngoại (T=f) không có trường time; transactTime dạng 'HHMMSSmmm' UTC không có ngày"
+    - "Kênh session.<sàn>.G1 không nhận symbols; mỗi kênh theo mã = 1 stream/mã trong giới hạn 200"
   terms: Chỉ dùng dữ liệu thị trường, không đặt lệnh. Không phân phối lại dữ liệu thô ra ngoài team.

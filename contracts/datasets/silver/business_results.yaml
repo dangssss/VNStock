@@ -1,0 +1,41 @@
+apiVersion: vnstock/v1
+kind: Dataset
+metadata:
+  name: silver.business_results
+  layer: silver
+  version: 1.0.0
+  owner: data-engineering
+  consumers: [data-analysis, data-science]
+  status: draft
+  description: >-
+    Kết quả kinh doanh 1 dòng / (mã, kỳ). Nhiều bài cùng kỳ → giữ số của bài đăng sau cùng, không ghi đè bằng null, lưu
+    lịch sử thay đổi (BR-02). Dùng cho trang mã, cảnh báo KQKD (BR-03) và đặc trưng cơ bản của DS.
+spec:
+  upstream: [bronze.business_results]
+  producer: pipelines/batch/jobs/business_results
+  storage: {system: hdfs-delta, location: /lake/silver/business_results, write_mode: merge}
+  serving:
+    - {system: mongo, target: serving_batch.business_results, refresh: daily}
+  primary_key: [symbol, period]
+  schema:
+    - {name: symbol, type: string, required: true, description: "Mã chứng khoán"}
+    - {name: period, type: string, required: true, description: "'YYYYQn' hoặc 'YYYY'", example: "2026Q3"}
+    - {name: period_type, type: string, required: true, description: "Loại kỳ", allowed_values: [quarter, year]}
+    - {name: title, type: string, required: true, description: "Tiêu đề bài mới nhất của kỳ"}
+    - {name: url, type: string, required: true, description: "URL bài mới nhất của kỳ"}
+    - {name: published_at, type: timestamp, description: "Thời điểm đăng bài mới nhất"}
+    - {name: npat_parent_bn, type: double, description: "LNST công ty mẹ của kỳ", unit: "tỷ VND"}
+    - {name: npat_yoy_pct, type: double, description: "LNST so với cùng kỳ; thiếu ở tiêu đề → lấy từ bảng 5 kỳ", unit: "%"}
+    - {name: revenue_yoy_pct, type: double, description: "Doanh thu thuần so với cùng kỳ; thiếu → lấy từ bảng 5 kỳ", unit: "%"}
+    - {name: ytd_revenue_bn, type: double, description: "Doanh thu luỹ kế", unit: "tỷ VND"}
+    - {name: ytd_revenue_yoy_pct, type: double, description: "Doanh thu luỹ kế so với cùng kỳ", unit: "%"}
+    - {name: ytd_npat_parent_bn, type: double, description: "LNST luỹ kế", unit: "tỷ VND"}
+    - {name: ytd_npat_yoy_pct, type: double, description: "LNST luỹ kế so với cùng kỳ", unit: "%"}
+    - {name: growth, type: json, description: "Bảng 5 kỳ % tăng trưởng (như bronze)", unit: "%"}
+    - {name: balance, type: json, description: "Bảng cân đối của kỳ (như bronze)", unit: "tỷ VND"}
+    - {name: article_ids, type: "array<string>", required: true, description: "Mọi bài đã góp vào kỳ"}
+    - {name: history, type: "array<json>", description: "Lịch sử thay đổi [{at, changes: [{field, old, new}]}]"}
+    - {name: first_seen, type: timestamp, required: true, description: "Lần đầu có số liệu kỳ này"}
+    - {name: updated_at, type: timestamp, required: true, description: "Lần số liệu đổi gần nhất"}
+  sla: {freshness: P1D}
+  retention: {lake: forever}

@@ -1,0 +1,38 @@
+apiVersion: vnstock/v1
+kind: Dataset
+metadata:
+  name: bronze.dnse_ohlc_closed
+  layer: bronze
+  version: 1.0.0
+  owner: data-engineering
+  consumers: [data-analysis, data-science]
+  status: draft
+  description: >-
+    Nến vừa đóng từ kênh ohlc_closed.1 / ohlc_closed.1D của DNSE WebSocket (T="bc"). Đối chiếu 30/11/2026: giá trị
+    trùng hoàn toàn với nến REST cùng phút (bronze.dnse_bars) nhưng đến sau khi đóng nến khoảng 1 phút thay vì 6 phút.
+    Cùng tên cột với bronze.dnse_bars để silver gộp 2 nguồn. CHƯA BẬT (30/11/2026): mỗi kênh theo mã tốn 1 stream/mã
+    trong giới hạn 200 stream/kết nối, mà dữ liệu không thêm gì so với REST — bật khi speed layer cần nến < 6 phút.
+spec:
+  source: dnse_websocket
+  topic: dnse.ohlc.v1
+  producer: pipelines/ingestion/producer_dnse
+  storage: {system: hdfs-delta, location: /lake/bronze/dnse_ohlc_closed, partition_by: [resolution, trade_date], write_mode: append}
+  primary_key: [event_id]
+  allow_extra_fields: true
+  schema:
+    - {name: event_id, type: string, required: true, description: "SHA1 nội dung message"}
+    - {name: msg_type, type: string, required: true, description: "Trường T của DNSE", allowed_values: ["bc"]}
+    - {name: symbol, type: string, required: true, description: "Mã chứng khoán"}
+    - {name: resolution, type: string, required: true, description: "Độ phân giải, chuẩn hoá như bronze.dnse_bars (DNSE gửi '1' → '1m')", allowed_values: ["1m", "1D"]}
+    - {name: bar_time, type: timestamp, required: true, description: "Thời điểm mở nến (trường time, epoch giây → ISO UTC)"}
+    - {name: open, type: double, required: true, description: "Giá mở", unit: "nghìn VND"}
+    - {name: high, type: double, required: true, description: "Giá cao", unit: "nghìn VND"}
+    - {name: low, type: double, required: true, description: "Giá thấp", unit: "nghìn VND"}
+    - {name: close, type: double, required: true, description: "Giá đóng", unit: "nghìn VND"}
+    - {name: volume, type: long, required: true, description: "Khối lượng", unit: "CP"}
+    - {name: asset_type, type: string, description: "Trường type của DNSE", allowed_values: [STOCK, INDEX]}
+    - {name: last_updated, type: timestamp, description: "Lần cập nhật nến cuối (lastUpdated, epoch giây → ISO UTC)"}
+    - {name: ingest_time, type: timestamp, required: true, description: "Thời điểm producer nhận"}
+    - {name: trade_date, type: date, required: true, description: "Ngày giao dịch — partition"}
+  sla: {freshness: PT2M}
+  retention: {lake: forever, kafka: P7D}
