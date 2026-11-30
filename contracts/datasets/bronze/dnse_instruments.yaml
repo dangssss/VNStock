@@ -1,0 +1,39 @@
+apiVersion: vnstock/v1
+kind: Dataset
+metadata:
+  name: bronze.dnse_instruments
+  layer: bronze
+  version: 1.0.0
+  owner: data-engineering
+  consumers: [data-analysis, data-science]
+  status: draft
+  description: >-
+    Ảnh chụp hằng ngày danh mục mã của DNSE (GET /market/instruments): mọi nhóm chứng khoán — cổ phiếu, ETF,
+    chứng quyền, trái phiếu, phái sinh, quỹ, chỉ số — kèm sàn, tên, ngày niêm yết, rổ chỉ số. Silver lọc theo nhu cầu.
+spec:
+  source: dnse_rest
+  topic: dnse.instruments.v1
+  producer: pipelines/ingestion/rest_ingest
+  storage: {system: hdfs-delta, location: /lake/bronze/dnse_instruments, partition_by: [snapshot_date], write_mode: append}
+  primary_key: [symbol, snapshot_date]
+  allow_extra_fields: true
+  schema:
+    - {name: symbol, type: string, required: true, description: "Mã", example: FPT}
+    - {name: marketId, type: string, required: true, description: "Sàn: STO=HOSE, STX=HNX, UPX=UPCoM, DVX=phái sinh, HCX=trái phiếu", example: STO}
+    - name: securityGroupId
+      type: string
+      required: true
+      description: "Nhóm: ST=cổ phiếu, EF=ETF, EW=chứng quyền, BS=trái phiếu, FU=phái sinh, MF=quỹ, rỗng=chỉ số (giá trị mới vẫn nhận ở bronze)"
+      example: ST
+    - {name: symbolType, type: string, description: "Loại mã theo DNSE (thường rỗng)"}
+    - {name: shortName, type: string, description: "Tên ngắn", example: CTCP FPT}
+    - {name: name, type: string, description: "Tên đầy đủ"}
+    - {name: listedDate, type: date, description: "Ngày niêm yết. Nguồn trả chuỗi rỗng cho chỉ số → producer ghi null"}
+    - {name: indexName, type: "array<string>", description: "Các rổ chỉ số chứa mã (VN30, VN100…); nguồn trả null khi không thuộc rổ nào", example: [VN100, VN30]}
+    - {name: snapshot_date, type: date, required: true, description: "Ngày chụp danh mục (giờ VN) — partition"}
+    - {name: run_id, type: string, description: "Lần chạy ingest (ops.ingest_runs)"}
+    - {name: ingest_time, type: timestamp, required: true, description: "Thời điểm job nhận"}
+  sla:
+    freshness: P1D
+    completeness: "Số mã ST trong ngày ≥ 98% số mã ST của ngày trước (giảm mạnh ⇒ API trả thiếu trang)"
+  retention: {lake: forever, kafka: P7D}

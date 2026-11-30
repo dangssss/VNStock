@@ -2,7 +2,7 @@ apiVersion: vnstock/v1
 kind: TopicRegistry
 metadata:
   name: topics
-  version: 1.0.0
+  version: 1.1.0
   owner: data-engineering
   consumers: [data-analysis, data-science]
   status: active
@@ -38,6 +38,19 @@ spec:
       producer: pipelines/ingestion/rest_ingest
       consumers: [pipelines/batch/sinks/hdfs_sink]
       description: Nến OHLC từ REST (snapshot + lịch sử + backfill).
+    - name: dnse.refs.v1
+      dataset: bronze.dnse_refs
+      key: symbol
+      producer: pipelines/ingestion/rest_ingest
+      consumers: [pipelines/batch/sinks/hdfs_sink]
+      description: Giá tham chiếu/trần/sàn chính thức + trạng thái giao dịch mỗi ngày (secdef REST).
+    - name: dnse.instruments.v1
+      dataset: bronze.dnse_instruments
+      key: symbol
+      partitions: 1
+      producer: pipelines/ingestion/rest_ingest
+      consumers: [pipelines/batch/sinks/hdfs_sink]
+      description: Danh mục mã DNSE, 1 ảnh chụp/ngày (~2.100 mã, mọi nhóm chứng khoán).
     - name: news.raw.v1
       dataset: bronze.news_raw
       key: article_id

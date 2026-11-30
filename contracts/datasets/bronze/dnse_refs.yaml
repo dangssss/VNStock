@@ -1,0 +1,42 @@
+apiVersion: vnstock/v1
+kind: Dataset
+metadata:
+  name: bronze.dnse_refs
+  layer: bronze
+  version: 1.0.0
+  owner: data-engineering
+  consumers: [data-analysis, data-science]
+  status: draft
+  description: >-
+    Giá tham chiếu / trần / sàn CHÍNH THỨC trong ngày và trạng thái giao dịch của từng mã (DNSE REST
+    /price/{symbol}/secdef, board G1). Cần cho UPCoM (tham chiếu = giá bình quân phiên trước, khác giá đóng cửa)
+    và ngày GDKHQ (tham chiếu bị điều chỉnh).
+spec:
+  source: dnse_rest
+  topic: dnse.refs.v1
+  producer: pipelines/ingestion/rest_ingest
+  storage: {system: hdfs-delta, location: /lake/bronze/dnse_refs, partition_by: [trade_date], write_mode: append}
+  primary_key: [symbol, trade_date, ingest_time]   # silver lấy bản mới nhất theo (symbol, trade_date)
+  allow_extra_fields: true                        # DNSE trả thêm openInterestQuantity, finalTradeDate…
+  schema:
+    - {name: symbol, type: string, required: true, description: "Mã chứng khoán", example: FPT}
+    - {name: boardId, type: string, required: true, description: "Bảng giao dịch (G1 = lô chẵn)", example: G1}
+    - {name: marketId, type: string, description: "Sàn theo mã DNSE: STO=HOSE, STX=HNX, UPX=UPCoM", example: STO}
+    - {name: isin, type: string, description: "Mã ISIN", example: VN000000FPT1}
+    - {name: securityGroupId, type: string, description: "Nhóm chứng khoán (ST = cổ phiếu)", example: ST}
+    - {name: basicPrice, type: double, required: true, description: "Giá tham chiếu", unit: "nghìn VND"}
+    - {name: ceilingPrice, type: double, description: "Giá trần", unit: "nghìn VND"}
+    - {name: floorPrice, type: double, description: "Giá sàn", unit: "nghìn VND"}
+    - {name: securityStatus, type: string, description: "Trạng thái tạm ngừng giao dịch", example: NO_HALT}
+    - {name: symbolAdminStatusCode, type: string, description: "Trạng thái quản lý (NRM = bình thường; khác = cảnh báo/kiểm soát…)", example: NRM}
+    - {name: symbolTradingMethodStatusCode, type: string, description: "Phương thức giao dịch", example: NRM}
+    - {name: symbolTradingSanctionStatusCode, type: string, description: "Trạng thái hạn chế giao dịch", example: NRM}
+    - {name: listingDate, type: timestamp, description: "Ngày niêm yết"}
+    - {name: time, type: timestamp, required: true, description: "Thời điểm sàn phát bản ghi secdef (UTC; nguồn là giờ VN không múi giờ → time_raw)"}
+    - {name: trade_date, type: date, required: true, description: "Ngày giao dịch áp dụng (giờ VN, từ `time`) — partition"}
+    - {name: run_id, type: string, description: "Lần chạy ingest (ops.ingest_runs)"}
+    - {name: ingest_time, type: timestamp, required: true, description: "Thời điểm job nhận"}
+  sla:
+    freshness: P1D
+    completeness: "≥ 95% cổ phiếu ST có bản ghi của ngày trước 10:00 (hạn mức secdef 1.000/giờ ⇒ ~100 phút cho ~1.500 mã)"
+  retention: {lake: forever, kafka: P7D}

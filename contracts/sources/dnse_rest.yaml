@@ -2,7 +2,7 @@ apiVersion: vnstock/v1
 kind: Source
 metadata:
   name: dnse_rest
-  version: 1.0.0
+  version: 1.1.0
   owner: data-engineering
   status: active
   description: DNSE REST — nến OHLC lịch sử (1D/1H/1m), giá tham chiếu (secdef), danh mục mã.
@@ -15,4 +15,4 @@ spec:
     secret_env: [DNSE_API_KEY, DNSE_API_SECRET]
   schedule: "*/6 9-15 * * 1-5"
   availability: Snapshot 1D toàn thị trường 6 phút/lần trong giờ GD + chốt 15:05
-  emits: [bronze.dnse_bars]
+  emits: [bronze.dnse_bars, bronze.dnse_refs, bronze.dnse_instruments]
