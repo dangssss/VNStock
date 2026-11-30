@@ -97,8 +97,15 @@ def test_news_without_body():
     assert router().errors(dataset, rec) == []
 
 
-def test_non_object_payloads_are_skipped():
+def test_non_object_payloads_and_crawler_markers_are_skipped():
     assert records("tick", None) == [] and records("bars", "x") == []
+    marker = {
+        "article_id": "35047222",
+        "skipped": "older than backfill window",
+        "source": "senses.news",
+        "_id": "senses-35047222",
+    }
+    assert records("news", marker) == []  # 56 of these in the real v1 master
 
 
 def write_v1(root: Path, stream: str, day: str, payloads: list) -> None:

@@ -120,7 +120,8 @@ def records(stream: str, payload: Any) -> list[tuple[str, str, dict]]:
     if stream == "bars":
         return from_bars(payload)
     if stream == "news":
-        return [from_news(payload)]
+        # the v1 crawler also stored "skipped" markers ({article_id, skipped: …}) — not articles
+        return [from_news(payload)] if payload.get("url") and payload.get("title") else []
     raise ValueError(stream)
 
 

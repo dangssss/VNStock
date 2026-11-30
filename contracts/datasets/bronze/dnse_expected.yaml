@@ -3,7 +3,7 @@ kind: Dataset
 metadata:
   name: bronze.dnse_expected
   layer: bronze
-  version: 1.0.0
+  version: 1.1.0
   owner: data-engineering
   consumers: [data-analysis, data-science]
   status: active
@@ -24,8 +24,8 @@ spec:
     - {name: isin, type: string, description: "Mã ISIN", example: VN000000SHS3}
     - {name: marketId, type: string, description: "Sàn: STO (HOSE), STX (HNX), UPX (UPCoM)", allowed_values: [STO, STX, UPX]}
     - {name: boardId, type: string, description: "Bảng giao dịch", example: G1}
-    - {name: expectedTradePrice, type: double, required: true, description: "Giá khớp dự kiến", unit: "nghìn VND"}
-    - {name: expectedTradeQuantity, type: long, required: true, description: "KL khớp dự kiến — × 10 = KL khớp ATC (đối chiếu nến 14:45 ngày 30/11/2026: FPT, HPG, SHS)", unit: "lô 10 CP"}
+    - {name: expectedTradePrice, type: double, description: "Giá khớp dự kiến; thiếu ở vài message chuyển phiên", unit: "nghìn VND"}
+    - {name: expectedTradeQuantity, type: long, description: "KL khớp dự kiến — × 10 = KL khớp ATC (đối chiếu nến 14:45 ngày 30/11/2026: FPT, HPG, SHS)", unit: "lô 10 CP"}
     - {name: closePrice, type: double, description: "Giá đóng cửa — chỉ có ở message cuối của ATC (14:45), = giá khớp ATC", unit: "nghìn VND"}
     - {name: time, type: timestamp, required: true, description: "Giờ sàn tính giá dự kiến ({Seconds, Nanos} → ISO UTC)"}
     - {name: multicastReceiveTime, type: timestamp, description: "Thời điểm DNSE nhận multicast → ISO UTC (đồng hồ lệch ~34 s, chỉ để đối soát)"}

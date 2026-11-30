@@ -3,7 +3,7 @@ kind: Dataset
 metadata:
   name: bronze.dnse_foreign
   layer: bronze
-  version: 1.0.0
+  version: 1.1.0
   owner: data-engineering
   consumers: [data-analysis, data-science]
   status: active
@@ -24,10 +24,10 @@ spec:
     - {name: symbol, type: string, required: true, description: "Mã chứng khoán", example: FPT}
     - {name: marketId, type: string, description: "Sàn: STO (HOSE), STX (HNX), UPX (UPCoM)", allowed_values: [STO, STX, UPX]}
     - {name: boardId, type: string, description: "Bảng giao dịch", example: G1}
-    - {name: buyVolume, type: long, required: true, description: "KL khối ngoại mua luỹ kế, lô chẵn", unit: "CP"}
-    - {name: sellVolume, type: long, required: true, description: "KL khối ngoại bán luỹ kế, lô chẵn", unit: "CP"}
-    - {name: buyTradedAmount, type: long, required: true, description: "GT khối ngoại mua luỹ kế, lô chẵn", unit: "VND"}
-    - {name: sellTradedAmount, type: long, required: true, description: "GT khối ngoại bán luỹ kế, lô chẵn", unit: "VND"}
+    - {name: buyVolume, type: long, description: "KL khối ngoại mua luỹ kế, lô chẵn; thiếu khi message chỉ có phía còn lại (≈3% message v1)", unit: "CP"}
+    - {name: sellVolume, type: long, description: "KL khối ngoại bán luỹ kế, lô chẵn; thiếu khi message chỉ có phía còn lại (≈3% message v1)", unit: "CP"}
+    - {name: buyTradedAmount, type: long, description: "GT khối ngoại mua luỹ kế, lô chẵn; thiếu khi message chỉ có phía còn lại (≈3% message v1)", unit: "VND"}
+    - {name: sellTradedAmount, type: long, description: "GT khối ngoại bán luỹ kế, lô chẵn; thiếu khi message chỉ có phía còn lại (≈3% message v1)", unit: "VND"}
     - {name: totalBuyVolume, type: long, description: "KL mua luỹ kế mọi bảng (gồm lô lẻ) — cảnh báo AL-06 dùng total*", unit: "CP"}
     - {name: totalSellVolume, type: long, description: "KL bán luỹ kế mọi bảng", unit: "CP"}
     - {name: totalBuyTradedAmount, type: long, description: "GT mua luỹ kế mọi bảng", unit: "VND"}
