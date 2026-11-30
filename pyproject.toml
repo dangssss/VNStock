@@ -25,6 +25,7 @@ dev = [
   "nbstripout>=0.8",
   "jupyterlab>=4.3",
   "duckdb>=1.3",
+  "mongomock>=4.3",     # Mongo giả cho test services/api
 ]
 
 # ── Lint/format: một chuẩn cho cả repo ───────────────────────────────

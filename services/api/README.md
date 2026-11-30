@@ -14,3 +14,22 @@ Serving API (FastAPI) — ghép batch view + realtime view theo contracts/api/op
 ```bash
 uv run --package vnstock-api pytest services/api
 ```
+
+## Chạy
+
+```bash
+API_KEY=dev MONGO_URI=mongodb://… uvicorn vnstock_api.main:app --port 8000      # compose: api
+curl -H 'X-API-Key: dev' localhost:8000/api/v1/rankings/gainers?window=24h
+```
+
+| Router | Endpoint | Đọc |
+|---|---|---|
+| `market` | health (public), market/insight, rankings/{kind}, categories/trending, highlights, top-lists, tracked, symbols, symbols/{s}, symbols/{s}/series, predictions | `serving_batch.market_snapshot`/`sectors`/`bars_1d`/`predictions`, `serving_rt.rt_symbols`/`rt_index`/`tick`, ES `vnstock-news` (số tin cho xu hướng) |
+| `content` | news, corp-events, symbols/{s}/events, symbols/{s}/results | ES `vnstock-news`, `serving_batch.corp_events`/`business_results` |
+| `user` | watchlists (+symbols, board), alert-rules, alerts (+unread, seen), portfolios (+valuation, export, import) | Mongo `app` |
+
+- **LA-01**: mỗi mã lấy view speed nếu thuộc phiên hiện tại và mới hơn lần tính batch (hoặc batch chưa có phiên).
+- Khung: 24h = phiên gần nhất; 7d = % so với đóng cửa 7 phiên trước (`pct_change_7d`), KL cộng từ `bars_1d`;
+  1h = chỉ mã có realtime, gốc = tick cuối trước 60 phút giao dịch.
+- Ngưỡng watchlist dùng tên/loại luật của `contracts/rules/alerts/default.yaml` (engine đọc trực tiếp).
+- `uv run pytest services/api` — mongomock + ES giả; test bắt buộc mọi path có trong OpenAPI.

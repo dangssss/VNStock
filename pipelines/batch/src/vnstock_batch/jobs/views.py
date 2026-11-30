@@ -33,6 +33,7 @@ log = logging.getLogger(__name__)
 VN = ZoneInfo("Asia/Ho_Chi_Minh")
 EXCHANGES = {"STO": "HOSE", "STX": "HNX", "UPX": "UPCOM"}
 PRICE_UNIT = 1_000  # bronze price: thousand VND
+MONGO_BARS_DAYS = 10  # job bars re-sends the last N days of daily bars to Mongo (late corrections included)
 
 
 def latest_by(df: DataFrame, keys: list[str], order: str = "ingest_time") -> DataFrame:
@@ -56,8 +57,10 @@ def exchange_of(market_id: Any) -> Any:
 def sector_map(sectors: DataFrame, instruments: DataFrame) -> DataFrame:
     """Latest DNSE sector snapshot, one row per listed symbol, exchange from the latest instruments."""
     sec = latest_by(latest_snapshot(sectors), ["symbol"])
+    short = F.col("shortName") if "shortName" in instruments.columns else F.lit(None)
+    full = F.col("name") if "name" in instruments.columns else F.lit(None)
     ins = latest_by(latest_snapshot(instruments), ["symbol"]).select(
-        "symbol", exchange_of(F.col("marketId")).alias("exchange")
+        "symbol", exchange_of(F.col("marketId")).alias("exchange"), F.coalesce(short, full).alias("name")
     )
     updated = sec.agg(F.max("ingest_time")).first()[0]
     return (
@@ -65,6 +68,7 @@ def sector_map(sectors: DataFrame, instruments: DataFrame) -> DataFrame:
         .where(F.col("exchange").isNotNull())
         .select(
             "symbol",
+            "name",
             "exchange",
             "sector_id",
             F.col("sector_name").alias("sector"),
@@ -119,6 +123,13 @@ def market_snapshot(
         .withColumn("avg20", F.avg("volume_shares").over(prev20))
         .withColumn("n20", F.count("volume_shares").over(prev20))
         .withColumn("max_prev_close", F.max("close_vnd").over(w.rowsBetween(Window.unboundedPreceding, -1)))
+        # ATH = highest high so far; earliest day on ties (max of (high, -day number))
+        .withColumn(
+            "_ath",
+            F.max(F.struct(F.col("high_vnd"), (-F.datediff("trade_date", F.lit("1970-01-01"))).alias("nd"))).over(
+                w.rowsBetween(Window.unboundedPreceding, 0)
+            ),
+        )
     )
     ref = latest_by(refs.where(F.col("trade_date") == F.lit(day)), ["symbol"]).select(
         "symbol", F.round(F.col("basicPrice") * PRICE_UNIT).cast("long").alias("ref_vnd")
@@ -146,6 +157,8 @@ def market_snapshot(
             F.round(avg20, 0).alias("avg_volume_20d"),
             F.round(F.col("volume_shares") / F.lit(fraction) / avg20, 2).alias("volume_ratio"),
             (F.col("close_vnd") >= F.coalesce(F.col("max_prev_close"), F.col("close_vnd"))).alias("is_ath"),
+            F.col("_ath.high_vnd").alias("ath_vnd"),
+            F.date_add(F.lit("1970-01-01").cast("date"), -F.col("_ath.nd")).alias("ath_date"),
         )
     )
 
@@ -180,11 +193,15 @@ def job_sectors(lake: Lake, **_: Any) -> dict:
 
 
 def job_bars(lake: Lake, since: date | None = None, **_: Any) -> dict:
+    """``since`` limits what is written (Delta + Mongo); without it Delta gets everything and Mongo the last
+    ``MONGO_BARS_DAYS`` days (the first fill of serving_batch.bars_1d: ``bars --since 2000-01-01``)."""
     df = bars_1d(lake.read("bronze.dnse_bars"), lake.read("silver.sector_map"), since).cache()
     lake.write(df, "gold.bars_1d")
+    mongo_since = since or default_since(MONGO_BARS_DAYS)
+    mongo = lake.to_mongo(df.where(F.col("trade_date") >= F.lit(mongo_since)), "gold.bars_1d")
     n, last = df.count(), df.agg(F.max("trade_date")).first()[0]
     df.unpersist()
-    return {"rows": n, "last_trade_date": str(last), "exports": lake.export_parquet("gold.bars_1d")}
+    return {"rows": n, "last_trade_date": str(last), "mongo": mongo, "exports": lake.export_parquet("gold.bars_1d")}
 
 
 def job_market(lake: Lake, day: date | None = None, **_: Any) -> dict:
@@ -193,7 +210,9 @@ def job_market(lake: Lake, day: date | None = None, **_: Any) -> dict:
     if day is None:
         return {"rows": 0}
     refs = lake.read("bronze.dnse_refs").where(F.col("trade_date") == F.lit(day))
-    df = market_snapshot(bars, refs, day, session_fraction(day), ex_date_refs(lake, bars, day)).cache()
+    names = lake.read("silver.sector_map").select("symbol", "name")
+    df = market_snapshot(bars, refs, day, session_fraction(day), ex_date_refs(lake, bars, day))
+    df = df.join(names, "symbol", "left").cache()
     lake.write(df, "gold.market_snapshot", replace_where=f"trade_date = '{day.isoformat()}'")
     mongo = lake.to_mongo(df, "gold.market_snapshot")
     n = df.count()

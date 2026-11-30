@@ -9,6 +9,8 @@ dependencies = [
   "uvicorn[standard]>=0.30",
   "pymongo>=4.10",
   "elasticsearch>=8.19,<9",
+  "pymongo>=4.10",
+  "elasticsearch>=8.19,<9",
 ]
 
 [tool.uv.sources]

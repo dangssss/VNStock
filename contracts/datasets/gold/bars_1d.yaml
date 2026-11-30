@@ -3,7 +3,7 @@ kind: Dataset
 metadata:
   name: gold.bars_1d
   layer: gold
-  version: 1.0.0
+  version: 1.1.0
   owner: data-engineering
   consumers: [data-analysis, data-science]
   status: active
@@ -14,6 +14,7 @@ spec:
   storage: {system: hdfs-delta, location: /lake/gold/bars_1d, partition_by: [year], write_mode: merge}
   serving:
     - {system: parquet, target: /lake/exports/gold/bars_1d, refresh: "daily 15:30"}
+    - {system: mongo, target: serving_batch.bars_1d, refresh: "mỗi lần job bars (ngày thay đổi)"}   # biểu đồ API
   primary_key: [symbol, trade_date]
   schema:
     - {name: symbol, type: string, required: true, description: "Mã"}

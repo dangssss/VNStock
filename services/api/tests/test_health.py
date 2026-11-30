@@ -5,10 +5,19 @@ from vnstock_api.main import app
 client = TestClient(app)
 
 
-def test_health_is_public():
+def test_health_is_public_and_reports_down_without_mongo():
+    import mongomock
+
+    from vnstock_api import deps
+
+    class DeadMongo(mongomock.MongoClient):
+        def __getitem__(self, name):
+            raise RuntimeError("mongo down")
+
+    deps.set_handles(DeadMongo(), object())
     r = client.get("/api/v1/health")
-    assert r.status_code == 200
-    assert r.json()["status"] == "ok"
+    deps.set_handles()
+    assert r.status_code == 200 and r.json()["status"] == "down"
 
 
 def test_api_key_required(monkeypatch):

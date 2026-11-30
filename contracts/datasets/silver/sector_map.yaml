@@ -3,7 +3,7 @@ kind: Dataset
 metadata:
   name: silver.sector_map
   layer: silver
-  version: 1.1.0
+  version: 1.2.0
   owner: data-engineering
   consumers: [data-analysis, data-science]
   status: active
@@ -19,6 +19,7 @@ spec:
   primary_key: [symbol]
   schema:
     - {name: symbol, type: string, required: true, description: "Mã chứng khoán"}
+    - {name: name, type: string, description: "Tên công ty (instruments.shortName) — tìm mã theo tên", example: CTCP FPT}
     - {name: exchange, type: string, required: true, description: "Sàn, từ instruments.marketId: STO→HOSE, STX→HNX, UPX→UPCOM", allowed_values: [HOSE, HNX, UPCOM]}
     - {name: sector_id, type: string, description: "sectorId của DNSE"}
     - {name: sector, type: string, required: true, description: "Ngành cấp 1 (sector_name)"}

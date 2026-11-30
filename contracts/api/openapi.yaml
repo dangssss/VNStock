@@ -1,15 +1,23 @@
 openapi: 3.1.0
 info:
   title: VNStock Serving API
-  version: 1.0.0
+  version: 1.1.0
   summary: Lớp serving của kiến trúc Lambda — ghép batch view + realtime view cho Streamlit và các role khác.
   description: |
     **Contract-first**: sửa file này trước, review bởi role tiêu thụ (DA cho dashboard, DS cho predictions),
-    rồi mới code trong `services/api`. CI so sánh schema FastAPI sinh ra với file này.
+    rồi mới code trong `services/api`. Test `services/api/tests` bắt buộc mọi path của FastAPI phải có ở đây.
+
+    **Envelope**: mọi response JSON là `{meta, data}`. `meta` có `generated_at` và, với dữ liệu thị trường,
+    `batch_as_of` / `speed_as_of` / `as_of` (lớp nào mới hơn thì thắng — LA-01), `session_day`, `window`.
+
+    **Đơn vị**: dữ liệu thị trường theo đơn vị chuẩn của gold/silver — giá, giá trị: **VND** (trường `*_vnd`),
+    khối lượng: cổ phiếu (`volume`). Dữ liệu cấu hình của người dùng (ngưỡng giá watchlist, giá vốn danh mục) giữ
+    đơn vị **nghìn đồng/cp** như bảng giá DNSE và dữ liệu `app.*` từ v1.
 
     Quy tắc version:
     - Thêm endpoint / thêm field tuỳ chọn → minor (1.x), giữ `/api/v1`.
     - Đổi tên / xoá field, đổi kiểu, đổi nghĩa → `/api/v2`, giữ v1 tối thiểu 2 sprint, header `Deprecation`.
+    1.1.0: port đủ 34 endpoint v1 (archive/v1-poc:app/api/main.py) trên dữ liệu v2, thêm envelope.
   contact:
     name: VNStock team — owner data-engineering (serving)
 servers:
@@ -24,6 +32,8 @@ tags:
   - name: news
   - name: watchlists
   - name: alerts
+  - name: portfolios
+  - name: events
   - name: ml
 
 paths:
@@ -32,118 +42,159 @@ paths:
       tags: [system]
       operationId: health
       security: []
-      summary: Trạng thái API và độ tươi của từng lớp dữ liệu.
+      summary: Độ mới của từng lớp (speed, batch, news, alerts, DQ) — không cần API key.
       responses:
-        "200":
-          description: OK
-          content:
-            application/json:
-              schema: {$ref: "#/components/schemas/Health"}
+        "200": {description: OK, content: {application/json: {schema: {$ref: "#/components/schemas/Health"}}}}
 
   /api/v1/market/insight:
     get:
       tags: [market]
       operationId: marketInsight
-      summary: Độ rộng, giá trị giao dịch, mã đột biến — metric từ contracts/metrics/market.yaml.
-      parameters:
-        - {$ref: "#/components/parameters/Window"}
-        - name: exchange
-          in: query
-          schema: {type: string, enum: [HOSE, HNX, UPCOM]}
+      summary: Chỉ số (VNINDEX, VN30, HNX, HNX30, UPCOM) + chuỗi trong khung + độ rộng thị trường (metrics/market.yaml).
+      parameters: [{$ref: "#/components/parameters/Window"}]
       responses:
-        "200":
-          description: OK
-          content:
-            application/json:
-              schema: {$ref: "#/components/schemas/MarketInsight"}
+        "200": {$ref: "#/components/responses/Envelope"}
         "401": {$ref: "#/components/responses/Unauthorized"}
 
   /api/v1/rankings/{kind}:
     get:
       tags: [market]
       operationId: rankings
-      summary: Bảng xếp hạng mã (top tăng/giảm/GT/KL đột biến).
+      summary: Xếp hạng mã theo khung — tăng/giảm, KL, GT, xu hướng (CH-02), gần đỉnh (ATH).
       parameters:
-        - name: kind
-          in: path
-          required: true
-          schema: {type: string, enum: [gainers, losers, value, volume_spike]}
+        - {name: kind, in: path, required: true, schema: {type: string, enum: [gainers, losers, volume, value, trending, ath]}}
         - {$ref: "#/components/parameters/Window"}
-        - {$ref: "#/components/parameters/Limit"}
+        - {$ref: "#/components/parameters/Exchange"}
+        - {name: limit, in: query, schema: {type: integer, minimum: 1, maximum: 100, default: 10}}
+        - {name: min_value, in: query, description: "GT tối thiểu (VND); mặc định 1 tỷ cho gainers/losers 24h/7d", schema: {type: number, minimum: 0}}
       responses:
-        "200":
-          description: OK
-          content:
-            application/json:
-              schema:
-                type: array
-                items: {$ref: "#/components/schemas/SymbolSnapshot"}
+        "200": {$ref: "#/components/responses/RowsEnvelope"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+
+  /api/v1/categories/trending:
+    get:
+      tags: [market]
+      operationId: categoriesTrending
+      summary: Ngành — % bình quân gia quyền theo GT, số mã tăng/giảm, điểm xu hướng TB (CH-07).
+      parameters: [{$ref: "#/components/parameters/Window"}, {$ref: "#/components/parameters/Exchange"}]
+      responses:
+        "200": {$ref: "#/components/responses/Envelope"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+
+  /api/v1/highlights:
+    get:
+      tags: [market]
+      operationId: highlights
+      summary: KL đột biến, gần/vượt đỉnh, biến động mạnh (DB-20..24).
+      parameters:
+        - {$ref: "#/components/parameters/Window"}
+        - {name: limit, in: query, schema: {type: integer, minimum: 1, maximum: 50, default: 10}}
+      responses:
+        "200": {$ref: "#/components/responses/Envelope"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+
+  /api/v1/top-lists:
+    get:
+      tags: [market]
+      operationId: topLists
+      summary: Top KL phiên (từ gold.market_snapshot) + Top tìm kiếm Senses mới nhất.
+      responses:
+        "200": {$ref: "#/components/responses/Envelope"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+
+  /api/v1/tracked:
+    get:
+      tags: [market]
+      operationId: tracked
+      summary: Mã đang có realtime (serving_rt.rt_symbols).
+      responses:
+        "200": {$ref: "#/components/responses/Envelope"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+
+  /api/v1/symbols:
+    get:
+      tags: [symbols]
+      operationId: searchSymbols
+      summary: Tìm mã theo mã hoặc tên công ty (có/không dấu).
+      parameters:
+        - {name: q, in: query, schema: {type: string, default: ""}}
+        - {name: limit, in: query, schema: {type: integer, minimum: 1, maximum: 2000, default: 20}}
+      responses:
+        "200": {$ref: "#/components/responses/Envelope"}
         "401": {$ref: "#/components/responses/Unauthorized"}
 
   /api/v1/symbols/{symbol}:
     get:
       tags: [symbols]
-      operationId: getSymbol
-      summary: Ảnh chụp mới nhất của 1 mã (realtime nếu có, nếu không lấy batch).
-      parameters:
-        - {$ref: "#/components/parameters/Symbol"}
+      operationId: symbolDetail
+      parameters: [{$ref: "#/components/parameters/Symbol"}]
       responses:
-        "200":
-          description: OK
-          content:
-            application/json:
-              schema: {$ref: "#/components/schemas/SymbolSnapshot"}
+        "200": {$ref: "#/components/responses/Envelope"}
         "401": {$ref: "#/components/responses/Unauthorized"}
         "404": {$ref: "#/components/responses/NotFound"}
 
   /api/v1/symbols/{symbol}/series:
     get:
       tags: [symbols]
-      operationId: getSymbolSeries
-      summary: Chuỗi giá OHLC (gold.bars_1d hoặc nến phút realtime).
+      operationId: symbolSeries
+      summary: Chuỗi giá — 1h/24h từ tick hôm nay (gộp 1 phút), 7d và 1D từ serving_batch.bars_1d.
       parameters:
         - {$ref: "#/components/parameters/Symbol"}
-        - name: resolution
-          in: query
-          schema: {type: string, enum: ["1m", "1H", "1D"], default: "1D"}
-        - name: from
-          in: query
-          schema: {type: string, format: date}
-        - name: to
-          in: query
-          schema: {type: string, format: date}
+        - {$ref: "#/components/parameters/Window"}
+        - {name: resolution, in: query, schema: {type: string, enum: [auto, 1D], default: auto}}
       responses:
         "200":
           description: OK
           content:
             application/json:
               schema:
-                type: array
-                items: {$ref: "#/components/schemas/Bar"}
+                type: object
+                required: [meta, data]
+                properties:
+                  meta: {type: object}
+                  data: {type: array, items: {$ref: "#/components/schemas/Bar"}}
         "401": {$ref: "#/components/responses/Unauthorized"}
-        "404": {$ref: "#/components/responses/NotFound"}
+
+  /api/v1/symbols/{symbol}/events:
+    get:
+      tags: [events]
+      operationId: symbolEvents
+      parameters: [{$ref: "#/components/parameters/Symbol"}, {name: limit, in: query, schema: {type: integer, minimum: 1, maximum: 200, default: 30}}]
+      responses:
+        "200": {$ref: "#/components/responses/Envelope"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+
+  /api/v1/symbols/{symbol}/results:
+    get:
+      tags: [events]
+      operationId: symbolResults
+      parameters: [{$ref: "#/components/parameters/Symbol"}, {name: limit, in: query, schema: {type: integer, minimum: 1, maximum: 40, default: 8}}]
+      responses:
+        "200": {$ref: "#/components/responses/Envelope"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
 
   /api/v1/news:
     get:
       tags: [news]
-      operationId: searchNews
-      summary: Tìm tin (có/không dấu) theo từ khoá và/hoặc mã.
+      operationId: listNews
+      summary: Tin đã gắn mã (Elasticsearch vnstock-news) — lọc mã/chủ đề, tìm có/không dấu.
       parameters:
-        - name: q
-          in: query
-          schema: {type: string}
-        - name: symbol
-          in: query
-          schema: {type: string}
-        - {$ref: "#/components/parameters/Limit"}
+        - {name: symbols, in: query, description: "Mã, cách nhau dấu phẩy", schema: {type: string, default: ""}}
+        - {name: topic, in: query, schema: {type: string, default: ""}}
+        - {name: q, in: query, schema: {type: string, default: ""}}
+        - {name: days, in: query, schema: {type: integer, minimum: 1, maximum: 90, default: 7}}
+        - {name: limit, in: query, schema: {type: integer, minimum: 1, maximum: 100, default: 30}}
       responses:
         "200":
           description: OK
           content:
             application/json:
               schema:
-                type: array
-                items: {$ref: "#/components/schemas/NewsItem"}
+                type: object
+                required: [meta, data]
+                properties:
+                  meta: {type: object}
+                  data: {type: array, items: {$ref: "#/components/schemas/NewsItem"}}
         "401": {$ref: "#/components/responses/Unauthorized"}
 
   /api/v1/watchlists:
@@ -151,122 +202,265 @@ paths:
       tags: [watchlists]
       operationId: listWatchlists
       responses:
-        "200":
-          description: OK
-          content:
-            application/json:
-              schema:
-                type: array
-                items: {$ref: "#/components/schemas/Watchlist"}
+        "200": {$ref: "#/components/responses/Envelope"}
         "401": {$ref: "#/components/responses/Unauthorized"}
     post:
       tags: [watchlists]
       operationId: createWatchlist
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema: {$ref: "#/components/schemas/WatchlistCreate"}
+      requestBody: {required: true, content: {application/json: {schema: {$ref: "#/components/schemas/WatchlistIn"}}}}
       responses:
-        "201":
-          description: Created
-          content:
-            application/json:
-              schema: {$ref: "#/components/schemas/Watchlist"}
+        "201": {$ref: "#/components/responses/Envelope"}
         "401": {$ref: "#/components/responses/Unauthorized"}
+        "409": {$ref: "#/components/responses/Conflict"}
         "422": {$ref: "#/components/responses/ValidationError"}
+
+  /api/v1/watchlists/{wid}:
+    get:
+      tags: [watchlists]
+      operationId: getWatchlist
+      parameters: [{$ref: "#/components/parameters/Id"}]
+      responses: {"200": {$ref: "#/components/responses/Envelope"}, "404": {$ref: "#/components/responses/NotFound"}}
+    patch:
+      tags: [watchlists]
+      operationId: updateWatchlist
+      parameters: [{$ref: "#/components/parameters/Id"}]
+      requestBody: {required: true, content: {application/json: {schema: {$ref: "#/components/schemas/WatchlistIn"}}}}
+      responses: {"200": {$ref: "#/components/responses/Envelope"}, "404": {$ref: "#/components/responses/NotFound"}, "409": {$ref: "#/components/responses/Conflict"}}
+    delete:
+      tags: [watchlists]
+      operationId: deleteWatchlist
+      parameters: [{$ref: "#/components/parameters/Id"}]
+      responses: {"204": {description: Deleted}, "404": {$ref: "#/components/responses/NotFound"}}
+
+  /api/v1/watchlists/{wid}/symbols:
+    post:
+      tags: [watchlists]
+      operationId: addWatchlistSymbols
+      parameters: [{$ref: "#/components/parameters/Id"}]
+      requestBody: {required: true, content: {application/json: {schema: {type: object, required: [symbols], properties: {symbols: {type: array, items: {type: string}}}}}}}
+      responses: {"200": {$ref: "#/components/responses/Envelope"}, "404": {$ref: "#/components/responses/NotFound"}}
+
+  /api/v1/watchlists/{wid}/symbols/{symbol}:
+    delete:
+      tags: [watchlists]
+      operationId: removeWatchlistSymbol
+      parameters: [{$ref: "#/components/parameters/Id"}, {$ref: "#/components/parameters/Symbol"}]
+      responses: {"200": {$ref: "#/components/responses/Envelope"}, "404": {$ref: "#/components/responses/NotFound"}}
+
+  /api/v1/watchlists/{wid}/board:
+    get:
+      tags: [watchlists]
+      operationId: watchlistBoard
+      summary: Bảng giá các mã trong watchlist (batch + speed) + trần/sàn/TC của phiên.
+      parameters: [{$ref: "#/components/parameters/Id"}, {name: min_value, in: query, schema: {type: number, minimum: 0, default: 0}}]
+      responses: {"200": {$ref: "#/components/responses/RowsEnvelope"}, "404": {$ref: "#/components/responses/NotFound"}}
+
+  /api/v1/alert-rules:
+    get:
+      tags: [alerts]
+      operationId: listAlertRules
+      summary: Luật tự đặt (app.alert_rules) + luật mặc định trong contract (meta.defaults).
+      responses: {"200": {$ref: "#/components/responses/Envelope"}}
+    post:
+      tags: [alerts]
+      operationId: createAlertRule
+      requestBody: {required: true, content: {application/json: {schema: {$ref: "#/components/schemas/AlertRuleIn"}}}}
+      responses: {"201": {$ref: "#/components/responses/Envelope"}, "422": {$ref: "#/components/responses/ValidationError"}}
+
+  /api/v1/alert-rules/{rid}:
+    put:
+      tags: [alerts]
+      operationId: updateAlertRule
+      parameters: [{$ref: "#/components/parameters/RuleId"}]
+      requestBody: {required: true, content: {application/json: {schema: {$ref: "#/components/schemas/AlertRuleIn"}}}}
+      responses: {"200": {$ref: "#/components/responses/Envelope"}, "404": {$ref: "#/components/responses/NotFound"}}
+    delete:
+      tags: [alerts]
+      operationId: deleteAlertRule
+      parameters: [{$ref: "#/components/parameters/RuleId"}]
+      responses: {"204": {description: Deleted}, "404": {$ref: "#/components/responses/NotFound"}}
 
   /api/v1/alerts:
     get:
       tags: [alerts]
       operationId: listAlerts
-      summary: Cảnh báo đã kích hoạt (mới nhất trước).
+      summary: Cảnh báo đã bắn (app.alerts = gold.alerts_fired + trạng thái gửi), độ trễ p95 (AL-35).
       parameters:
-        - name: symbol
-          in: query
-          schema: {type: string}
-        - name: unread
-          in: query
-          schema: {type: boolean, default: false}
-        - {$ref: "#/components/parameters/Limit"}
+        - {name: symbol, in: query, schema: {type: string, default: ""}}
+        - {name: hours, in: query, schema: {type: integer, minimum: 1, maximum: 720, default: 24}}
+        - {name: limit, in: query, schema: {type: integer, minimum: 1, maximum: 500, default: 50}}
       responses:
         "200":
           description: OK
           content:
             application/json:
               schema:
-                type: array
-                items: {$ref: "#/components/schemas/Alert"}
-        "401": {$ref: "#/components/responses/Unauthorized"}
+                type: object
+                required: [meta, data]
+                properties:
+                  meta: {type: object}
+                  data: {type: array, items: {$ref: "#/components/schemas/Alert"}}
+
+  /api/v1/alerts/unread:
+    get:
+      tags: [alerts]
+      operationId: unreadAlerts
+      parameters: [{name: limit, in: query, schema: {type: integer, minimum: 1, maximum: 50, default: 10}}]
+      responses: {"200": {$ref: "#/components/responses/Envelope"}}
+
+  /api/v1/alerts/seen:
+    post:
+      tags: [alerts]
+      operationId: markAlertsSeen
+      responses: {"200": {$ref: "#/components/responses/Envelope"}}
+
+  /api/v1/portfolios:
+    get:
+      tags: [portfolios]
+      operationId: listPortfolios
+      responses: {"200": {$ref: "#/components/responses/Envelope"}}
+    post:
+      tags: [portfolios]
+      operationId: createPortfolio
+      requestBody: {required: true, content: {application/json: {schema: {$ref: "#/components/schemas/PortfolioIn"}}}}
+      responses: {"201": {$ref: "#/components/responses/Envelope"}, "409": {$ref: "#/components/responses/Conflict"}}
+
+  /api/v1/portfolios/{pid}:
+    patch:
+      tags: [portfolios]
+      operationId: updatePortfolio
+      parameters: [{$ref: "#/components/parameters/PortfolioId"}]
+      requestBody: {required: true, content: {application/json: {schema: {$ref: "#/components/schemas/PortfolioIn"}}}}
+      responses: {"200": {$ref: "#/components/responses/Envelope"}, "404": {$ref: "#/components/responses/NotFound"}}
+    delete:
+      tags: [portfolios]
+      operationId: deletePortfolio
+      parameters: [{$ref: "#/components/parameters/PortfolioId"}]
+      responses: {"204": {description: Deleted}, "404": {$ref: "#/components/responses/NotFound"}}
+
+  /api/v1/portfolios/{pid}/valuation:
+    get:
+      tags: [portfolios]
+      operationId: portfolioValuation
+      summary: Giá trị, lãi/lỗ tổng và trong ngày, tỉ trọng (PF-05).
+      parameters: [{$ref: "#/components/parameters/PortfolioId"}]
+      responses: {"200": {$ref: "#/components/responses/Envelope"}, "404": {$ref: "#/components/responses/NotFound"}}
+
+  /api/v1/portfolios/{pid}/export:
+    get:
+      tags: [portfolios]
+      operationId: exportPortfolio
+      parameters: [{$ref: "#/components/parameters/PortfolioId"}]
+      responses: {"200": {description: "CSV symbol,qty,avg_cost,note", content: {text/csv: {schema: {type: string}}}}}
+
+  /api/v1/portfolios/{pid}/import:
+    post:
+      tags: [portfolios]
+      operationId: importPortfolio
+      parameters:
+        - {$ref: "#/components/parameters/PortfolioId"}
+        - {name: mode, in: query, schema: {type: string, enum: [replace, merge], default: replace}}
+        - {name: dry_run, in: query, schema: {type: boolean, default: false}}
+      requestBody: {required: true, content: {text/csv: {schema: {type: string}}}}
+      responses: {"200": {$ref: "#/components/responses/Envelope"}, "422": {$ref: "#/components/responses/ValidationError"}}
+
+  /api/v1/corp-events:
+    get:
+      tags: [events]
+      operationId: corpEvents
+      summary: Lịch sự kiện (silver.corp_events) theo khoảng ngày, mã, loại, phạm vi.
+      parameters:
+        - {name: start, in: query, schema: {type: string, format: date}}
+        - {name: end, in: query, schema: {type: string, format: date}}
+        - {name: symbols, in: query, schema: {type: string, default: ""}}
+        - {name: types, in: query, schema: {type: string, default: ""}}
+        - {name: scope, in: query, schema: {type: string, enum: [all, watchlist, tracked], default: all}}
+        - {name: limit, in: query, schema: {type: integer, minimum: 1, maximum: 2000, default: 500}}
+      responses: {"200": {$ref: "#/components/responses/Envelope"}}
 
   /api/v1/predictions:
     get:
       tags: [ml]
       operationId: listPredictions
-      summary: Dự báo mới nhất từ gold.price_predictions (model @champion).
+      summary: Dự báo mới nhất từ gold.price_predictions (serving_batch.predictions, model @champion).
       parameters:
-        - name: symbol
-          in: query
-          schema: {type: string}
-        - name: target
-          in: query
-          schema: {type: string, enum: [volatility, direction]}
+        - {name: symbol, in: query, schema: {type: string}}
+        - {name: target, in: query, schema: {type: string, enum: [volatility, direction]}}
       responses:
         "200":
           description: OK
           content:
             application/json:
               schema:
-                type: array
-                items: {$ref: "#/components/schemas/Prediction"}
-        "401": {$ref: "#/components/responses/Unauthorized"}
+                type: object
+                required: [meta, data]
+                properties:
+                  meta: {type: object}
+                  data: {type: array, items: {$ref: "#/components/schemas/Prediction"}}
 
 components:
   securitySchemes:
-    apiKey:
-      type: apiKey
-      in: header
-      name: X-API-Key
+    apiKey: {type: apiKey, in: header, name: X-API-Key}
 
   parameters:
-    Symbol:
-      name: symbol
-      in: path
-      required: true
-      schema: {type: string, pattern: "^[A-Z0-9]{3,10}$", example: FPT}
-    Window:
-      name: window
-      in: query
-      schema: {type: string, enum: ["1h", "24h", "7d"], default: "24h"}
-    Limit:
-      name: limit
-      in: query
-      schema: {type: integer, minimum: 1, maximum: 500, default: 50}
+    Symbol: {name: symbol, in: path, required: true, schema: {type: string, pattern: "^[A-Za-z0-9]{2,12}$", example: FPT}}
+    Id: {name: wid, in: path, required: true, schema: {type: string}}
+    RuleId: {name: rid, in: path, required: true, schema: {type: string}}
+    PortfolioId: {name: pid, in: path, required: true, schema: {type: string}}
+    Window: {name: window, in: query, schema: {type: string, enum: ["1h", "24h", "7d"], default: "24h"}}
+    Exchange: {name: exchange, in: query, schema: {type: string, enum: [ALL, HOSE, HNX, UPCOM], default: ALL}}
 
   responses:
+    Envelope:
+      description: OK
+      content: {application/json: {schema: {$ref: "#/components/schemas/Envelope"}}}
+    RowsEnvelope:
+      description: OK
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [meta, data]
+            properties:
+              meta: {$ref: "#/components/schemas/MarketMeta"}
+              data: {type: array, items: {$ref: "#/components/schemas/Row"}}
     Unauthorized:
       description: Thiếu hoặc sai X-API-Key
-      content:
-        application/json:
-          schema: {$ref: "#/components/schemas/Error"}
+      content: {application/json: {schema: {$ref: "#/components/schemas/Error"}}}
     NotFound:
       description: Không tìm thấy
-      content:
-        application/json:
-          schema: {$ref: "#/components/schemas/Error"}
+      content: {application/json: {schema: {$ref: "#/components/schemas/Error"}}}
+    Conflict:
+      description: Trùng tên
+      content: {application/json: {schema: {$ref: "#/components/schemas/Error"}}}
     ValidationError:
       description: Dữ liệu vào không hợp lệ
-      content:
-        application/json:
-          schema: {$ref: "#/components/schemas/Error"}
+      content: {application/json: {schema: {$ref: "#/components/schemas/Error"}}}
 
   schemas:
     Error:
       type: object
       required: [detail]
       properties:
-        detail: {type: string}
-        code: {type: string}
+        detail: {}
+
+    Envelope:
+      type: object
+      required: [meta, data]
+      properties:
+        meta: {type: object}
+        data: {}
+
+    MarketMeta:
+      type: object
+      properties:
+        window: {type: string}
+        session_day: {type: string, format: date}
+        batch_as_of: {type: string, format: date-time, description: "gold.market_snapshot.computed_at"}
+        speed_as_of: {type: string, format: date-time, description: "serving_rt.rt_symbols.as_of mới nhất"}
+        as_of: {type: string, format: date-time}
+        universe: {type: integer}
+        generated_at: {type: string, format: date-time}
 
     Health:
       type: object
@@ -277,46 +471,42 @@ components:
           type: object
           description: Thời điểm cập nhật gần nhất của từng lớp.
           properties:
-            speed: {type: string, format: date-time}
-            batch: {type: string, format: date-time}
-            news: {type: string, format: date-time}
+            speed: {type: [string, "null"], format: date-time}
+            batch: {type: [string, "null"], format: date-time}
+            news: {type: [string, "null"], format: date-time}
+            alerts: {type: [string, "null"], format: date-time}
+            quality: {type: [string, "null"], format: date-time}
+        trading_time: {type: boolean}
+        checked_at: {type: string, format: date-time}
 
-    MarketInsight:
+    Row:
       type: object
-      required: [as_of, advancers, decliners, breadth_ratio, total_value]
-      properties:
-        as_of: {type: string, format: date-time}
-        advancers: {type: integer}
-        decliners: {type: integer}
-        breadth_ratio: {type: number}
-        total_value: {type: integer, description: VND}
-        volume_spike_count: {type: integer}
-
-    SymbolSnapshot:
-      type: object
-      required: [symbol, close_vnd, as_of, layer]
+      required: [symbol]
       properties:
         symbol: {type: string}
-        exchange: {type: string}
-        sector: {type: string}
-        close_vnd: {type: integer}
-        pct_change: {type: number}
-        volume_shares: {type: integer}
-        value_vnd: {type: integer}
-        volume_ratio: {type: number}
-        as_of: {type: string, format: date-time}
-        layer: {type: string, enum: [speed, batch], description: Lớp đã cung cấp giá trị}
+        name: {type: [string, "null"]}
+        exchange: {type: [string, "null"]}
+        sector: {type: [string, "null"]}
+        price_vnd: {type: [integer, "null"]}
+        ref_price_vnd: {type: [integer, "null"]}
+        ref_source: {type: [string, "null"], description: "official | realtime | prev_close | adjusted_event"}
+        pct: {type: [number, "null"], description: "% trong khung"}
+        volume: {type: [integer, "null"], description: CP}
+        value_vnd: {type: [integer, "null"]}
+        volume_ratio: {type: [number, "null"], description: KL / KL kỳ vọng theo thời lượng khung}
+        source: {type: string, enum: [speed, batch], description: Lớp đã cung cấp giá trị (LA-01)}
+        realtime: {type: boolean}
 
     Bar:
       type: object
-      required: [t, o, h, l, c, v]
+      required: [t, c]
       properties:
         t: {type: string, format: date-time}
-        o: {type: integer}
-        h: {type: integer}
-        l: {type: integer}
+        o: {type: [integer, "null"], description: VND}
+        h: {type: [integer, "null"]}
+        l: {type: [integer, "null"]}
         c: {type: integer}
-        v: {type: integer}
+        v: {type: [integer, "null"], description: CP}
 
     NewsItem:
       type: object
@@ -324,39 +514,83 @@ components:
       properties:
         article_id: {type: string}
         title: {type: string}
-        summary: {type: string}
+        summary: {type: [string, "null"]}
         url: {type: string, format: uri}
         published_at: {type: string, format: date-time}
         symbols: {type: array, items: {type: string}}
         topics: {type: array, items: {type: string}}
+        snippet: {type: [string, "null"], description: Đoạn khớp khi tìm kiếm}
 
-    WatchlistCreate:
+    AlertConfig:
       type: object
-      required: [name, symbols]
+      description: "Ngưỡng riêng của watchlist — khoá là tên luật hoặc loại trong contracts/rules/alerts; false = tắt"
+      properties:
+        enabled: {type: boolean}
+        pct_change: {type: [number, boolean]}
+        ceiling_floor: {type: boolean}
+        volume_spike: {type: [number, boolean]}
+        fast_move: {type: [number, boolean]}
+        foreign_net: {type: [number, boolean], description: tỷ đồng}
+        news_mention: {type: boolean}
+        corp_event: {type: [integer, boolean], description: báo trước N ngày}
+        business_result: {type: boolean}
+        price_above: {type: number, description: nghìn đồng/cp}
+        price_below: {type: number, description: nghìn đồng/cp}
+        cooldown_min: {type: integer}
+
+    WatchlistIn:
+      type: object
       properties:
         name: {type: string, maxLength: 60}
-        symbols: {type: array, items: {type: string}, maxItems: 50}
+        symbols: {type: array, items: {type: string}}
+        alert_defaults: {$ref: "#/components/schemas/AlertConfig"}
+        overrides: {type: object, additionalProperties: {$ref: "#/components/schemas/AlertConfig"}}
 
-    Watchlist:
-      allOf:
-        - {$ref: "#/components/schemas/WatchlistCreate"}
-        - type: object
-          required: [id, created_at]
-          properties:
-            id: {type: string}
-            created_at: {type: string, format: date-time}
+    AlertRuleIn:
+      type: object
+      required: [name, type]
+      properties:
+        name: {type: string, maxLength: 80}
+        type: {type: string, enum: [price_above, price_below, pct_change, ceiling_floor, volume_spike, fast_move, foreign_net, index_move, breadth_down, important_news]}
+        symbols: {type: [array, "null"], items: {type: string}, description: "null = mọi mã"}
+        threshold: {type: [number, "null"], description: "giá: nghìn đ; %; lần; tỷ đồng (foreign_net)"}
+        cooldown_min: {type: integer, minimum: 1, maximum: 1440, default: 30}
+        enabled: {type: boolean, default: true}
 
     Alert:
       type: object
-      required: [id, rule, symbol, severity, fired_at, message]
+      description: "Bản ghi gold.alerts_fired + trạng thái gửi (status, sent_at, latency_s)"
+      required: [id, rule_id, type, severity, title, fired_at]
       properties:
         id: {type: string}
-        rule: {type: string, description: Tên luật trong contracts/rules/alerts hoặc rule:<id>}
-        symbol: {type: string}
+        rule_id: {type: string}
+        rule_name: {type: [string, "null"]}
+        type: {type: string}
+        code: {type: [string, "null"]}
+        symbol: {type: [string, "null"]}
+        symbols: {type: array, items: {type: string}}
         severity: {type: string, enum: [info, warning, critical]}
+        title: {type: string}
+        fields: {type: [object, "null"]}
+        event_time: {type: string, format: date-time}
         fired_at: {type: string, format: date-time}
-        message: {type: string}
-        seen: {type: boolean}
+        status: {type: [string, "null"]}
+        latency_s: {type: [number, "null"]}
+
+    PortfolioIn:
+      type: object
+      properties:
+        name: {type: string, maxLength: 60}
+        positions:
+          type: array
+          items:
+            type: object
+            required: [symbol, qty, avg_cost]
+            properties:
+              symbol: {type: string}
+              qty: {type: integer, minimum: 1}
+              avg_cost: {type: number, description: nghìn đồng/cp}
+              note: {type: [string, "null"], maxLength: 200}
 
     Prediction:
       type: object

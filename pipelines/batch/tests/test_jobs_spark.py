@@ -97,6 +97,7 @@ def test_sector_map_uses_latest_snapshots(spark):
     rows = {r.symbol: r for r in views.sector_map(sectors, instruments).collect()}
     assert sorted(rows) == ["FPT", "HPG"]
     assert rows["FPT"].sector == "Công nghệ" and rows["FPT"].exchange == "HOSE" and rows["HPG"].exchange == "HNX"
+    assert rows["FPT"].name is None  # the test instruments carry no shortName
 
 
 def test_bars_1d_latest_ingest_wins_and_converts_units(spark):
@@ -150,6 +151,8 @@ def test_market_snapshot(spark):
     assert h.pct_change_7d == round((9_000 / closes[-8] - 1) * 100, 2)
     assert h.avg_volume_20d == 1000 and h.volume_ratio == 6.0  # 3000 shares at half session ⇒ 6× pace
     assert h.is_ath is False and rows["NEW"].is_ath is True
+    assert h.ath_vnd == closes[-2] and h.ath_date == days(25)[-2]  # highest high so far: the day before the drop
+    assert rows["NEW"].ath_date == days(25)[0]  # flat series: the earliest day of the top
     assert rows["NEW"].pct_change == 0.0  # no reference that day → previous close
 
 
