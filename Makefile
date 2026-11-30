@@ -95,7 +95,7 @@ spark-job: ## Job Spark 1 lần như Airflow: make spark-job J=bars ARGS="--sinc
 	  vnstock/spark:dev spark-submit --master spark://spark-master:7077 $(SPARK_ENTRY) $(J) $(ARGS)
 
 batch-job: ## Job Python 1 lần (không JVM): make batch-job J=corp_events
-	$(COMPOSE) --profile batch run --rm --no-deps news-processor python -m vnstock_batch.jobs $(J) $(ARGS)
+	$(COMPOSE) --profile all run --rm --no-deps news-processor python -m vnstock_batch.jobs $(J) $(ARGS)
 
 backfill-v1: ## Phát lại master v1 (bản copy hdfs dfs -get): make backfill-v1 DIR=/duong/dan/master
 	$(COMPOSE) --profile ingest run --rm --no-deps -v $(DIR):/v1master:ro rest-ingest \

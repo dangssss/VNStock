@@ -74,6 +74,9 @@ make smoke                                        # API health + xếp hạng
 | API (OpenAPI `/docs`) | http://localhost:8000/docs (`X-API-Key: API_KEY`) |
 | Kibana · Airflow · Spark · HDFS | :5601 · :8088 · :8080 · `HDFS_UI_PORT` |
 
+Nạp dữ liệu lớn lần đầu (lịch sử nến `rest_ingest history` ~3,5 triệu nến, `make backfill-v1`) trên máy 8 GB:
+tạm dừng Kibana, Elasticsearch và Spark streaming. Khi VM Docker hết RAM, kernel kill container lớn nhất (exit 137).
+
 Lịch batch (Airflow: `vnstock_batch_daily`, `_intraday`, `vnstock_sectors_weekly`, `vnstock_quality_daily`,
 `vnstock_lake_maintenance`) đọc từ `configs/env/*.yaml → batch.schedules`. Dữ liệu v1: `make backfill-v1 DIR=…`.
 
