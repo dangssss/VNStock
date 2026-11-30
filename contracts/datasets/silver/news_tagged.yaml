@@ -3,7 +3,7 @@ kind: Dataset
 metadata:
   name: silver.news_tagged
   layer: silver
-  version: 1.0.0
+  version: 1.1.0
   owner: data-engineering
   consumers: [data-analysis, data-science]
   status: active
@@ -20,8 +20,8 @@ spec:
   schema:
     - {name: article_id, type: string, required: true, description: "Kế thừa từ bronze"}
     - {name: url, type: string, required: true, description: "URL bài gốc"}
-    - {name: title, type: string, required: true, description: "Tiêu đề"}
-    - {name: summary, type: string, description: "Tóm tắt"}
+    - {name: title, type: string, required: true, search: text, description: "Tiêu đề"}
+    - {name: summary, type: string, search: text, description: "Tóm tắt"}
     - {name: published_at, type: timestamp, description: "Thời điểm đăng"}
     - {name: symbols, type: "array<string>", required: true, description: "Mã được nhắc tới (có thể rỗng)"}
     - {name: topics, type: "array<string>", required: true, description: "Chủ đề: kqkd, co_tuc, dhcd, m_a, phap_ly…"}

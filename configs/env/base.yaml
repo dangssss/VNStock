@@ -111,6 +111,11 @@ sinks:
     flush_seconds: 120            # …hoặc bản ghi cũ nhất đã chờ chừng này giây (ít file nhỏ; compact_lake gộp tiếp)
     poll_timeout_ms: 1000
     max_poll_records: 5000
+  es:                             # Kafka → Elasticsearch (pipelines/batch/sinks/es_sink); index/mapping từ contract
+    group_id: es-sink
+    daily_retention_days: 30      # index theo ngày (target có {cột ngày}) bị ILM xoá sau chừng này ngày
+    poll_timeout_ms: 1000
+    max_poll_records: 1000
 
 serving:
   mongo:

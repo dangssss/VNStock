@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import re
 import sys
 from dataclasses import dataclass, field
 from functools import cache
@@ -177,6 +178,11 @@ class ContractRegistry:
             for col in spec.get("storage", {}).get("partition_by", []):
                 if col not in cols:
                     errors.append(f"{self._rel(c)}: partition_by column '{col}' not in schema")
+            types = {f["name"]: f["type"] for f in spec.get("schema", [])}
+            for srv in spec.get("serving", []):
+                for col in re.findall(r"\{(\w+)\}", srv.get("target", "")):
+                    if types.get(col) not in ("date", "timestamp"):
+                        errors.append(f"{self._rel(c)}: serving target '{srv['target']}': '{col}' is not a date column")
         return errors
 
     def _metric_refs(self) -> list[str]:

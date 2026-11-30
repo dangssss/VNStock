@@ -8,7 +8,7 @@ Batch layer — sinks vào lake, enrichment, Spark jobs tính lại view, data q
 
 | Module | Làm gì | Output (contract) | Port từ `archive/v1-poc` |
 |---|---|---|---|
-| `sinks` | Kafka → HDFS bronze (Delta) ☑ `hdfs` và → Elasticsearch ☐ `es` | bronze.* (Delta), ES dnse-*/news | `pipeline/sink_hdfs.py, webhdfs.py, consumer_es.py` |
+| `sinks` | Kafka → HDFS bronze (Delta) ☑ `hdfs` và → Elasticsearch ☑ `es` | bronze.* (Delta), ES dnse-*/news | `pipeline/sink_hdfs.py, webhdfs.py, consumer_es.py` |
 | `enrichment` | news.raw.v1 → gắn mã + chủ đề → news.tagged.v1 | silver.news_tagged | `pipeline/news_processor.py, news_tagging.py` |
 | `jobs` | Spark batch jobs: bars, market, stats, volatility, compact | gold.bars_1d, gold.market_snapshot, gold.sector_volatility | `batch/views.py, pipeline/analytics.py` |
 | `quality` | Runner đọc contracts/rules/quality/*.yaml, chạy check trên DataFrame | báo cáo DQ → Mongo serving_batch.dq_runs + #stock-ops | `(mới)` |
@@ -38,3 +38,12 @@ VNSTOCK__LAKE__URI=file:///tmp/lake python -m vnstock_batch.sinks hdfs   # ghi r
 - Mỗi commit lưu offset Kafka cuối từng partition (Delta `SetTransaction`); khởi động lại → đọc tiếp sau offset đó, bỏ
   message đã có ⇒ mỗi message vào bronze đúng 1 lần dù sink chết trước khi commit Kafka.
 - HDFS lỗi → thử lại với backoff, không commit gì (Kafka giữ 7 ngày). Trạng thái mỗi bảng: Mongo `ops.lake_sink`.
+
+## `sinks es` — Kafka → Elasticsearch
+
+- Topic có `pipelines/batch/sinks/es_sink` trong `consumers` → index = `serving[system=elasticsearch].target` của dataset
+  (hiện: `dnse.tick.v1` → `vnstock-tick-{trade_date}`, `news.tagged.v1` → `vnstock-news`).
+- Mapping sinh từ schema contract (`dynamic: false`: trường ngoài contract vẫn nằm trong `_source` nhưng không index);
+  trường `search: text` dùng analyzer `vi_fold` (tìm có/không dấu, `đ` → `d`) + `.raw` keyword.
+- `{cột ngày}` trong target ⇒ 1 index/ngày theo ngày VN, ILM xoá sau `sinks.es.daily_retention_days` (30).
+- `_id` = primary key ⇒ gửi lại không tạo bản trùng. ES từ chối bản ghi → `ops.deadletter.v1`; mất kết nối → thử lại cả lô.

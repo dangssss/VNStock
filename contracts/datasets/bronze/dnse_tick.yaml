@@ -3,7 +3,7 @@ kind: Dataset
 metadata:
   name: bronze.dnse_tick
   layer: bronze
-  version: 1.1.0
+  version: 1.2.0
   owner: data-engineering
   consumers: [data-science, data-analysis]
   status: active
@@ -17,6 +17,8 @@ spec:
     location: /lake/bronze/dnse_tick
     partition_by: [trade_date]
     write_mode: append
+  serving:
+    - {system: elasticsearch, target: "vnstock-tick-{trade_date}", refresh: stream}   # ILM xoá sau 30 ngày
   primary_key: [event_id]
   allow_extra_fields: true   # bronze nhận trường mới của DNSE mà không làm vỡ pipeline
   schema:

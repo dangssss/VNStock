@@ -156,7 +156,8 @@
                 ]
               },
               "target": {
-                "type": "string"
+                "type": "string",
+                "description": "Elasticsearch: tên index; '{cột}' (cột date/timestamp) ⇒ 1 index/ngày, vd. vnstock-tick-{trade_date} → vnstock-tick-2026.11.30"
               },
               "refresh": {
                 "type": "string"
@@ -217,6 +218,10 @@
               },
               "pii": {
                 "type": "boolean"
+              },
+              "search": {
+                "enum": ["text"],
+                "description": "Elasticsearch: tìm toàn văn tiếng Việt có/không dấu (text + analyzer vi_fold, kèm .raw keyword). Mặc định string → keyword"
               },
               "example": {}
             }

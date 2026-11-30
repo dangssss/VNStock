@@ -92,3 +92,10 @@ def test_field_names_cannot_use_sink_prefix(tmp_contracts: Path):
     _edit(path, lambda d: d["spec"]["schema"].append({"name": "_extra", "type": "json", "description": "x"}))
     errors = load_registry(tmp_contracts).validate()
     assert any("_extra" in e and "does not match" in e for e in errors)
+
+
+def test_es_daily_index_placeholder_must_be_a_date_column(tmp_contracts: Path):
+    path = tmp_contracts / "datasets/bronze/dnse_tick.yaml"
+    _edit(path, lambda d: d["spec"]["serving"][0].update(target="vnstock-tick-{symbol}"))
+    errors = load_registry(tmp_contracts).validate()
+    assert any("'symbol' is not a date column" in e for e in errors)

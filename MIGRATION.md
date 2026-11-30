@@ -25,7 +25,7 @@ Nguyên tắc khi port: **đổi chỗ + chuẩn hoá, chưa đổi hành vi** (
 | `pipeline/tools/fetch_sectors_dnse.py` | `…/sector_loader` → `dnse.sectors.v1` | DE-1 | S1 | đọc theo cấu trúc bảng (không theo pixel), chỉ publish khi đủ mọi ngành; CSV không còn cần | ☑ |
 | `pipeline/dev/mock_dnse_server.py` | `pipelines/ingestion/tests/fixtures/` | DE-1 | S1 | test e2e trong pytest | ☑ |
 | `pipeline/sink_hdfs.py`, `webhdfs.py` | `pipelines/batch/…/sinks/hdfs_sink` | DE-2 | S2 | **viết lại**: `deltalake` (delta-rs, không JVM) ghi bảng Delta theo cột contract + `_extra`; offset Kafka lưu trong commit Delta ⇒ không trùng khi chạy lại (docs/02 §1). Topic nào có `hdfs_sink` trong `consumers` là 1 bảng | ☑ |
-| `pipeline/consumer_es.py` | `pipelines/batch/…/sinks` (es) | DE-2 | S2 | index `vnstock-*` | ☐ |
+| `pipeline/consumer_es.py` | `pipelines/batch/…/sinks/es_sink` | DE-2 | S2 | index + mapping lấy từ `serving` (elasticsearch) và schema contract (`dynamic: false`, `search: text` → vi_fold); tick 1 index/ngày `vnstock-tick-YYYY.MM.DD` (ILM 30 ngày); `_id` = primary key; ES từ chối → `ops.deadletter.v1` | ☑ |
 | `pipeline/news_processor.py`, `news_tagging.py` | `pipelines/batch/…/enrichment` | DE-2 | S2 | thêm `tagger_version`; **không còn `content`** (ADR-0009) → gắn mã từ `symbols_source` + tiêu đề + sapo, đo lại chỉ tiêu ≥ 90% | ☐ |
 | `batch/views.py`, `pipeline/analytics.py` | `pipelines/batch/…/jobs` | DE-2 + DA-1 | S2 | công thức → `contracts/metrics`; output gold Delta; job `sectors` = `bronze.dnse_sectors` ⋈ `bronze.dnse_instruments` → `silver.sector_map` | ☐ |
 | `batch/scheduler.py` | `pipelines/orchestration/dags/` | DE-2 | S2 | Airflow DAG (ADR-0004) | ☐ |
