@@ -1,0 +1,28 @@
+apiVersion: vnstock/v1
+kind: Dataset
+metadata:
+  name: bronze.senses_top_search
+  layer: bronze
+  version: 1.0.0
+  owner: data-engineering
+  consumers: [data-analysis]
+  status: active
+  description: >-
+    Ảnh chụp khối "Top tìm kiếm" của DNSE Senses (mã nhà đầu tư đang tìm nhiều), mỗi lần crawl 1 bản ghi.
+    Serving ghi bản mới nhất vào Mongo serving_batch.top_lists — producer_dnse dùng để mở rộng tập mã realtime.
+spec:
+  source: dnse_senses
+  topic: senses.top_search.v1
+  producer: pipelines/ingestion/news_crawler
+  storage: {system: hdfs-delta, location: /lake/bronze/senses_top_search, partition_by: [capture_date], write_mode: append}
+  serving:
+    - {system: mongo, target: serving_batch.top_lists, refresh: "mỗi lần crawl (15'/60')"}
+  primary_key: [list, captured_at]
+  schema:
+    - {name: list, type: string, required: true, description: "Tên danh sách", allowed_values: [top_search]}
+    - {name: symbols, type: "array<string>", required: true, description: "Mã cổ phiếu (3 ký tự) theo thứ tự hiển thị; đã bỏ phái sinh/chứng quyền"}
+    - {name: source, type: string, required: true, description: "Adapter crawl", allowed_values: [senses.top_search]}
+    - {name: captured_at, type: timestamp, required: true, description: "Thời điểm chụp"}
+    - {name: capture_date, type: date, required: true, description: "Ngày chụp (giờ VN) — partition"}
+  sla: {freshness: PT1H}
+  retention: {lake: forever, kafka: P7D}

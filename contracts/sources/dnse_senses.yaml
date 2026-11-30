@@ -2,18 +2,25 @@ apiVersion: vnstock/v1
 kind: Source
 metadata:
   name: dnse_senses
-  version: 1.0.0
+  version: 1.1.0
   owner: data-engineering
   status: active
-  description: DNSE Senses — tin tức theo mã và danh sách Top tìm kiếm (crawl HTML bằng Playwright).
+  description: DNSE Senses — tin tức theo mã và khối "Top tìm kiếm" (crawl HTML bằng Playwright).
 spec:
   type: html
-  endpoint: https://senses.dnse.com.vn
+  endpoint: https://www.dnse.com.vn/senses
   auth:
     method: none
-  schedule: "*/15 8-18 * * 1-5"
+  schedule: "*/15 8-17 * * 1-5"
   availability: 15 phút/lần 8–18h ngày GD, 60 phút/lần ngoài giờ
   limits:
-    max_requests_per_minute: 30
-  emits: [bronze.news_raw]
-  terms: Tôn trọng robots.txt; chỉ lưu tiêu đề, tóm tắt, URL và thời điểm đăng.
+    max_requests_per_minute: 30        # ≥ 2 s giữa 2 lần tải trang, 1 trình duyệt, tuần tự
+  emits: [bronze.news_raw, bronze.senses_top_search]
+  known_quirks:
+    - "Trang render phía client: chờ domcontentloaded + phần tử cần đọc, KHÔNG chờ networkidle (chặn ảnh/font thì không bao giờ idle)"
+    - "Thời gian bài dạng 'HH:MM dd/mm/yyyy' giờ VN"
+    - "Khối 'Trong bài viết này' có thể nằm trong băng chuyền — lấy mọi link /co-phieu- NGOÀI thân bài"
+    - "Khối 'Top tìm kiếm' nằm dưới màn hình đầu — phải cuộn để nạp"
+  terms: >-
+    Tôn trọng robots.txt và nhịp ≤ 30 trang/phút. CHỈ lưu tiêu đề, tóm tắt (sapo), URL, thời điểm đăng và danh sách
+    mã Senses gắn cho bài — KHÔNG lưu toàn văn bài viết (ADR-0009). Không phân phối lại dữ liệu ra ngoài team.

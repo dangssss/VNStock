@@ -39,6 +39,17 @@ Trạng thái vận hành (hạn mức OHLC/ngày, mã đã có lịch sử, `in
 không có `MONGO_URI` thì dùng bộ nhớ tạm (không lưu). Cấu hình: `configs/env/base.yaml → rest_ingest.*`.
 Lưu ý: trong phiên (quan sát 30/11/2026 lúc 11:05) API 1D của DNSE chưa trả nến của ngày đang giao dịch, trong khi 1H/1m có. Chưa kiểm sau 15:05 — snapshot chốt phiên cần xác nhận có nến hôm nay.
 
+### news_crawler (Playwright — chạy trong image `vnstock/crawler`)
+
+```bash
+make build S=news-crawler
+docker compose run --rm news-crawler python -m vnstock_ingestion.news_crawler news FPT HPG
+docker compose run --rm news-crawler python -m vnstock_ingestion.news_crawler top_search
+```
+
+Chỉ lưu tiêu đề, sapo, URL, thời điểm đăng, mã Senses gắn — **không lưu toàn văn** (ADR-0009). Trạng thái (bài đã
+thấy, lỗi trích xuất, lần chạy) ở Mongo DB `ops`. Cấu hình: `configs/env/base.yaml → news_crawler.*`.
+
 Cấu hình ở `configs/env/base.yaml → dnse.*` (kênh, route message → dataset, giới hạn kết nối). Message không
 khớp contract → `ops.deadletter.v1` (xem bằng `kafka-console-consumer --topic ops.deadletter.v1`).
 

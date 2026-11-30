@@ -49,6 +49,22 @@ rest_ingest:
     "1H": P1096D
     "1m": P92D
 
+news_crawler:
+  base_url: https://www.dnse.com.vn/senses
+  user_agent: "Mozilla/5.0 (compatible; VNStockMonitor/1.0; internal demo)"
+  min_interval_seconds: 2.0                # ≥ 2 s giữa 2 lần tải trang (NW-03)
+  max_articles_per_run: 300
+  backfill_days: 30                        # bài cũ hơn: đánh dấu đã thấy, không gửi
+  summary_max_chars: 1000
+  chips_wait_ms: 3000                      # khối 'Trong bài viết này' render sau <time>
+  busy_interval_minutes: 15                # 8–18h ngày GD
+  idle_interval_minutes: 60
+  busy_hours: [8, 18]
+  silent_alert_hours: 6                    # không có bài mới > 6h trong giờ làm việc → #stock-ops
+  parse_fail_alert_ratio: 0.2
+  top_search_min: 3                        # đọc ngoài [3, 30] mã ⇒ trang đã đổi cấu trúc
+  top_search_max: 30
+
 kafka:
   bootstrap: kafka:29092
   client_id_prefix: vnstock

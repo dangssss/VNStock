@@ -12,5 +12,6 @@ Mỗi quyết định kiến trúc/công nghệ = 1 file. Không sửa ADR đã 
 | [0006](0006-single-mongodb.md) | Một MongoDB, ba database (serving_rt, serving_batch, app) |
 | [0007](0007-uv-monorepo-compose-profiles.md) | uv workspace monorepo + Docker Compose profile theo role |
 | [0008](0008-dvc-mlflow.md) | DVC remote dùng chung + MLflow Model Registry |
+| [0009](0009-no-full-text-news.md) | Không lưu toàn văn bài viết DNSE Senses |
 
 Mẫu: [0000-template.md](0000-template.md)

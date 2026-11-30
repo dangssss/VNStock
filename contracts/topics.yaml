@@ -2,7 +2,7 @@ apiVersion: vnstock/v1
 kind: TopicRegistry
 metadata:
   name: topics
-  version: 1.1.0
+  version: 1.2.0
   owner: data-engineering
   consumers: [data-analysis, data-science]
   status: active
@@ -57,6 +57,13 @@ spec:
       producer: pipelines/ingestion/news_crawler
       consumers: [pipelines/batch/enrichment/news_processor, pipelines/batch/sinks/hdfs_sink]
       description: Bài viết thô từ DNSE Senses.
+    - name: senses.top_search.v1
+      dataset: bronze.senses_top_search
+      key: list
+      partitions: 1
+      producer: pipelines/ingestion/news_crawler
+      consumers: [pipelines/batch/sinks/hdfs_sink, pipelines/batch/sinks/mongo_sink]
+      description: Ảnh chụp khối Top tìm kiếm của Senses (mỗi lần crawl 1 bản ghi).
     - name: news.tagged.v1
       dataset: silver.news_tagged
       key: article_id

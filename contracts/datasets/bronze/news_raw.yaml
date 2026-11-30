@@ -3,11 +3,14 @@ kind: Dataset
 metadata:
   name: bronze.news_raw
   layer: bronze
-  version: 1.0.0
+  version: 2.0.0
   owner: data-engineering
   consumers: [data-science]
   status: active
-  description: Bài viết thô crawl từ DNSE Senses, chưa gắn mã/chủ đề.
+  description: >-
+    Bài viết thô crawl từ DNSE Senses, chưa gắn mã/chủ đề. Chỉ metadata + sapo + mã Senses gắn — không có toàn văn
+    (ADR-0009). 2.0.0: thêm published_at/symbols_source/source bắt buộc — topic news.raw.v1 chưa từng có dữ liệu
+    hay consumer nên giữ tên topic.
 spec:
   source: dnse_senses
   topic: news.raw.v1
@@ -15,13 +18,15 @@ spec:
   storage: {system: hdfs-delta, location: /lake/bronze/news_raw, partition_by: [crawl_date], write_mode: append}
   primary_key: [article_id]
   schema:
-    - {name: article_id, type: string, required: true, description: "SHA1(url chuẩn hoá)"}
-    - {name: url, type: string, required: true, description: "URL bài gốc"}
+    - {name: article_id, type: string, required: true, description: "Mã số bài của DNSE (đuôi URL /senses/tin-tuc/<slug>-<id>)", example: "35305295"}
+    - {name: url, type: string, required: true, description: "URL bài gốc, đã bỏ query/fragment"}
     - {name: title, type: string, required: true, description: "Tiêu đề"}
-    - {name: summary, type: string, description: "Tóm tắt / sapo"}
-    - {name: published_at, type: timestamp, description: "Thời điểm đăng"}
-    - {name: seed_symbol, type: string, description: "Mã dùng để tìm ra bài (nếu crawl theo mã)"}
+    - {name: summary, type: string, description: "Sapo (đoạn tóm tắt đầu bài) — tối đa 1.000 ký tự"}
+    - {name: published_at, type: timestamp, required: true, description: "Thời điểm đăng (UTC; nguồn 'HH:MM dd/mm/yyyy' giờ VN)"}
+    - {name: symbols_source, type: "array<string>", required: true, description: "Mã Senses gắn cho bài (khối 'Trong bài viết này'), có thể rỗng"}
+    - {name: seed_symbol, type: string, description: "Mã có trang tin dẫn tới bài này"}
+    - {name: source, type: string, required: true, description: "Adapter crawl", allowed_values: [senses.news]}
     - {name: crawled_at, type: timestamp, required: true, description: "Thời điểm crawl"}
-    - {name: crawl_date, type: date, required: true, description: "Ngày crawl — partition"}
+    - {name: crawl_date, type: date, required: true, description: "Ngày crawl (giờ VN) — partition"}
   sla: {freshness: PT15M}
   retention: {lake: forever, kafka: P7D}

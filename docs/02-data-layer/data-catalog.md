@@ -12,7 +12,8 @@
 | `bronze.dnse_quote` v1.0.1 | data-engineering | data-science | active | `/lake/bronze/dnse_quote` | event_id | PT5S | Bước giá mua/bán (order book top-N) thô từ DNSE WebSocket. |
 | `bronze.dnse_refs` v1.0.0 | data-engineering | data-analysis, data-science | active | `/lake/bronze/dnse_refs` | symbol, trade_date, ingest_time | P1D | Giá tham chiếu / trần / sàn CHÍNH THỨC trong ngày và trạng thái giao dịch của từng mã (DNSE REST /price/{symbol}/secdef, board G1). Cần cho UPCoM (tham chiếu = giá bình quân phiên trước, khác giá đóng cửa) và ngày GDKHQ (tham chiếu bị điều chỉnh). |
 | `bronze.dnse_tick` v1.1.0 | data-engineering | data-science, data-analysis | active | `/lake/bronze/dnse_tick` | event_id | PT5S | Khớp lệnh thô từ DNSE WebSocket, giữ nguyên trường và đơn vị gốc. Nguồn sự thật bất biến. |
-| `bronze.news_raw` v1.0.0 | data-engineering | data-science | active | `/lake/bronze/news_raw` | article_id | PT15M | Bài viết thô crawl từ DNSE Senses, chưa gắn mã/chủ đề. |
+| `bronze.news_raw` v2.0.0 | data-engineering | data-science | active | `/lake/bronze/news_raw` | article_id | PT15M | Bài viết thô crawl từ DNSE Senses, chưa gắn mã/chủ đề. Chỉ metadata + sapo + mã Senses gắn — không có toàn văn (ADR-0009). 2.0.0: thêm published_at/symbols_source/source bắt buộc — topic news.raw.v1 chưa từng có dữ liệu hay consumer nên giữ tên topic. |
+| `bronze.senses_top_search` v1.0.0 | data-engineering | data-analysis | active | `/lake/bronze/senses_top_search` | list, captured_at | PT1H | Ảnh chụp khối "Top tìm kiếm" của DNSE Senses (mã nhà đầu tư đang tìm nhiều), mỗi lần crawl 1 bản ghi. Serving ghi bản mới nhất vào Mongo serving_batch.top_lists — producer_dnse dùng để mở rộng tập mã realtime. |
 | `silver.news_tagged` v1.0.0 | data-engineering | data-analysis, data-science | active | `/lake/silver/news_tagged` | article_id | PT10M | Bài viết đã gắn mã cổ phiếu và chủ đề, dùng cho tìm kiếm, cảnh báo tin và feature NLP. |
 | `silver.sector_map` v1.0.0 | data-engineering | data-analysis, data-science | active | `/lake/silver/sector_map` | symbol | P8D | Bảng tham chiếu mã ↔ sàn ↔ ngành (SCD type 1, ghi đè mỗi lần tải). |
 | `silver.tick` v1.0.0 | data-engineering | data-analysis, data-science | active | `/lake/silver/tick` | event_id | PT10S | Khớp lệnh đã khử trùng, quy đổi đơn vị chuẩn (VND, cổ phiếu) và gắn giá tham chiếu. |
@@ -49,4 +50,5 @@
 | `news.raw.v1` | bronze.news_raw | article_id | `pipelines/ingestion/news_crawler` | pipelines/batch/enrichment/news_processor, pipelines/batch/sinks/hdfs_sink |
 | `news.tagged.v1` | silver.news_tagged | article_id | `pipelines/batch/enrichment/news_processor` | pipelines/batch/sinks/es_sink, pipelines/speed/streaming |
 | `ops.deadletter.v1` | - | source_topic | `*` | services/notifier |
+| `senses.top_search.v1` | bronze.senses_top_search | list | `pipelines/ingestion/news_crawler` | pipelines/batch/sinks/hdfs_sink, pipelines/batch/sinks/mongo_sink |
 
