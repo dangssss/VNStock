@@ -78,7 +78,7 @@ def test_every_hdfs_sink_topic_is_a_bronze_table(tables):
     assert "dnse.tick.v1" in tables and "corp.events.v1" in tables
     assert all(t.dataset.name.startswith("bronze.") for t in tables.values())
     assert "news.tagged.v1" not in tables  # silver, written by enrichment — not hdfs_sink
-    assert tables["dnse.bars.v1"].partition_by == ["resolution", "trade_date"]
+    assert tables["dnse.bars.v1"].partition_by == ["resolution"]
     assert tables["dnse.tick.v1"].uri.endswith("/lake/bronze/dnse_tick")
 
 
@@ -101,11 +101,11 @@ def test_every_table_round_trips_its_contract_types(tables):
             assert got == want, (topic, f["name"], got, want)
 
 
-def test_history_spanning_many_partitions_is_committed_in_chunks(tables, monkeypatch):
-    table = tables["dnse.bars.v1"]
+def test_rows_spanning_many_partitions_are_committed_in_chunks(tables, monkeypatch):
+    table = tables["dnse.tick.v1"]  # partitioned by trade_date
     table.max_partitions = 2
-    bar = sample_record(table.dataset)
-    rows = [(i % 2, i // 2, {**bar, "trade_date": f"2026-11-{1 + i // 2:02d}"}) for i in range(10)]  # 5 dates
+    tick = sample_record(table.dataset)
+    rows = [(i % 2, i // 2, {**tick, "trade_date": f"2026-11-{1 + i // 2:02d}", "event_id": str(i)}) for i in range(10)]
     import vnstock_batch.sinks.bronze_delta as bd
 
     real, calls = bd.write_deltalake, []
@@ -123,9 +123,7 @@ def test_history_spanning_many_partitions_is_committed_in_chunks(tables, monkeyp
     assert done == {0: 1, 1: 1}  # 1st commit (2 dates, 4 rows) recorded
     assert table.write(rows, done) == {0: 4, 1: 4}
     assert len(list(DeltaTable(table.uri).history())) == 3  # 3 commits of ≤ 2 dates
-    assert sorted((r["trade_date"].day, r["volume"]) for r in read(table.uri)) == [
-        (d, bar["volume"]) for d in (1, 1, 2, 2, 3, 3, 4, 4, 5, 5)
-    ]
+    assert sorted(r["event_id"] for r in read(table.uri)) == sorted(str(i) for i in range(10))  # no duplicates
     assert table.offsets([0, 1]) == {0: 4, 1: 4}
 
 

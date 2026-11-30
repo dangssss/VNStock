@@ -3,7 +3,7 @@ kind: Dataset
 metadata:
   name: bronze.dnse_bars
   layer: bronze
-  version: 1.1.0
+  version: 1.2.0
   owner: data-engineering
   consumers: [data-analysis, data-science]
   status: active
@@ -12,7 +12,9 @@ spec:
   source: dnse_rest
   topic: dnse.bars.v1
   producer: pipelines/ingestion/rest_ingest
-  storage: {system: hdfs-delta, location: /lake/bronze/dnse_bars, partition_by: [resolution, trade_date], write_mode: append}
+  # chỉ theo resolution: một lần nạp lịch sử 1D (2000 → nay) chạm ~6 500 ngày — theo trade_date là ~6 500 file nhỏ mỗi
+  # lần flush. Đọc theo ngày vẫn nhanh nhờ min/max stats của Delta trên trade_date (data skipping).
+  storage: {system: hdfs-delta, location: /lake/bronze/dnse_bars, partition_by: [resolution], write_mode: append}
   primary_key: [symbol, resolution, bar_time, ingest_time]
   schema:
     - {name: symbol, type: string, required: true, description: "Mã chứng khoán hoặc chỉ số"}
@@ -27,6 +29,6 @@ spec:
     - {name: asset_type, type: string, description: "Loại mã", allowed_values: [STOCK, INDEX]}
     - {name: run_id, type: string, description: "Lần chạy ingest tạo ra bản ghi (ops.ingest_runs) — truy vết lineage"}
     - {name: ingest_time, type: timestamp, required: true, description: "Thời điểm job nhận"}
-    - {name: trade_date, type: date, required: true, description: "Ngày giao dịch — partition"}
+    - {name: trade_date, type: date, required: true, description: "Ngày giao dịch"}
   sla: {freshness: PT10M}
   retention: {lake: forever, kafka: P7D}

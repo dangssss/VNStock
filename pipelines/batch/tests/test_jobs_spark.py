@@ -213,7 +213,7 @@ def test_jobs_end_to_end_and_compact(lake, spark):
             for i, x in enumerate(d)
         ],
     )
-    raw.write.format("delta").partitionBy("resolution", "trade_date").save(lake.uri("bronze.dnse_bars"))
+    raw.write.format("delta").partitionBy("resolution").save(lake.uri("bronze.dnse_bars"))
     for x in d[:3]:  # several small appends, like the sink
         ref = spark.createDataFrame(
             [("FPT", 10.0, x, ts(x, 1))], "symbol string, basicPrice double, trade_date date, ingest_time timestamp"
