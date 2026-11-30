@@ -86,3 +86,13 @@ uv sync --all-packages --extra spark && uv run pytest pipelines/batch/tests/test
 - Tham chiếu của `market`: giá TC chính thức → ngày GDKHQ: giá lý thuyết từ `silver.corp_events` (thiếu điều khoản ⇒ không tính %)
   → giá đóng phiên trước.
 - Job *(Python)* chạy không cần Spark: `python -m vnstock_batch.jobs corp_events` (image `vnstock/batch`).
+
+## `quality` — data quality theo contract
+
+- Luật ở `contracts/rules/quality/*.yaml`; runner Spark (`quality/runner.py`): `not_null`, `unique`, `regex`, `range`,
+  `accepted_values`, `expression` (theo dòng, hoặc `scope: daily` = điều kiện gộp theo ngày), `row_count`, `freshness`
+  (`only_during` theo giờ VN).
+- `run_on: write`: `Lake.write` chạy trước khi ghi — check `error` lỗi ⇒ `QualityError`, **không ghi gì**, bản cũ giữ nguyên
+  (vd. `gold.bars_1d` có high < close). Check `warn` chỉ ghi log.
+- `run_on: schedule|both`: `spark-submit …/vnstock_batch/quality/__main__.py [DATASET …]` → Mongo `serving_batch.dq_runs`
+  + Slack #stock-ops khi lỗi; exit 1 nếu ruleset `on_failure: block` có check `error` lỗi.

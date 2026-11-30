@@ -1,6 +1,8 @@
 """Contract-aware Spark I/O for batch jobs: read/write Delta by dataset name, Parquet exports, Mongo serving copies.
 
-Every write goes through ``conform`` (exactly the contract's columns and types) and honours ``storage.write_mode``:
+Every write goes through ``conform`` (exactly the contract's columns and types), then the dataset's ``run_on: write``
+quality rules (an ``error`` failure raises before anything is written, so the previous version stays), and honours
+``storage.write_mode``:
 
 - ``append``    → Delta append;
 - ``overwrite`` → whole table, or only the partitions in ``replace_where`` (e.g. one trade_date);
@@ -77,6 +79,20 @@ class Lake:
         self.settings = settings
         self.registry = registry
         self.root = settings["lake"]["uri"].rstrip("/")
+        self.quality: dict[str, list] = {}
+
+    def _enforce(self, df: DataFrame, name: str) -> list:
+        from vnstock_batch.quality.runner import enforce, rulesets_for
+
+        if not rulesets_for(self.registry, name, "write"):
+            return []
+        results = enforce(df, self.registry, name)
+        for r in results:
+            if not r.passed:
+                log.warning(
+                    "DQ %s.%s (%s): %d/%d failed %s", name, r.name, r.severity, r.failed, r.total, r.samples[:2]
+                )
+        return results
 
     def dataset(self, name: str) -> Contract:
         return self.registry.dataset(name)
@@ -106,6 +122,7 @@ class Lake:
         storage = ds.spec["storage"]
         mode, parts = storage.get("write_mode", "append"), list(storage.get("partition_by") or [])
         out = conform(df, ds)
+        self.quality[name] = self._enforce(out, name)  # run_on: write rules — an error failure raises, nothing written
         uri = self.uri(name)
         if mode == "merge" and self.exists(name):
             from delta.tables import DeltaTable
