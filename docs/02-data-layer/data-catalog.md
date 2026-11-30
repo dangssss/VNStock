@@ -6,7 +6,7 @@
 
 | Dataset | Owner | Consumers | Status | Lưu trữ | Khoá | Độ tươi | Mô tả |
 |---|---|---|---|---|---|---|---|
-| `bronze.dnse_bars` v1.0.0 | data-engineering | data-analysis, data-science | active | `/lake/bronze/dnse_bars` | symbol, resolution, bar_time, ingest_time | PT10M | Nến OHLC thô từ DNSE REST (snapshot trong phiên, lịch sử, backfill) cho mọi độ phân giải. |
+| `bronze.dnse_bars` v1.1.0 | data-engineering | data-analysis, data-science | active | `/lake/bronze/dnse_bars` | symbol, resolution, bar_time, ingest_time | PT10M | Nến OHLC thô từ DNSE REST (snapshot trong phiên, lịch sử, backfill) cho mọi độ phân giải. |
 | `bronze.dnse_index` v1.0.0 | data-engineering | data-analysis, data-science | active | `/lake/bronze/dnse_index` | event_id | PT5S | Giá trị chỉ số thị trường (VNINDEX, VN30, HNX, HNX30, UPCOM) thô từ DNSE. |
 | `bronze.dnse_quote` v1.0.1 | data-engineering | data-science | active | `/lake/bronze/dnse_quote` | event_id | PT5S | Bước giá mua/bán (order book top-N) thô từ DNSE WebSocket. |
 | `bronze.dnse_tick` v1.1.0 | data-engineering | data-science, data-analysis | active | `/lake/bronze/dnse_tick` | event_id | PT5S | Khớp lệnh thô từ DNSE WebSocket, giữ nguyên trường và đơn vị gốc. Nguồn sự thật bất biến. |

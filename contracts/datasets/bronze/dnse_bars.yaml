@@ -3,7 +3,7 @@ kind: Dataset
 metadata:
   name: bronze.dnse_bars
   layer: bronze
-  version: 1.0.0
+  version: 1.1.0
   owner: data-engineering
   consumers: [data-analysis, data-science]
   status: active
@@ -24,6 +24,8 @@ spec:
     - {name: low, type: double, required: true, description: "Giá thấp", unit: "nghìn VND"}
     - {name: close, type: double, required: true, description: "Giá đóng", unit: "nghìn VND"}
     - {name: volume, type: long, required: true, description: "Khối lượng", unit: "CP"}
+    - {name: asset_type, type: string, description: "Loại mã", allowed_values: [STOCK, INDEX]}
+    - {name: run_id, type: string, description: "Lần chạy ingest tạo ra bản ghi (ops.ingest_runs) — truy vết lineage"}
     - {name: ingest_time, type: timestamp, required: true, description: "Thời điểm job nhận"}
     - {name: trade_date, type: date, required: true, description: "Ngày giao dịch — partition"}
   sla: {freshness: PT10M}

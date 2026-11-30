@@ -33,6 +33,18 @@ dnse:
     mi: bronze.dnse_index
   internal_types: [sd]                     # security_definition: chỉ để gắn giá TC/trần/sàn vào tick
 
+rest_ingest:
+  snapshot_every_minutes: 6                # nến 1D 14 ngày toàn thị trường, trong giờ GD
+  snapshot_lookback_days: 14
+  close_snapshot_at: "15:05"               # 1 lần chốt phiên → batch tính daily
+  backfill_every_minutes: 10               # mã theo dõi chưa có lịch sử 1D/1H/1m
+  ohlc_quota_guard: 90000                  # DNSE GET /price/ohlc 100.000 request/ngày — chừa 10%
+  workers: 4
+  history_depth:                           # độ sâu thực tế DNSE (PRD-01 §6)
+    "1D": "2000-01-01"
+    "1H": P1096D
+    "1m": P92D
+
 kafka:
   bootstrap: kafka:29092
   client_id_prefix: vnstock
@@ -43,7 +55,7 @@ kafka:
   producer:
     acks: all
     linger_ms: 20
-    compression: zstd
+    compression: gzip             # zstd/lz4 cần thêm thư viện C cho kafka-python
 
 lake:
   uri: hdfs://namenode:8020
@@ -62,6 +74,7 @@ serving:
       realtime: serving_rt
       batch: serving_batch
       app: app
+      ops: ops                       # trạng thái vận hành: quota API, ingest_runs, ingest_state
   elasticsearch:
     url: http://elasticsearch:9200
     index_prefix: vnstock-

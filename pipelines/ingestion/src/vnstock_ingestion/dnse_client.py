@@ -122,3 +122,23 @@ class RestClient:
         if status != 200:
             raise RuntimeError(f"HTTP {status}")
         return body["workingDates"]
+
+    def ohlc(self, symbol: str, resolution: str, start: int, end: int, kind: str = "STOCK") -> list[dict]:
+        """Bars from GET /price/ohlc as [{t, o, h, l, c, v}] (t = epoch seconds). ``resolution``: 1D | 1H | 1."""
+        query = {"type": kind, "symbol": symbol, "resolution": resolution, "from": start, "to": end}
+        status, body = self.get("/price/ohlc", query)
+        if status != 200 or not isinstance(body, dict):
+            raise RuntimeError(f"OHLC {symbol} {resolution} HTTP {status}: {str(body)[:150]}")
+        cols = [body.get(k, []) for k in ("t", "o", "h", "l", "c", "v")]
+        return [dict(zip("tohlcv", row, strict=True)) for row in zip(*cols, strict=False)]
+
+    def instruments(self, page_size: int = 500) -> list[dict]:
+        """Every listed instrument from GET /market/instruments (all pages)."""
+        out, page = [], 1
+        while True:
+            status, body = self.get("/market/instruments", {"limit": page_size, "page": page})
+            data = body.get("data", []) if status == 200 and isinstance(body, dict) else []
+            out += data
+            if len(data) < page_size:
+                return out
+            page += 1

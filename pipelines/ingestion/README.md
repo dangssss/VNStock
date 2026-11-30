@@ -25,6 +25,18 @@ VNSTOCK__KAFKA__BOOTSTRAP=127.0.0.1:9094 VNSTOCK__MARKET__BASKETS='[]' \
 VNSTOCK__MARKET__EXTRA_SYMBOLS='[FPT, HPG, VCB]' uv run python -m vnstock_ingestion.producer_dnse
 ```
 
+### rest_ingest
+
+```bash
+uv run python -m vnstock_ingestion.rest_ingest snapshot            # nến 1D 14 ngày toàn thị trường
+uv run python -m vnstock_ingestion.rest_ingest backfill FPT VNINDEX # 1D/1H/1m đủ độ sâu
+uv run python -m vnstock_ingestion.rest_ingest                     # service: lịch 6'/10'/chốt 15:05/history
+```
+
+Trạng thái vận hành (hạn mức OHLC/ngày, mã đã có lịch sử, `ingest_runs` kèm offset Kafka) ở Mongo DB `ops`;
+không có `MONGO_URI` thì dùng bộ nhớ tạm (không lưu). Cấu hình: `configs/env/base.yaml → rest_ingest.*`.
+Lưu ý: trong phiên (quan sát 30/11/2026 lúc 11:05) API 1D của DNSE chưa trả nến của ngày đang giao dịch, trong khi 1H/1m có. Chưa kiểm sau 15:05 — snapshot chốt phiên cần xác nhận có nến hôm nay.
+
 Cấu hình ở `configs/env/base.yaml → dnse.*` (kênh, route message → dataset, giới hạn kết nối). Message không
 khớp contract → `ops.deadletter.v1` (xem bằng `kafka-console-consumer --topic ops.deadletter.v1`).
 

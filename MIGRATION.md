@@ -18,7 +18,8 @@ Nguyên tắc khi port: **đổi chỗ + chuẩn hoá, chưa đổi hành vi** (
 | `pipeline/retry.py`, `market_calendar.py`, `slack_notify.py` | `libs/vnstock-common` (`retry`, `market_calendar`, `slack`) | DE-1 | S1 | dùng chung mọi package | ☑ |
 | `pipeline/producer_dnse.py`, `dnse_common.py`, `symbols.py` | `pipelines/ingestion/…/producer_dnse` + `dnse_client.py` | DE-1 | S1 | `ContractRouter` + deadletter; topic `.v1`; chỉ kênh tick/quote/index/secdef (xem §2) | ☑ |
 | `pipeline/dnse_rest.py` | `pipelines/ingestion/…/dnse_client.py` (`RestClient`) | DE-1 | S1 | | ☑ |
-| `pipeline/jobs.py` | `pipelines/ingestion/…/rest_ingest` | DE-1 | S1 | dùng `RestClient` | ☐ |
+| `pipeline/jobs.py` (snapshot, history, backfill) | `pipelines/ingestion/…/rest_ingest` | DE-1 | S1 | 1 bản ghi/nến; trạng thái ở Mongo `ops` | ☑ |
+| `pipeline/jobs.py` (refs, instruments) | `pipelines/ingestion/…/rest_ingest` | DE-1 | S2 | **cần contract** `bronze.dnse_refs`, `bronze.dnse_instruments` | ☐ |
 | `pipeline/crawler.py` | `pipelines/ingestion/…/news_crawler` | DE-1 | S1 | | ☐ |
 | `pipeline/corp_events.py` | `pipelines/ingestion/…/news_crawler` | DE-1 | S2 | **cần contract mới** `bronze.corp_events`, `bronze.business_results` | ☐ |
 | `pipeline/tools/fetch_sectors_dnse.py`, `data/sectors_dnse.csv` | `…/sector_loader` + `data/reference` (DVC) | DE-1 | S1 | | ☐ |

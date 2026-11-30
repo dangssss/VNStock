@@ -7,20 +7,17 @@ Settings: configs/env/*.yaml (dnse.*, market.*, kafka.*, serving.mongo.*); overr
 from __future__ import annotations
 
 import asyncio
-import json
 import logging
 import os
 import signal
 from typing import Any
-
-from kafka import KafkaProducer
-from kafka.serializer import Serializer
 
 from vnstock_common import market_calendar
 from vnstock_common.kafka_io import ContractRouter
 from vnstock_common.logs import setup_logging
 from vnstock_common.settings import load_settings
 from vnstock_ingestion.dnse_client import RestClient
+from vnstock_ingestion.kafka_out import kafka_producer
 from vnstock_ingestion.producer_dnse.producer import DnseConfig, Hub
 from vnstock_ingestion.producer_dnse.symbols import SymbolSource
 
@@ -44,28 +41,6 @@ def mongo_dbs(settings: dict) -> tuple[Any, Any]:
         return None, None
 
 
-class KeySerializer(Serializer):
-    def serialize(self, topic: str, headers: Any, data: str | None) -> bytes | None:
-        return data.encode() if data is not None else None
-
-
-class JsonSerializer(Serializer):
-    def serialize(self, topic: str, headers: Any, data: Any) -> bytes:
-        return json.dumps(data, ensure_ascii=False, default=str).encode()
-
-
-def kafka_producer(settings: dict) -> KafkaProducer:
-    k = settings["kafka"]
-    return KafkaProducer(
-        bootstrap_servers=k["bootstrap"],
-        client_id=f"{k['client_id_prefix']}-producer-dnse",
-        key_serializer=KeySerializer(),
-        value_serializer=JsonSerializer(),
-        acks=k["producer"]["acks"],
-        linger_ms=k["producer"]["linger_ms"],
-    )
-
-
 async def run() -> None:
     settings = load_settings()
     setup_logging(settings, "vnstock_ingestion.producer_dnse")
@@ -80,7 +55,7 @@ async def run() -> None:
     market = settings["market"]
     symbols = SymbolSource(rest, market["baskets"], market.get("extra_symbols", []), app_db, batch_db)
 
-    producer = kafka_producer(settings)
+    producer = kafka_producer(settings, "producer-dnse")
     hub = Hub(cfg, ContractRouter(producer, NAME), symbols, rest)
     loop = asyncio.get_running_loop()
     for sig in (signal.SIGINT, signal.SIGTERM):
