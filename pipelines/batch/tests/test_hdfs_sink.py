@@ -101,6 +101,34 @@ def test_every_table_round_trips_its_contract_types(tables):
             assert got == want, (topic, f["name"], got, want)
 
 
+def test_history_spanning_many_partitions_is_committed_in_chunks(tables, monkeypatch):
+    table = tables["dnse.bars.v1"]
+    table.max_partitions = 2
+    bar = sample_record(table.dataset)
+    rows = [(i % 2, i // 2, {**bar, "trade_date": f"2026-11-{1 + i // 2:02d}"}) for i in range(10)]  # 5 dates
+    import vnstock_batch.sinks.bronze_delta as bd
+
+    real, calls = bd.write_deltalake, []
+
+    def flaky(*a, **kw):  # the 2nd commit fails once: the retry must not rewrite the 1st
+        calls.append(1)
+        if len(calls) == 2:
+            raise OSError("datanode went away")
+        return real(*a, **kw)
+
+    monkeypatch.setattr(bd, "write_deltalake", flaky)
+    done: dict[int, int] = {}
+    with pytest.raises(OSError):
+        table.write(rows, done)
+    assert done == {0: 1, 1: 1}  # 1st commit (2 dates, 4 rows) recorded
+    assert table.write(rows, done) == {0: 4, 1: 4}
+    assert len(list(DeltaTable(table.uri).history())) == 3  # 3 commits of ≤ 2 dates
+    assert sorted((r["trade_date"].day, r["volume"]) for r in read(table.uri)) == [
+        (d, bar["volume"]) for d in (1, 1, 2, 2, 3, 3, 4, 4, 5, 5)
+    ]
+    assert table.offsets([0, 1]) == {0: 4, 1: 4}
+
+
 def test_tick_keeps_dnse_fields_outside_the_contract(tables):
     table = tables["dnse.tick.v1"]
     table.write([(0, 10, TICK)], {})

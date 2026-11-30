@@ -156,11 +156,13 @@ class HdfsSink:
                 continue
             table = self.tables[topic]
             done = {p: o for (t, p), o in self.done.items() if t == topic}
+            before = dict(done)  # write() advances `done` after each commit so a retry skips committed rows
             what = f"write {table.dataset.name}"
-            last = until_ok(lambda t=table, r=rows, d=done: t.write(r, d), what, self.should_stop)
-            for p, o in last.items():
+            until_ok(lambda t=table, r=rows, d=done: t.write(r, d), what, self.should_stop)
+            for p, o in done.items():
                 self.done[(topic, p)] = o
-            written[topic] = sum(1 for p, o, _ in rows if o > done.get(p, -1))
+            last = {p: o for p, o in done.items() if o > before.get(p, -1)}
+            written[topic] = sum(1 for p, o, _ in rows if before.get(p, -1) < o <= done.get(p, -1))
             if self.status and last:
                 try:
                     self.status.flushed(table.dataset.name, topic, written[topic], last, datetime.now(UTC))

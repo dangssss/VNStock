@@ -15,7 +15,7 @@ from __future__ import annotations
 
 import json
 import logging
-from collections.abc import Callable, Iterable
+from collections.abc import Callable, Iterable, Iterator
 from dataclasses import dataclass, field
 from datetime import date, datetime
 from typing import Any
@@ -155,6 +155,7 @@ class BronzeTable:
     uri: str
     app_prefix: str  # usually the consumer group id
     storage_options: dict[str, str] | None = None
+    max_partitions: int = 200  # table partitions per Delta commit (bounds writer memory)
     schema: pa.Schema = field(init=False)
 
     def __post_init__(self) -> None:
@@ -184,15 +185,39 @@ class BronzeTable:
         """Append ``(partition, offset, value)`` rows not yet in the table. Returns the new last offset per partition.
 
         ``done`` = last offset already written per partition (from ``offsets`` / previous writes); rows at or below
-        it are dropped, so a replay after a crash never duplicates. One Delta commit per call.
+        it are dropped, so a replay after a crash never duplicates. ``rows`` are in arrival order (offset order per
+        Kafka partition). One Delta commit per ``max_partitions`` table partitions: a 1D history spans thousands
+        of trade dates and delta-rs keeps one open writer per partition. Each commit is a prefix of the remaining
+        rows and ``done`` is updated after it, so a retry after a failed commit skips the committed ones.
         """
         fresh = [r for r in rows if r[1] > done.get(r[0], -1)]
-        if not fresh:
-            return {}
+        last_all: dict[int, int] = {}
+        for chunk in self._chunks(fresh):
+            last = self._commit(chunk)
+            done.update(last)
+            last_all.update(last)
+        return last_all
+
+    def _chunks(self, rows: list[tuple[int, int, Any]]) -> Iterator[list[tuple[int, int, Any]]]:
+        keys = self.partition_by
+        chunk: list[tuple[int, int, Any]] = []
+        seen: set[tuple] = set()
+        for r in rows:
+            value = r[2] if isinstance(r[2], dict) else {}
+            key = tuple(str(value.get(k)) for k in keys)
+            if key not in seen and len(seen) >= self.max_partitions:
+                yield chunk
+                chunk, seen = [], set()
+            seen.add(key)
+            chunk.append(r)
+        if chunk:
+            yield chunk
+
+    def _commit(self, rows: list[tuple[int, int, Any]]) -> dict[int, int]:
         last: dict[int, int] = {}
-        for p, off, _ in fresh:
+        for p, off, _ in rows:
             last[p] = max(off, last.get(p, -1))
-        table = pa.Table.from_pydict(to_columns(self.dataset, (v for _, _, v in fresh)), schema=self.schema)
+        table = pa.Table.from_pydict(to_columns(self.dataset, (v for _, _, v in rows)), schema=self.schema)
         write_deltalake(
             self.uri,
             table,
