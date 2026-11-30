@@ -1,4 +1,5 @@
-"""DNSE Senses crawler: news per tracked symbol → news.raw.v1, "Top tìm kiếm" → senses.top_search.v1.
+"""DNSE Senses crawler: news → news.raw.v1, "Top tìm kiếm" → senses.top_search.v1, corporate events →
+corp.events.v1, business results → corp.results.v1.
 
 - news: list page per symbol → only articles not seen before → detail page → bronze.news_raw (no full text,
   ADR-0009). Articles older than ``backfill_days`` are marked seen and skipped. Articles are marked seen only
@@ -6,10 +7,15 @@
 - top_search: the Senses home page block, read in display order, stocks only.
 - monitoring → #stock-ops: extraction failure ratio, list pages that do not open, no new article for
   ``silent_alert_hours`` during working hours.
-- schedule: every ``busy_interval_minutes`` 8–18h on trading days, ``idle_interval_minutes`` otherwise.
+- events: event page per symbol → list items + "Sự kiện sắp diễn ra" block; detail page (record date) once per
+  event article whose ex/meeting date is within ``event_detail_days`` or later. Each observation is sent only if its
+  content was never sent (observation_id) — merging is silver's job.
+- results: results page per symbol → up to ``results_per_symbol`` unseen "BCTC" articles, oldest first → numbers
+  only (ADR-0009). Articles without a period are recorded as failures and retried next run.
+- schedule: news/top every ``busy_interval_minutes`` 8–18h on trading days, ``idle_interval_minutes`` otherwise;
+  events + results once a day after ``corp_run_at`` (or when the last run is older than ``corp_catchup_hours``).
 
-Corporate events and business results (v1 adapters senses.events / senses.results) wait for their contracts
-(MIGRATION.md, sprint 2). Ported from archive/v1-poc:pipeline/crawler.py.
+Ported from archive/v1-poc:pipeline/crawler.py.
 """
 
 from __future__ import annotations
@@ -26,6 +32,16 @@ from typing import Any, Protocol
 from vnstock_common import market_calendar as cal
 from vnstock_common.kafka_io import ContractRouter
 from vnstock_common.slack import ops_alert
+from vnstock_ingestion.news_crawler.corp_parse import (
+    DETAIL_JS,
+    EVENTS_JS,
+    RESULTS_LIST_JS,
+    detail_observation,
+    event_record,
+    parse_list_item,
+    parse_upcoming,
+    result_record,
+)
 from vnstock_ingestion.news_crawler.parse import (
     ARTICLE_JS,
     TOP_SEARCH_JS,
@@ -39,6 +55,7 @@ from vnstock_ingestion.news_crawler.parse import (
 log = logging.getLogger(__name__)
 PRODUCER_NAME = "pipelines/ingestion/news_crawler"
 NEWS, TOP = "bronze.news_raw", "bronze.senses_top_search"
+EVENTS, RESULTS = "bronze.corp_events", "bronze.business_results"
 LINK = 'a[href*="/senses/tin-tuc/"]'
 CHIPS = 'article a[href*="/senses/co-phieu-"]'
 
@@ -69,6 +86,11 @@ class CrawlerConfig:
     parse_fail_alert_ratio: float = 0.2
     top_search_min: int = 3
     top_search_max: int = 30
+    corp_run_at: str = "18:00"
+    corp_catchup_hours: int = 26
+    corp_list_wait_ms: int = 1500
+    event_detail_days: int = 30
+    results_per_symbol: int = 5
 
     @classmethod
     def from_settings(cls, settings: dict) -> CrawlerConfig:
@@ -80,6 +102,14 @@ class CrawlerConfig:
 
     def interval(self, now_vn: datetime) -> timedelta:
         return timedelta(minutes=self.busy_interval_minutes if self.busy(now_vn) else self.idle_interval_minutes)
+
+    def corp_due(self, now_vn: datetime, last_run: datetime | None) -> bool:
+        """Once a day after corp_run_at (v1 PRD-05), or catch up when the last run is too old."""
+        if last_run is None or now_vn - last_run > timedelta(hours=self.corp_catchup_hours):
+            return True
+        hh, mm = map(int, self.corp_run_at.split(":"))
+        due = now_vn.replace(hour=hh, minute=mm, second=0, microsecond=0)
+        return now_vn >= due and last_run < due
 
 
 class Crawler:
@@ -141,6 +171,125 @@ class Crawler:
             self.state.mark_seen(aid, "sent")
         return stats
 
+    async def _open_list(self, url: str) -> Any:
+        """Client-rendered and possibly EMPTY (symbol without events): wait for the footer, then briefly for items
+        instead of waiting for the list itself (would time out + back off on every empty symbol)."""
+        page = await self.browser.open(url, "footer")
+        with contextlib.suppress(Exception):
+            await page.wait_for_selector(LINK, timeout=self.cfg.corp_list_wait_ms)
+        return page
+
+    async def crawl_events(self, symbols: list[str], run_id: str | None = None) -> dict:
+        run_id = run_id or f"events-{cal.now_vn():%Y%m%d-%H%M%S}"
+        sent_ids, detailed = self.state.seen("events"), self.state.seen("event_details")
+        cutoff = (cal.now_vn().date() - timedelta(days=self.cfg.event_detail_days)).isoformat()
+        stats = dict.fromkeys(("list_fail", "events", "sent", "unchanged", "rejected", "ok", "fail"), 0)
+        stats["symbols"] = len(symbols)
+        new_ids, new_details = [], []
+        for sym in symbols:
+            try:
+                page = await self._open_list(f"{self.cfg.base_url}/co-phieu-{sym}/su-kien")
+                got = await page.evaluate(EVENTS_JS) or {}
+                await page.close()
+            except Exception as e:
+                stats["list_fail"] += 1
+                log.warning("events %s: %s", sym, e)
+                continue
+            found = [ev for it in got.get("items") or [] if (ev := parse_list_item(sym, it["lines"], it["href"]))]
+            if up := parse_upcoming(sym, got.get("upcoming")):
+                found.append(up)
+            for ev in list(found):  # detail page once per recent event article: adds record date + publish time
+                aid, key_date = ev.get("article_id"), ev.get("ex_date") or ev.get("meeting_date") or ""
+                if ev["origin"] != "list" or not aid or aid in detailed or key_date < cutoff:
+                    continue
+                try:
+                    page = await self.browser.open(ev["url"], "article")
+                    obs = detail_observation(ev, await page.evaluate(DETAIL_JS))
+                    await page.close()
+                except Exception as e:
+                    obs = None
+                    log.warning("event detail %s: %s", ev["url"], e)
+                if obs is None:
+                    stats["fail"] += 1
+                    self.state.record_failure(ev["url"], "event detail not readable")
+                    continue
+                found.append(obs)
+                detailed.add(aid)
+                new_details.append(aid)
+                stats["ok"] += 1
+            for ev in found:
+                rec = event_record(ev, run_id)
+                stats["events"] += 1
+                if rec["observation_id"] in sent_ids:
+                    stats["unchanged"] += 1
+                elif self.router.send(EVENTS, sym, rec):
+                    sent_ids.add(rec["observation_id"])
+                    new_ids.append(rec["observation_id"])
+                    stats["sent"] += 1
+                else:
+                    stats["rejected"] += 1
+        self.producer.flush()
+        for oid in new_ids:  # only after the flush: a crash re-sends instead of losing observations
+            self.state.mark_seen(oid, "sent", kind="events")
+        for aid in new_details:
+            self.state.mark_seen(aid, "detail", kind="event_details")
+        return stats
+
+    async def crawl_results(self, symbols: list[str], run_id: str | None = None) -> dict:
+        run_id = run_id or f"results-{cal.now_vn():%Y%m%d-%H%M%S}"
+        known = self.state.seen("results")
+        stats = dict.fromkeys(("list_fail", "new_articles", "sent", "rejected", "ok", "fail"), 0)
+        stats["symbols"] = len(symbols)
+        sent: list[str] = []
+        for sym in symbols:
+            try:
+                page = await self._open_list(f"{self.cfg.base_url}/co-phieu-{sym}/ket-qua-kinh-doanh")
+                items = await page.evaluate(RESULTS_LIST_JS) or []
+                await page.close()
+            except Exception as e:
+                stats["list_fail"] += 1
+                log.warning("results %s: %s", sym, e)
+                continue
+            todo = [it for it in items if (aid := article_id(it["href"])) and aid not in known]
+            todo = todo[: self.cfg.results_per_symbol]
+            stats["new_articles"] += len(todo)
+            for it in reversed(todo):  # oldest → newest
+                url = canonical(it["href"])
+                try:
+                    page = await self.browser.open(url, "article time")
+                    detail = await page.evaluate(DETAIL_JS)
+                    await page.close()
+                except Exception as e:
+                    detail = None
+                    log.warning("result article %s: %s", url, e)
+                rec, err = result_record(sym, it["href"], it["title"], detail, run_id)
+                if err:
+                    stats["fail"] += 1
+                    self.state.record_failure(url, err)
+                    continue
+                stats["ok"] += 1
+                if self.router.send(RESULTS, sym, rec):
+                    known.add(rec["article_id"])
+                    sent.append(rec["article_id"])
+                    stats["sent"] += 1
+                else:
+                    stats["rejected"] += 1
+        self.producer.flush()
+        for aid in sent:
+            self.state.mark_seen(aid, "sent", kind="results")
+        return stats
+
+    async def run_corp(self, symbols: list[str]) -> dict[str, dict]:
+        out = {}
+        for source, fn in (("senses.events", self.crawl_events), ("senses.results", self.crawl_results)):
+            t0 = time.monotonic()
+            stats = await fn(symbols)
+            stats["seconds"] = round(time.monotonic() - t0)
+            log.info("%s run: %s", source, stats)
+            self.record_run(source, stats, new_content=stats["sent"] > 0)
+            out[source] = stats
+        return out
+
     async def crawl_top_search(self) -> list[str]:
         page = await self.browser.open(self.cfg.base_url, 'a[href*="/senses/co-phieu-"]')
         for _ in range(6):  # the block is below the fold → scroll to load it
@@ -198,6 +347,8 @@ class Crawler:
                     stats["seconds"] = round(time.monotonic() - t0)
                     log.info("news run: %s", stats)
                     self.record_run("senses.news", stats, new_content=stats["ok"] > 0)
+                if self.cfg.corp_due(now, self.state.last_run("senses.events")):
+                    await self.run_corp(await asyncio.to_thread(tracked))
             except Exception as e:
                 log.exception("crawler run failed")
                 self.alert("⚠️ crawler failed", error=f"{type(e).__name__}: {e}")

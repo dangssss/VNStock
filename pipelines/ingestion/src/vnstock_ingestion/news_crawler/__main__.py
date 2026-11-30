@@ -3,6 +3,9 @@
     python -m vnstock_ingestion.news_crawler                 # service loop (compose: news-crawler)
     python -m vnstock_ingestion.news_crawler news FPT HPG    # one news run for these symbols
     python -m vnstock_ingestion.news_crawler top_search
+    python -m vnstock_ingestion.news_crawler events FPT VNM  # corporate events → corp.events.v1
+    python -m vnstock_ingestion.news_crawler results FPT     # business results → corp.results.v1
+    python -m vnstock_ingestion.news_crawler corp            # events + results for the tracked symbols
 
 Env: DNSE_API_KEY / DNSE_API_SECRET (only to resolve tracked symbols: VN30 basket via REST), MONGO_URI (ops state,
 watchlists; without it an in-memory state is used), SLACK_WEBHOOK_OPS.
@@ -66,6 +69,16 @@ async def run(cmd: str, symbols_arg: list[str]) -> None:
             if cmd == "top_search":
                 await crawler.crawl_top_search()
                 crawler.record_run("senses.top_search", {"ok": 1}, new_content=True)
+            elif cmd in ("events", "results", "corp"):
+                symbols = [s.upper() for s in symbols_arg] or await asyncio.to_thread(tracked)
+                if cmd == "corp":
+                    await crawler.run_corp(symbols)
+                else:
+                    t0 = time.monotonic()
+                    stats = await (crawler.crawl_events if cmd == "events" else crawler.crawl_results)(symbols)
+                    stats["seconds"] = round(time.monotonic() - t0)
+                    log.info("%s run: %s", cmd, stats)
+                    crawler.record_run(f"senses.{cmd}", stats, new_content=stats["sent"] > 0)
             elif cmd == "news":
                 symbols = [s.upper() for s in symbols_arg] or await asyncio.to_thread(tracked)
                 t0 = time.monotonic()
@@ -86,7 +99,9 @@ async def run(cmd: str, symbols_arg: list[str]) -> None:
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="news_crawler", description=__doc__.split("\n")[0])
-    parser.add_argument("cmd", nargs="?", default="run", choices=["run", "news", "top_search"])
+    parser.add_argument(
+        "cmd", nargs="?", default="run", choices=["run", "news", "top_search", "events", "results", "corp"]
+    )
     parser.add_argument("symbols", nargs="*")
     args = parser.parse_args(argv)
     asyncio.run(run(args.cmd, args.symbols))

@@ -67,6 +67,11 @@ news_crawler:
   busy_hours: [8, 18]
   silent_alert_hours: 6                    # không có bài mới > 6h trong giờ làm việc → #stock-ops
   parse_fail_alert_ratio: 0.2
+  corp_run_at: "18:00"                     # sự kiện + KQKD 1 lần/ngày sau giờ này (v1 PRD-05)
+  corp_catchup_hours: 26                   # lần chạy trước cũ hơn → chạy bù ngay
+  corp_list_wait_ms: 1500                  # mã không có sự kiện/KQKD: trang rỗng, chỉ chờ chừng này
+  event_detail_days: 30                    # đọc trang chi tiết (ngày ĐKCC) cho sự kiện có GDKHQ/ngày họp từ 30 ngày trước
+  results_per_symbol: 5                    # tối đa 5 bài BCTC mới / mã / lần (bảng trong bài đã đủ 5 kỳ)
   top_search_min: 3                        # đọc ngoài [3, 30] mã ⇒ trang đã đổi cấu trúc
   top_search_max: 30
 

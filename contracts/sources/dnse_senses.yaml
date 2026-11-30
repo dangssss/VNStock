@@ -2,7 +2,7 @@ apiVersion: vnstock/v1
 kind: Source
 metadata:
   name: dnse_senses
-  version: 1.2.0
+  version: 1.2.1
   owner: data-engineering
   status: active
   description: DNSE Senses — tin tức theo mã, khối "Top tìm kiếm", sự kiện doanh nghiệp và KQKD (crawl HTML bằng Playwright).
@@ -12,7 +12,7 @@ spec:
   auth:
     method: none
   schedule: "*/15 8-17 * * 1-5"
-  availability: Tin 15 phút/lần 8–18h ngày GD, 60 phút/lần ngoài giờ; sự kiện + KQKD 18:00 ngày GD
+  availability: Tin 15 phút/lần 8–18h ngày GD, 60 phút/lần ngoài giờ; sự kiện + KQKD 1 lần/ngày sau 18:00 (mọi ngày, như v1; chạy bù nếu > 26 giờ chưa chạy)
   limits:
     max_requests_per_minute: 30        # ≥ 2 s giữa 2 lần tải trang, 1 trình duyệt, tuần tự
   emits: [bronze.news_raw, bronze.senses_top_search, bronze.corp_events, bronze.business_results]
@@ -24,6 +24,7 @@ spec:
     - "Trang /co-phieu-<mã>/su-kien: ≤ 20 mục 'DD ⏎ MM/YYYY (= GDKHQ) ⏎ Loại ⏎ Mô tả ⏎ Thực hiện: …'; mã chưa có sự kiện thì trống — chờ footer, không chờ danh sách"
     - "Khối 'Sự kiện sắp diễn ra' không có link, không có số tiền; ngày ĐKCC chỉ có ở khối này và trang chi tiết"
     - "Nhiều đợt chi cùng ngày GDKHQ là các mục riêng (FPT 28/05/2026: đợt 2/2025 + năm 2025, mỗi đợt 1.000 đ)"
+    - "Bài BCTC cũ (trước ~Q2/2026) không có bảng 5 kỳ và viết 'doanh thu … đạt X tỷ đồng giảm Y%' → growth/balance null (30/11/2026)"
     - "Bài BCTC: số trong câu dùng kiểu VN (2.723,12), bảng 5 kỳ dùng kiểu Anh (8.19%, 9,854 tỷ); tiêu đề có thể là số luỹ kế ('9 tháng', 'nửa đầu năm')"
   terms: >-
     Tôn trọng robots.txt và nhịp ≤ 30 trang/phút. CHỈ lưu tiêu đề, tóm tắt (sapo), URL, thời điểm đăng và danh sách
