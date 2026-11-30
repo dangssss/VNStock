@@ -26,6 +26,7 @@
 | `silver.news_tagged` v1.2.0 | data-engineering | data-analysis, data-science | active | `/lake/silver/news_tagged` | article_id | PT10M | Bài viết đã gắn mã cổ phiếu và chủ đề, dùng cho tìm kiếm, cảnh báo tin và feature NLP. |
 | `silver.sector_map` v1.1.0 | data-engineering | data-analysis, data-science | active | `/lake/silver/sector_map` | symbol | P8D | Bảng tham chiếu mã ↔ sàn ↔ ngành (SCD type 1, ghi đè mỗi lần tính): ảnh chụp ngành mới nhất ghép với danh mục mã mới nhất để có sàn. 1.1.0: do batch job tạo (không phải ingestion), thêm sector_id. |
 | `silver.tick` v1.0.0 | data-engineering | data-analysis, data-science | active | `/lake/silver/tick` | event_id | PT10S | Khớp lệnh đã khử trùng, quy đổi đơn vị chuẩn (VND, cổ phiếu) và gắn giá tham chiếu. |
+| `gold.alerts_fired` v1.0.0 | data-engineering | data-analysis | active | `alerts.fired.v1` | alert_id | - | Cảnh báo đã kích hoạt (PRD-03) — mỗi bản ghi là 1 lần bắn của 1 luật cho 1 mã (hoặc 1 chỉ số / 1 bài viết). `alert_id` xác định từ (luật, mã, chiều, cửa sổ cooldown hoặc bậc trong ngày) nên đọc lại Kafka không bắn trùng. Notifier gửi Slack theo `channel` và cập nhật trạng thái gửi ở Mongo app.alerts. |
 | `gold.bars_1d` v1.0.0 | data-engineering | data-analysis, data-science | active | `/lake/gold/bars_1d` | symbol, trade_date | P1D | Nến ngày chuẩn hoá (VND, CP) toàn thị trường — bản duy nhất cho mọi phân tích và feature theo ngày. |
 | `gold.market_snapshot` v1.0.0 | data-analysis | data-engineering, data-science | active | `/lake/gold/market_snapshot` | symbol, trade_date | PT10M | Ảnh chụp thị trường theo mã cho dashboard — xếp hạng, nổi bật, độ rộng (batch view). |
 | `gold.price_predictions` v1.0.0 | data-science | data-engineering, data-analysis | draft | `/lake/gold/price_predictions` | symbol, prediction_date, model_version | P1D | Kết quả batch prediction (biến động giá/ngành) — giao diện giữa DS và serving/alert. |
@@ -48,7 +49,7 @@
 
 | Topic | Dataset | Key | Producer | Consumers |
 |---|---|---|---|---|
-| `alerts.fired.v1` | - | symbol | `pipelines/speed/streaming` | services/notifier |
+| `alerts.fired.v1` | gold.alerts_fired | symbol | `pipelines/speed/alerts` | services/notifier, services/api |
 | `corp.events.v1` | bronze.corp_events | symbol | `pipelines/ingestion/news_crawler` | pipelines/batch/sinks/hdfs_sink |
 | `corp.results.v1` | bronze.business_results | symbol | `pipelines/ingestion/news_crawler` | pipelines/batch/sinks/hdfs_sink, pipelines/speed/streaming |
 | `dnse.bars.v1` | bronze.dnse_bars | symbol | `pipelines/ingestion/rest_ingest` | pipelines/batch/sinks/hdfs_sink |

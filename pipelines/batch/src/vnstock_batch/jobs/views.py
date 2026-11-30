@@ -18,7 +18,7 @@ from __future__ import annotations
 
 import logging
 import math
-from datetime import date, datetime, time, timedelta
+from datetime import date, datetime, timedelta
 from typing import Any
 from zoneinfo import ZoneInfo
 
@@ -27,14 +27,12 @@ from pyspark.sql import functions as F  # noqa: N812 (PySpark convention)
 
 from vnstock_batch.jobs.corp import TERMS, session_reference
 from vnstock_batch.jobs.spark_io import Lake
+from vnstock_common.market_calendar import MIN_SESSION_FRACTION, session_fraction  # noqa: F401 (re-exported)
 
 log = logging.getLogger(__name__)
 VN = ZoneInfo("Asia/Ho_Chi_Minh")
 EXCHANGES = {"STO": "HOSE", "STX": "HNX", "UPX": "UPCOM"}
 PRICE_UNIT = 1_000  # bronze price: thousand VND
-SESSION = ((time(9, 0), time(11, 30)), (time(13, 0), time(14, 45)))  # continuous + ATC, HOSE
-SESSION_MINUTES = sum((e.hour * 60 + e.minute) - (s.hour * 60 + s.minute) for s, e in SESSION)
-MIN_SESSION_FRACTION = 0.05  # first minutes: do not divide by ~0
 
 
 def latest_by(df: DataFrame, keys: list[str], order: str = "ingest_time") -> DataFrame:
@@ -52,19 +50,6 @@ def exchange_of(market_id: Any) -> Any:
     for mid, name in EXCHANGES.items():
         expr = F.when(market_id == mid, name).otherwise(expr)
     return expr
-
-
-def session_fraction(day: date, now: datetime | None = None) -> float:
-    """Share of the trading session elapsed on ``day`` at ``now`` (1.0 once it is over, or for a past day)."""
-    now = (now or datetime.now(VN)).astimezone(VN)
-    if now.date() != day:
-        return 1.0
-    minutes = now.hour * 60 + now.minute
-    done = 0
-    for s, e in SESSION:
-        start, end = s.hour * 60 + s.minute, e.hour * 60 + e.minute
-        done += max(0, min(minutes, end) - start)
-    return max(MIN_SESSION_FRACTION, min(1.0, done / SESSION_MINUTES))
 
 
 # ── transforms ────────────────────────────────────────────────────────

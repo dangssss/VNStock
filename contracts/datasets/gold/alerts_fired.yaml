@@ -1,0 +1,42 @@
+apiVersion: vnstock/v1
+kind: Dataset
+metadata:
+  name: gold.alerts_fired
+  layer: gold
+  version: 1.0.0
+  owner: data-engineering
+  consumers: [data-analysis]
+  status: active
+  description: >-
+    Cảnh báo đã kích hoạt (PRD-03) — mỗi bản ghi là 1 lần bắn của 1 luật cho 1 mã (hoặc 1 chỉ số / 1 bài viết).
+    `alert_id` xác định từ (luật, mã, chiều, cửa sổ cooldown hoặc bậc trong ngày) nên đọc lại Kafka không bắn trùng.
+    Notifier gửi Slack theo `channel` và cập nhật trạng thái gửi ở Mongo app.alerts.
+spec:
+  topic: alerts.fired.v1
+  producer: pipelines/speed/alerts
+  storage: {system: kafka, location: alerts.fired.v1}
+  serving:
+    - {system: mongo, target: app.alerts, refresh: stream}
+  primary_key: [alert_id]
+  schema:
+    - {name: alert_id, type: string, required: true, description: "SHA1 rút gọn của (luật, mã, chiều, cửa sổ) — khoá chống trùng (AL-31)"}
+    - {name: rule_id, type: string, required: true, description: "'contract:<tên luật>' · 'watchlist:<loại>' · 'rule:<_id app.alert_rules>'"}
+    - {name: rule_name, type: string, description: "Tên hiển thị của luật"}
+    - name: type
+      type: string
+      required: true
+      description: "Loại luật (contracts/rules/alerts + loại mở rộng của luật tự đặt)"
+      allowed_values: [pct_change, price_above, price_below, fast_move, volume_spike, news_mention, important_news,
+                       corp_event, business_result, ceiling_floor, foreign_net, index_move, breadth_down, ml_signal]
+    - {name: code, type: string, description: "Mã yêu cầu PRD-03 (AL-01…AL-10)", example: AL-02}
+    - {name: symbol, type: string, description: "Mã (hoặc tên chỉ số) chính; null với cảnh báo không gắn mã"}
+    - {name: symbols, type: "array<string>", required: true, description: "Mọi mã liên quan (tin nhắc nhiều mã)"}
+    - {name: severity, type: string, required: true, description: "Mức độ", allowed_values: [info, warning, critical]}
+    - {name: channel, type: "array<string>", required: true, description: "Nơi gửi: slack_alerts, slack_ops, dashboard"}
+    - {name: variant, type: string, description: "Chiều/biến thể: up, down, fast_up, ceiling, buy…"}
+    - {name: title, type: string, required: true, description: "Một dòng tiếng Việt cho Slack/dashboard"}
+    - {name: fields, type: json, description: "Cặp nhãn → giá trị hiển thị kèm (Giá, %, KL, Lúc, Link…)"}
+    - {name: event_time, type: timestamp, required: true, description: "Thời điểm sự kiện gây cảnh báo (giờ sàn/giờ đăng)"}
+    - {name: fired_at, type: timestamp, required: true, description: "Thời điểm engine bắn — latency = sent_at − event_time"}
+  sla: {latency_p95: PT10S}
+  retention: {kafka: P7D, serving: P90D}

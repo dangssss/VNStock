@@ -131,7 +131,13 @@
                   "volume_spike",
                   "news_mention",
                   "corp_event",
-                  "ml_signal"
+                  "ml_signal",
+                  "ceiling_floor",
+                  "foreign_net",
+                  "important_news",
+                  "business_result",
+                  "index_move",
+                  "breadth_down"
                 ]
               },
               "description": {

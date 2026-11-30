@@ -36,3 +36,18 @@ uv run pytest pipelines/speed                  # test Spark (cần `uv sync --al
 
 - Checkpoint ở `lake._checkpoints/speed_*`: khởi động lại đọc tiếp từ offset đã commit; MERGE + upsert nên batch đọc lại vô hại.
 - Trên cluster: `spark.cores.max=1`, executor 512 MB (compose `spark-streaming`) để job batch vẫn chạy được.
+
+## `alerts` — engine cảnh báo (ADR-0010)
+
+```bash
+python -m vnstock_speed.alerts        # compose: alert-engine (image vnstock/speed, không Spark); cần MONGO_URI
+```
+
+- Vào: `dnse.tick.v1` (AL-01…05), `dnse.foreign.v1` (AL-06), `dnse.index.v1` (AL-07), `news.tagged.v1` (AL-08/09),
+  `corp.results.v1` (KQKD); `serving_batch.corp_events` quét 10 phút/lần (AL-10); KL TB 20 phiên từ
+  `serving_batch.market_snapshot`.
+- Luật = `contracts/rules/alerts/default.yaml` (scope `watchlist` áp cho mọi mã trong watchlist, `symbols` cho mã liệt
+  kê) + ngưỡng riêng trong `app.watchlists` (`alert_defaults` / `overrides[mã]`, khoá = tên luật hoặc loại; `false` =
+  tắt) + luật tự đặt `app.alert_rules`. Đọc lại 30 giây/lần.
+- Chống spam: cooldown theo thời gian sự kiện; `alert_id` xác định (luật, mã, chiều, cửa sổ) → ghi `app.alerts`
+  trước, trùng khoá = đã bắn trước khi khởi động lại → không đẩy lại `alerts.fired.v1`.

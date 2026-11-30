@@ -166,6 +166,11 @@ ml:
 
 alerts:
   rules_path: contracts/rules/alerts
+  group_id: alert-engine          # pipelines/speed/alerts (ADR-0010)
+  rules_every_s: 30               # đọc lại luật (contract + app.watchlists + app.alert_rules): sửa trên UI ≤ 1 phút
+  stats_every_s: 600              # KL TB 20 phiên từ serving_batch.market_snapshot
+  events_every_s: 600             # quét lịch sự kiện (serving_batch.corp_events)
+  events_horizon_days: 31
   slack:
     alerts_webhook_env: SLACK_WEBHOOK_ALERTS
     ops_webhook_env: SLACK_WEBHOOK_OPS

@@ -72,6 +72,16 @@ services:
       spark-master: {condition: service_started}
       namenode: {condition: service_healthy}
 
+  alert-engine:                     # ADR-0010: luật contract + app.watchlists → alerts.fired.v1 + app.alerts
+    <<: *py
+    build: {context: ., dockerfile: infra/docker/python-service.Dockerfile, args: {PACKAGE: vnstock-speed}}
+    image: vnstock/speed:dev
+    profiles: [speed, all]
+    command: ["python", "-m", "vnstock_speed.alerts"]
+    depends_on:
+      kafka: {condition: service_healthy}
+      mongo: {condition: service_healthy}
+
   # ── Batch layer: sinks + enrichment (Spark jobs do Airflow kích hoạt) ──
   hdfs-sink:
     <<: *py

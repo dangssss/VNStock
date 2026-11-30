@@ -71,3 +71,21 @@ def trade_date(ts_iso: str | None) -> str:
         except ValueError:
             pass
     return now_vn().date().isoformat()
+
+
+SESSION = ((time(9, 0), time(11, 30)), (time(13, 0), time(14, 45)))  # continuous matching + ATC (HOSE)
+SESSION_MINUTES = sum((e.hour * 60 + e.minute) - (s.hour * 60 + s.minute) for s, e in SESSION)
+MIN_SESSION_FRACTION = 0.05  # first minutes: do not divide by ~0
+
+
+def session_fraction(day: date, now: datetime | None = None) -> float:
+    """Share of the trading session elapsed on ``day`` at ``now`` (1.0 once it is over, or for a past day).
+
+    Used to compare an intraday volume with a full-day average (gold.market_snapshot.volume_ratio, alert AL-04).
+    """
+    now = (now or now_vn()).astimezone(VN)
+    if now.date() != day:
+        return 1.0
+    minutes = now.hour * 60 + now.minute
+    done = sum(max(0, min(minutes, e.hour * 60 + e.minute) - (s.hour * 60 + s.minute)) for s, e in SESSION)
+    return max(MIN_SESSION_FRACTION, min(1.0, done / SESSION_MINUTES))

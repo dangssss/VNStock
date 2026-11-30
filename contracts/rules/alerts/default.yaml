@@ -2,13 +2,17 @@ apiVersion: vnstock/v1
 kind: AlertRuleSet
 metadata:
   name: default
-  version: 1.0.0
+  version: 1.1.0
   owner: data-analysis
   consumers: [data-engineering]
   status: active
-  description: Luật cảnh báo mặc định áp cho mọi watchlist. Luật riêng của user nằm ở Mongo app.alert_rules.
+  description: >-
+    Luật cảnh báo mặc định (PRD-03): scope watchlist áp cho mọi mã trong watchlist bất kỳ (ngưỡng riêng của watchlist ở
+    Mongo app.watchlists ghi đè theo tên luật hoặc loại); scope symbols áp cho các mã liệt kê. Luật tự đặt của user ở
+    Mongo app.alert_rules. 1.1.0: bổ sung các luật mặc định của v1 (khối ngoại, sự kiện, KQKD, VNINDEX).
 spec:
-  inputs: [silver.tick, silver.news_tagged, gold.price_predictions]
+  inputs: [bronze.dnse_tick, bronze.dnse_foreign, bronze.dnse_index, silver.news_tagged, bronze.business_results,
+           silver.corp_events, gold.market_snapshot, gold.price_predictions]
   defaults:
     cooldown_min: 30
     quiet_hours: "22:00-07:00"
@@ -17,13 +21,23 @@ spec:
   rules:
     - {name: pct_change_5, type: pct_change, threshold: 5, scope: watchlist, severity: warning, channel: [slack_alerts, dashboard],
        description: "Giá thay đổi ≥ ±5% so với tham chiếu"}
-    - {name: hit_ceiling_floor, type: pct_change, threshold: 6.9, scope: watchlist, severity: critical, channel: [slack_alerts, dashboard],
-       description: "Chạm/gần trần-sàn HOSE"}
+    - {name: hit_ceiling_floor, type: ceiling_floor, scope: watchlist, severity: critical, channel: [slack_alerts, dashboard],
+       description: "Giá khớp chạm giá trần/sàn của ngày (theo biên độ từng sàn: 7% HOSE, 10% HNX, 15% UPCoM)"}
     - {name: fast_move_2_in_5m, type: fast_move, threshold: 2, window: PT5M, cooldown_min: 15, scope: watchlist, severity: warning,
        channel: [slack_alerts, dashboard], description: "Biến động ≥ 2% trong 5 phút"}
     - {name: volume_spike_2x, type: volume_spike, threshold: 2, scope: watchlist, severity: info, channel: [dashboard],
        description: "KL ≥ 2× TB 20 phiên (chuẩn theo thời gian phiên)"}
     - {name: news_on_watchlist, type: news_mention, scope: watchlist, severity: info, channel: [slack_alerts, dashboard],
        description: "Có bài viết mới nhắc tới mã trong watchlist"}
+    - {name: foreign_net_20bn, type: foreign_net, threshold: 20, scope: watchlist, severity: info, channel: [slack_alerts, dashboard],
+       description: "Khối ngoại mua/bán ròng luỹ kế trong phiên vượt mỗi bậc 20 tỷ (20, 40, 60…)"}
+    - {name: corp_event_3d, type: corp_event, threshold: 3, scope: watchlist, severity: info, channel: [slack_alerts, dashboard],
+       description: "Sự kiện doanh nghiệp (GDKHQ, ĐHCĐ) còn ≤ 3 ngày — báo 1 lần / sự kiện"}
+    - {name: business_result, type: business_result, scope: watchlist, severity: info, channel: [slack_alerts, dashboard],
+       description: "KQKD mới (bài công bố trong 7 ngày) của mã trong watchlist"}
+    - {name: vnindex_move_1_5, type: index_move, threshold: 1.5, scope: symbols, symbols: [VNINDEX], severity: warning,
+       channel: [slack_alerts, dashboard], description: "VNINDEX thay đổi vượt mỗi bậc ±1,5% so với phiên trước"}
+    - {name: vnindex_breadth_70, type: breadth_down, threshold: 70, scope: symbols, symbols: [VNINDEX], severity: warning,
+       channel: [slack_alerts, dashboard], description: "Hơn 70% mã của VNINDEX giảm giá"}
     - {name: ml_high_volatility, type: ml_signal, threshold: 0.8, scope: watchlist, severity: info, channel: [dashboard], enabled: false,
        description: "Model dự báo biến động cao (score ≥ 0.8) — bật khi model đạt tiêu chí champion"}

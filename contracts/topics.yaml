@@ -2,7 +2,7 @@ apiVersion: vnstock/v1
 kind: TopicRegistry
 metadata:
   name: topics
-  version: 1.4.0
+  version: 1.5.0
   owner: data-engineering
   consumers: [data-analysis, data-science]
   status: active
@@ -126,10 +126,11 @@ spec:
       consumers: [services/api, pipelines/speed/streaming]
       description: Điểm dự báo biến động giá/ngành do DS publish (batch prediction).
     - name: alerts.fired.v1
+      dataset: gold.alerts_fired
       key: symbol
       partitions: 1
-      producer: pipelines/speed/streaming
-      consumers: [services/notifier]
+      producer: pipelines/speed/alerts
+      consumers: [services/notifier, services/api]
       description: Cảnh báo đã kích hoạt, theo luật trong contracts/rules/alerts/.
     - name: ops.deadletter.v1
       key: source_topic
