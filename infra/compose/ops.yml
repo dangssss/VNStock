@@ -1,0 +1,26 @@
+# Vận hành: backup Mongo (profile ops), chia sẻ demo qua Cloudflare quick tunnel (profile share).
+services:
+  mongo-backup:                   # mongodump DB `app` (watchlist, luật, danh mục) mỗi ngày 02:00, giữ 7 bản
+    image: ${MONGO_IMAGE:-mongo:9.0.8}
+    profiles: [ops, all]
+    restart: unless-stopped
+    entrypoint: ["bash", "/scripts/mongo-backup.sh"]
+    environment:
+      MONGO_URI: mongodb://${MONGO_ROOT_USER:-root}:${MONGO_ROOT_PASSWORD}@mongo:27017/?authSource=admin
+      BACKUP_DB: app              # serving_rt (TTL) và serving_batch (tính lại từ lake) không cần backup
+      BACKUP_KEEP: "7"
+      BACKUP_AT: "02:00"
+      TZ: Asia/Ho_Chi_Minh
+    volumes:
+      - ./infra/scripts:/scripts:ro
+      - ./backups/mongo:/backups
+    depends_on:
+      mongo: {condition: service_healthy}
+
+  tunnel:                         # link HTTPS *.trycloudflare.com chỉ trỏ tới Streamlit — bật: make share
+    image: ${CLOUDFLARED_IMAGE:-cloudflare/cloudflared:2026.11.2}
+    profiles: [share]
+    restart: unless-stopped
+    command: ["tunnel", "--no-autoupdate", "--url", "http://app:8501"]
+    depends_on:
+      app: {condition: service_started}

@@ -1,0 +1,52 @@
+# VNStock — uv workspace (virtual root). Mỗi module là 1 package riêng, khoá chung uv.lock.
+#   uv sync --all-packages           # cài toàn bộ workspace + dev tools
+#   uv run --package vnstock-api ... # chạy trong context 1 package
+[tool.uv.workspace]
+members = [
+  "libs/*",
+  "pipelines/ingestion",
+  "pipelines/speed",
+  "pipelines/batch",
+  "pipelines/ml",
+  "services/*",
+]
+
+[tool.uv.sources]
+vnstock-common = { workspace = true }
+
+[dependency-groups]
+dev = [
+  "pytest>=8.3",
+  "pytest-cov>=6.0",
+  "httpx>=0.27",        # FastAPI TestClient
+  "ruff>=0.12",
+  "pre-commit>=4.0",
+  "nbstripout>=0.8",
+  "jupyterlab>=4.3",
+  "duckdb>=1.3",
+]
+
+# ── Lint/format: một chuẩn cho cả repo ───────────────────────────────
+[tool.ruff]
+line-length = 120
+target-version = "py312"
+extend-exclude = ["notebooks"]
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "B", "UP", "SIM", "N", "S"]
+ignore = ["S101"] # assert trong test
+
+[tool.ruff.lint.per-file-ignores]
+"**/tests/**" = ["S", "N802"]
+"pipelines/orchestration/**" = ["S"]
+
+[tool.ruff.lint.isort]
+known-first-party = ["vnstock_common", "vnstock_ingestion", "vnstock_speed", "vnstock_batch", "vnstock_ml", "vnstock_api", "vnstock_app", "vnstock_notifier"]
+
+# ── Test ─────────────────────────────────────────────────────────────
+[tool.pytest.ini_options]
+testpaths = ["tests", "libs", "pipelines", "services"]
+addopts = "-q --import-mode=importlib"
+markers = [
+  "integration: cần Docker stack đang chạy (make up-<role>)",
+]

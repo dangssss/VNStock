@@ -1,0 +1,273 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "vnstock://meta/Dataset",
+  "title": "VNStock Dataset contract",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "apiVersion",
+    "kind",
+    "metadata",
+    "spec"
+  ],
+  "properties": {
+    "apiVersion": {
+      "const": "vnstock/v1"
+    },
+    "kind": {
+      "const": "Dataset"
+    },
+    "metadata": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "name",
+        "version",
+        "owner",
+        "status",
+        "description",
+        "layer"
+      ],
+      "properties": {
+        "name": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9_]*(\\.[a-z][a-z0-9_]*)?$"
+        },
+        "version": {
+          "type": "string",
+          "pattern": "^\\d+\\.\\d+\\.\\d+$",
+          "description": "SemVer: MAJOR = breaking change"
+        },
+        "owner": {
+          "enum": [
+            "data-engineering",
+            "data-analysis",
+            "data-science"
+          ]
+        },
+        "consumers": {
+          "type": "array",
+          "items": {
+            "enum": [
+              "data-engineering",
+              "data-analysis",
+              "data-science"
+            ]
+          },
+          "uniqueItems": true
+        },
+        "status": {
+          "enum": [
+            "draft",
+            "active",
+            "deprecated"
+          ]
+        },
+        "description": {
+          "type": "string",
+          "minLength": 10
+        },
+        "tags": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "layer": {
+          "enum": [
+            "bronze",
+            "silver",
+            "gold"
+          ]
+        }
+      }
+    },
+    "spec": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "storage",
+        "schema"
+      ],
+      "properties": {
+        "source": {
+          "type": "string"
+        },
+        "upstream": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "topic": {
+          "type": "string"
+        },
+        "storage": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "system",
+            "location"
+          ],
+          "properties": {
+            "system": {
+              "enum": [
+                "hdfs-delta",
+                "kafka",
+                "mongo",
+                "elasticsearch",
+                "parquet"
+              ]
+            },
+            "location": {
+              "type": "string"
+            },
+            "partition_by": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "write_mode": {
+              "enum": [
+                "append",
+                "merge",
+                "overwrite"
+              ]
+            }
+          }
+        },
+        "serving": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "system",
+              "target"
+            ],
+            "properties": {
+              "system": {
+                "enum": [
+                  "mongo",
+                  "elasticsearch",
+                  "api",
+                  "parquet"
+                ]
+              },
+              "target": {
+                "type": "string"
+              },
+              "refresh": {
+                "type": "string"
+              }
+            }
+          }
+        },
+        "primary_key": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "schema": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "name",
+              "type",
+              "description"
+            ],
+            "properties": {
+              "name": {
+                "type": "string",
+                "pattern": "^[a-z_][a-zA-Z0-9_]*$"
+              },
+              "type": {
+                "enum": [
+                  "string",
+                  "int",
+                  "long",
+                  "double",
+                  "decimal",
+                  "boolean",
+                  "timestamp",
+                  "date",
+                  "array<string>",
+                  "array<double>",
+                  "json"
+                ]
+              },
+              "required": {
+                "type": "boolean"
+              },
+              "description": {
+                "type": "string"
+              },
+              "unit": {
+                "type": "string"
+              },
+              "allowed_values": {
+                "type": "array"
+              },
+              "pii": {
+                "type": "boolean"
+              },
+              "example": {}
+            }
+          }
+        },
+        "allow_extra_fields": {
+          "type": "boolean"
+        },
+        "sla": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "freshness": {
+              "type": "string",
+              "pattern": "^(P(?!$)(\\d+Y)?(\\d+M)?(\\d+W)?(\\d+D)?(T(?=\\d)(\\d+H)?(\\d+M)?(\\d+S)?)?|forever)$",
+              "description": "ISO-8601 duration (PT5S, P7D) hoặc 'forever'"
+            },
+            "completeness": {
+              "type": "string"
+            },
+            "latency_p95": {
+              "type": "string",
+              "pattern": "^(P(?!$)(\\d+Y)?(\\d+M)?(\\d+W)?(\\d+D)?(T(?=\\d)(\\d+H)?(\\d+M)?(\\d+S)?)?|forever)$",
+              "description": "ISO-8601 duration (PT5S, P7D) hoặc 'forever'"
+            }
+          }
+        },
+        "retention": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "lake": {
+              "type": "string",
+              "pattern": "^(P(?!$)(\\d+Y)?(\\d+M)?(\\d+W)?(\\d+D)?(T(?=\\d)(\\d+H)?(\\d+M)?(\\d+S)?)?|forever)$",
+              "description": "ISO-8601 duration (PT5S, P7D) hoặc 'forever'"
+            },
+            "kafka": {
+              "type": "string",
+              "pattern": "^(P(?!$)(\\d+Y)?(\\d+M)?(\\d+W)?(\\d+D)?(T(?=\\d)(\\d+H)?(\\d+M)?(\\d+S)?)?|forever)$",
+              "description": "ISO-8601 duration (PT5S, P7D) hoặc 'forever'"
+            },
+            "serving": {
+              "type": "string",
+              "pattern": "^(P(?!$)(\\d+Y)?(\\d+M)?(\\d+W)?(\\d+D)?(T(?=\\d)(\\d+H)?(\\d+M)?(\\d+S)?)?|forever)$",
+              "description": "ISO-8601 duration (PT5S, P7D) hoặc 'forever'"
+            }
+          }
+        },
+        "producer": {
+          "type": "string",
+          "description": "component sinh ra dataset (pipelines/<layer>/...)"
+        }
+      }
+    }
+  }
+}

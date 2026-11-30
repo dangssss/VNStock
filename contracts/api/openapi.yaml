@@ -1,0 +1,371 @@
+openapi: 3.1.0
+info:
+  title: VNStock Serving API
+  version: 1.0.0
+  summary: Lớp serving của kiến trúc Lambda — ghép batch view + realtime view cho Streamlit và các role khác.
+  description: |
+    **Contract-first**: sửa file này trước, review bởi role tiêu thụ (DA cho dashboard, DS cho predictions),
+    rồi mới code trong `services/api`. CI so sánh schema FastAPI sinh ra với file này.
+
+    Quy tắc version:
+    - Thêm endpoint / thêm field tuỳ chọn → minor (1.x), giữ `/api/v1`.
+    - Đổi tên / xoá field, đổi kiểu, đổi nghĩa → `/api/v2`, giữ v1 tối thiểu 2 sprint, header `Deprecation`.
+  contact:
+    name: VNStock team — owner data-engineering (serving)
+servers:
+  - url: http://localhost:8000
+    description: dev (chỉ máy local)
+security:
+  - apiKey: []
+tags:
+  - name: system
+  - name: market
+  - name: symbols
+  - name: news
+  - name: watchlists
+  - name: alerts
+  - name: ml
+
+paths:
+  /api/v1/health:
+    get:
+      tags: [system]
+      operationId: health
+      security: []
+      summary: Trạng thái API và độ tươi của từng lớp dữ liệu.
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Health"}
+
+  /api/v1/market/insight:
+    get:
+      tags: [market]
+      operationId: marketInsight
+      summary: Độ rộng, giá trị giao dịch, mã đột biến — metric từ contracts/metrics/market.yaml.
+      parameters:
+        - {$ref: "#/components/parameters/Window"}
+        - name: exchange
+          in: query
+          schema: {type: string, enum: [HOSE, HNX, UPCOM]}
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/MarketInsight"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+
+  /api/v1/rankings/{kind}:
+    get:
+      tags: [market]
+      operationId: rankings
+      summary: Bảng xếp hạng mã (top tăng/giảm/GT/KL đột biến).
+      parameters:
+        - name: kind
+          in: path
+          required: true
+          schema: {type: string, enum: [gainers, losers, value, volume_spike]}
+        - {$ref: "#/components/parameters/Window"}
+        - {$ref: "#/components/parameters/Limit"}
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: array
+                items: {$ref: "#/components/schemas/SymbolSnapshot"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+
+  /api/v1/symbols/{symbol}:
+    get:
+      tags: [symbols]
+      operationId: getSymbol
+      summary: Ảnh chụp mới nhất của 1 mã (realtime nếu có, nếu không lấy batch).
+      parameters:
+        - {$ref: "#/components/parameters/Symbol"}
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/SymbolSnapshot"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "404": {$ref: "#/components/responses/NotFound"}
+
+  /api/v1/symbols/{symbol}/series:
+    get:
+      tags: [symbols]
+      operationId: getSymbolSeries
+      summary: Chuỗi giá OHLC (gold.bars_1d hoặc nến phút realtime).
+      parameters:
+        - {$ref: "#/components/parameters/Symbol"}
+        - name: resolution
+          in: query
+          schema: {type: string, enum: ["1m", "1H", "1D"], default: "1D"}
+        - name: from
+          in: query
+          schema: {type: string, format: date}
+        - name: to
+          in: query
+          schema: {type: string, format: date}
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: array
+                items: {$ref: "#/components/schemas/Bar"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "404": {$ref: "#/components/responses/NotFound"}
+
+  /api/v1/news:
+    get:
+      tags: [news]
+      operationId: searchNews
+      summary: Tìm tin (có/không dấu) theo từ khoá và/hoặc mã.
+      parameters:
+        - name: q
+          in: query
+          schema: {type: string}
+        - name: symbol
+          in: query
+          schema: {type: string}
+        - {$ref: "#/components/parameters/Limit"}
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: array
+                items: {$ref: "#/components/schemas/NewsItem"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+
+  /api/v1/watchlists:
+    get:
+      tags: [watchlists]
+      operationId: listWatchlists
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: array
+                items: {$ref: "#/components/schemas/Watchlist"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+    post:
+      tags: [watchlists]
+      operationId: createWatchlist
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/WatchlistCreate"}
+      responses:
+        "201":
+          description: Created
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Watchlist"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "422": {$ref: "#/components/responses/ValidationError"}
+
+  /api/v1/alerts:
+    get:
+      tags: [alerts]
+      operationId: listAlerts
+      summary: Cảnh báo đã kích hoạt (mới nhất trước).
+      parameters:
+        - name: symbol
+          in: query
+          schema: {type: string}
+        - name: unread
+          in: query
+          schema: {type: boolean, default: false}
+        - {$ref: "#/components/parameters/Limit"}
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: array
+                items: {$ref: "#/components/schemas/Alert"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+
+  /api/v1/predictions:
+    get:
+      tags: [ml]
+      operationId: listPredictions
+      summary: Dự báo mới nhất từ gold.price_predictions (model @champion).
+      parameters:
+        - name: symbol
+          in: query
+          schema: {type: string}
+        - name: target
+          in: query
+          schema: {type: string, enum: [volatility, direction]}
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: array
+                items: {$ref: "#/components/schemas/Prediction"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+
+components:
+  securitySchemes:
+    apiKey:
+      type: apiKey
+      in: header
+      name: X-API-Key
+
+  parameters:
+    Symbol:
+      name: symbol
+      in: path
+      required: true
+      schema: {type: string, pattern: "^[A-Z0-9]{3,10}$", example: FPT}
+    Window:
+      name: window
+      in: query
+      schema: {type: string, enum: ["1h", "24h", "7d"], default: "24h"}
+    Limit:
+      name: limit
+      in: query
+      schema: {type: integer, minimum: 1, maximum: 500, default: 50}
+
+  responses:
+    Unauthorized:
+      description: Thiếu hoặc sai X-API-Key
+      content:
+        application/json:
+          schema: {$ref: "#/components/schemas/Error"}
+    NotFound:
+      description: Không tìm thấy
+      content:
+        application/json:
+          schema: {$ref: "#/components/schemas/Error"}
+    ValidationError:
+      description: Dữ liệu vào không hợp lệ
+      content:
+        application/json:
+          schema: {$ref: "#/components/schemas/Error"}
+
+  schemas:
+    Error:
+      type: object
+      required: [detail]
+      properties:
+        detail: {type: string}
+        code: {type: string}
+
+    Health:
+      type: object
+      required: [status, layers]
+      properties:
+        status: {type: string, enum: [ok, degraded, down]}
+        layers:
+          type: object
+          description: Thời điểm cập nhật gần nhất của từng lớp.
+          properties:
+            speed: {type: string, format: date-time}
+            batch: {type: string, format: date-time}
+            news: {type: string, format: date-time}
+
+    MarketInsight:
+      type: object
+      required: [as_of, advancers, decliners, breadth_ratio, total_value]
+      properties:
+        as_of: {type: string, format: date-time}
+        advancers: {type: integer}
+        decliners: {type: integer}
+        breadth_ratio: {type: number}
+        total_value: {type: integer, description: VND}
+        volume_spike_count: {type: integer}
+
+    SymbolSnapshot:
+      type: object
+      required: [symbol, close_vnd, as_of, layer]
+      properties:
+        symbol: {type: string}
+        exchange: {type: string}
+        sector: {type: string}
+        close_vnd: {type: integer}
+        pct_change: {type: number}
+        volume_shares: {type: integer}
+        value_vnd: {type: integer}
+        volume_ratio: {type: number}
+        as_of: {type: string, format: date-time}
+        layer: {type: string, enum: [speed, batch], description: Lớp đã cung cấp giá trị}
+
+    Bar:
+      type: object
+      required: [t, o, h, l, c, v]
+      properties:
+        t: {type: string, format: date-time}
+        o: {type: integer}
+        h: {type: integer}
+        l: {type: integer}
+        c: {type: integer}
+        v: {type: integer}
+
+    NewsItem:
+      type: object
+      required: [article_id, title, url, symbols]
+      properties:
+        article_id: {type: string}
+        title: {type: string}
+        summary: {type: string}
+        url: {type: string, format: uri}
+        published_at: {type: string, format: date-time}
+        symbols: {type: array, items: {type: string}}
+        topics: {type: array, items: {type: string}}
+
+    WatchlistCreate:
+      type: object
+      required: [name, symbols]
+      properties:
+        name: {type: string, maxLength: 60}
+        symbols: {type: array, items: {type: string}, maxItems: 50}
+
+    Watchlist:
+      allOf:
+        - {$ref: "#/components/schemas/WatchlistCreate"}
+        - type: object
+          required: [id, created_at]
+          properties:
+            id: {type: string}
+            created_at: {type: string, format: date-time}
+
+    Alert:
+      type: object
+      required: [id, rule, symbol, severity, fired_at, message]
+      properties:
+        id: {type: string}
+        rule: {type: string, description: Tên luật trong contracts/rules/alerts hoặc rule:<id>}
+        symbol: {type: string}
+        severity: {type: string, enum: [info, warning, critical]}
+        fired_at: {type: string, format: date-time}
+        message: {type: string}
+        seen: {type: boolean}
+
+    Prediction:
+      type: object
+      required: [symbol, target, score, horizon_days, model_version, prediction_date]
+      properties:
+        symbol: {type: string}
+        target: {type: string, enum: [volatility, direction]}
+        score: {type: number}
+        horizon_days: {type: integer}
+        model_name: {type: string}
+        model_version: {type: string}
+        prediction_date: {type: string, format: date}

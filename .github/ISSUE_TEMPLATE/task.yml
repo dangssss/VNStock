@@ -1,0 +1,37 @@
+name: Task
+description: Việc cần làm trong sprint (feature, migrate module, cải tiến)
+title: "[task] "
+labels: ["task"]
+body:
+  - type: dropdown
+    id: role
+    attributes:
+      label: Role thực hiện
+      options: [data-engineering, data-analysis, data-science]
+    validations: {required: true}
+  - type: dropdown
+    id: layer
+    attributes:
+      label: Layer
+      options: [ingestion, speed, batch, serving, ml, orchestration, infra, contracts, docs]
+    validations: {required: true}
+  - type: textarea
+    id: goal
+    attributes:
+      label: Mục tiêu & kết quả mong đợi
+      placeholder: Làm gì, output là dataset/endpoint/dashboard nào (tên contract)?
+    validations: {required: true}
+  - type: textarea
+    id: dod
+    attributes:
+      label: Definition of Done
+      value: |
+        - [ ] Code + test, `make check` pass
+        - [ ] Contract liên quan đã active
+        - [ ] Docs module cập nhật
+        - [ ] Demo được bằng `make up-<role>`
+  - type: input
+    id: migrate
+    attributes:
+      label: Port từ archive/v1-poc (nếu có)
+      placeholder: pipeline/producer_dnse.py

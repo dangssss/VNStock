@@ -1,0 +1,29 @@
+apiVersion: vnstock/v1
+kind: Source
+metadata:
+  name: dnse_websocket
+  version: 1.0.0
+  owner: data-engineering
+  status: active
+  description: DNSE OpenAPI Light Speed — luồng realtime khớp lệnh, bước giá, chỉ số qua WebSocket.
+spec:
+  type: websocket
+  endpoint: wss://ws-openapi.dnse.com.vn
+  docs: https://developers.dnse.com.vn
+  auth:
+    method: hmac
+    secret_env: [DNSE_API_KEY, DNSE_API_SECRET]
+  schedule: stream
+  availability: "Phiên giao dịch 09:00–15:00, T2–T6 (Asia/Ho_Chi_Minh); ngoài giờ không có dữ liệu"
+  limits:
+    max_streams_per_connection: 200
+    stream_budget: 190
+    max_connections: 10
+    session_ttl: PT8H
+  emits: [bronze.dnse_tick, bronze.dnse_quote, bronze.dnse_index]
+  known_quirks:
+    - "Server trả kênh *.msgpack dù xin encoding=json → consumer phải đọc được cả JSON và msgpack"
+    - "Kênh market_index.<IDX> không nhận tham số symbols"
+    - "bid/offer là mảng {price, qtty} (docs ghi quantity)"
+    - "Giá theo nghìn đồng, KL theo lô 10 CP, GT theo tỷ đồng"
+  terms: Chỉ dùng dữ liệu thị trường, không đặt lệnh. Không phân phối lại dữ liệu thô ra ngoài team.

@@ -1,0 +1,58 @@
+# Serving layer + output: FastAPI, Streamlit, Alert Notifier. Profile: serving
+x-py: &py
+  restart: unless-stopped
+  env_file: [{path: .env, required: false}]
+  environment: &py-env
+    VNSTOCK_ENV: ${VNSTOCK_ENV:-dev}
+    MONGO_URI: mongodb://${MONGO_ROOT_USER:-root}:${MONGO_ROOT_PASSWORD}@mongo:27017/?authSource=admin
+
+services:
+  api:
+    <<: *py
+    build:
+      context: .
+      dockerfile: infra/docker/python-service.Dockerfile
+      args: {PACKAGE: vnstock-api}
+    image: vnstock/api:dev
+    profiles: [serving, all]
+    command: ["uvicorn", "vnstock_api.main:app", "--host", "0.0.0.0", "--port", "8000"]
+    ports:
+      - "127.0.0.1:${API_PORT:-8000}:8000"          # API chỉ cho máy này; team dùng qua app
+    healthcheck:
+      test: ["CMD", "curl", "-fs", "http://localhost:8000/api/v1/health"]
+      interval: 15s
+      timeout: 5s
+      retries: 10
+    depends_on:
+      mongo: {condition: service_healthy}
+
+  app:
+    <<: *py
+    build:
+      context: .
+      dockerfile: infra/docker/python-service.Dockerfile
+      args: {PACKAGE: vnstock-app}
+    image: vnstock/app:dev
+    profiles: [serving, all]
+    command: ["streamlit", "run", "/opt/venv/lib/python3.12/site-packages/vnstock_app/streamlit_app.py",
+              "--server.port", "8501", "--server.address", "0.0.0.0", "--browser.gatherUsageStats", "false"]
+    environment:
+      <<: *py-env
+      API_BASE_URL: http://api:8000
+    ports:
+      - "${APP_BIND:-127.0.0.1}:${APP_PORT:-8501}:8501"
+    depends_on:
+      api: {condition: service_healthy}
+
+  notifier:
+    <<: *py
+    build:
+      context: .
+      dockerfile: infra/docker/python-service.Dockerfile
+      args: {PACKAGE: vnstock-notifier}
+    image: vnstock/notifier:dev
+    profiles: [serving, all]
+    command: ["python", "-m", "vnstock_notifier"]
+    depends_on:
+      kafka: {condition: service_healthy}
+      mongo: {condition: service_healthy}

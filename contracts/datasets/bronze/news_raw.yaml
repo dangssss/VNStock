@@ -1,0 +1,27 @@
+apiVersion: vnstock/v1
+kind: Dataset
+metadata:
+  name: bronze.news_raw
+  layer: bronze
+  version: 1.0.0
+  owner: data-engineering
+  consumers: [data-science]
+  status: active
+  description: Bài viết thô crawl từ DNSE Senses, chưa gắn mã/chủ đề.
+spec:
+  source: dnse_senses
+  topic: news.raw.v1
+  producer: pipelines/ingestion/news_crawler
+  storage: {system: hdfs-delta, location: /lake/bronze/news_raw, partition_by: [crawl_date], write_mode: append}
+  primary_key: [article_id]
+  schema:
+    - {name: article_id, type: string, required: true, description: "SHA1(url chuẩn hoá)"}
+    - {name: url, type: string, required: true, description: "URL bài gốc"}
+    - {name: title, type: string, required: true, description: "Tiêu đề"}
+    - {name: summary, type: string, description: "Tóm tắt / sapo"}
+    - {name: published_at, type: timestamp, description: "Thời điểm đăng"}
+    - {name: seed_symbol, type: string, description: "Mã dùng để tìm ra bài (nếu crawl theo mã)"}
+    - {name: crawled_at, type: timestamp, required: true, description: "Thời điểm crawl"}
+    - {name: crawl_date, type: date, required: true, description: "Ngày crawl — partition"}
+  sla: {freshness: PT15M}
+  retention: {lake: forever, kafka: P7D}

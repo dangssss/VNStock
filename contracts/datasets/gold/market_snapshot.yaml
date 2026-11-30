@@ -1,0 +1,32 @@
+apiVersion: vnstock/v1
+kind: Dataset
+metadata:
+  name: gold.market_snapshot
+  layer: gold
+  version: 1.0.0
+  owner: data-analysis
+  consumers: [data-engineering, data-science]
+  status: active
+  description: Ảnh chụp thị trường theo mã cho dashboard — xếp hạng, nổi bật, độ rộng (batch view).
+spec:
+  upstream: [gold.bars_1d]
+  producer: pipelines/batch/jobs/market
+  storage: {system: hdfs-delta, location: /lake/gold/market_snapshot, partition_by: [trade_date], write_mode: overwrite}
+  serving:
+    - {system: mongo, target: serving_batch.market_snapshot, refresh: "6 phút trong phiên"}
+  primary_key: [symbol, trade_date]
+  schema:
+    - {name: symbol, type: string, required: true, description: "Mã"}
+    - {name: trade_date, type: date, required: true, description: "Ngày giao dịch"}
+    - {name: exchange, type: string, description: "Sàn"}
+    - {name: sector, type: string, description: "Ngành"}
+    - {name: close_vnd, type: long, required: true, description: "Giá gần nhất", unit: VND}
+    - {name: pct_change, type: double, description: "% so với tham chiếu", unit: "%"}
+    - {name: pct_change_7d, type: double, description: "% 7 phiên", unit: "%"}
+    - {name: volume_shares, type: long, description: "KL trong phiên", unit: CP}
+    - {name: value_vnd, type: long, description: "GT trong phiên", unit: VND}
+    - {name: avg_volume_20d, type: double, description: "KL TB 20 phiên", unit: CP}
+    - {name: volume_ratio, type: double, description: "KL phiên / KL TB 20 phiên (đã chuẩn theo thời gian phiên)"}
+    - {name: is_ath, type: boolean, description: "Đóng cửa cao nhất mọi thời đại"}
+  sla: {freshness: PT10M}
+  retention: {lake: P2Y, serving: P30D}

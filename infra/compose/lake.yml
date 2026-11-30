@@ -1,0 +1,62 @@
+# Lake: HDFS (bảng Delta Lake) + Spark standalone. Profile: lake
+x-spark: &spark
+  build: {context: ., dockerfile: infra/docker/spark.Dockerfile}
+  image: vnstock/spark:dev
+  restart: unless-stopped
+  profiles: [lake, all]
+  environment:
+    VNSTOCK_ENV: ${VNSTOCK_ENV:-dev}
+
+services:
+  namenode:
+    build: {context: infra/docker/hadoop}
+    image: vnstock/hadoop:dev
+    hostname: namenode
+    profiles: [lake, all]
+    command: ["namenode"]
+    restart: unless-stopped
+    environment:
+      HDFS_NAMENODE_OPTS: "-Xmx512m"
+    ports:
+      - "127.0.0.1:${HDFS_UI_PORT:-9870}:9870"
+    volumes:
+      - hdfs-nn:/data
+    healthcheck:
+      test: ["CMD-SHELL", "bash -c '</dev/tcp/localhost/9870' && hdfs dfsadmin -safemode get | grep -q OFF"]
+      interval: 15s
+      timeout: 20s
+      retries: 20
+      start_period: 20s
+
+  datanode:
+    image: vnstock/hadoop:dev
+    hostname: datanode
+    profiles: [lake, all]
+    command: ["datanode"]
+    restart: unless-stopped
+    environment:
+      HDFS_DATANODE_OPTS: "-Xmx384m"
+    volumes:
+      - hdfs-dn:/data
+    depends_on:
+      namenode: {condition: service_started}
+
+  spark-master:
+    <<: *spark
+    hostname: spark-master
+    command: ["spark-class", "org.apache.spark.deploy.master.Master", "--host", "spark-master"]
+    ports:
+      - "127.0.0.1:${SPARK_UI_PORT:-8080}:8080"
+
+  spark-worker:
+    <<: *spark
+    hostname: spark-worker
+    command: ["spark-class", "org.apache.spark.deploy.worker.Worker", "spark://spark-master:7077",
+              "--cores", "2", "--memory", "1536m"]
+    depends_on:
+      spark-master: {condition: service_started}
+      namenode: {condition: service_healthy}
+
+volumes:
+  hdfs-nn:
+  hdfs-dn:

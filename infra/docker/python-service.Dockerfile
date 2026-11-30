@@ -1,0 +1,34 @@
+# syntax=docker/dockerfile:1.7
+# Image chung cho MỌI service Python trong workspace (ingestion, batch sinks, notifier, api, app, ml-predict).
+# Build:  docker build -f infra/docker/python-service.Dockerfile --build-arg PACKAGE=vnstock-api -t vnstock/api:dev .
+# Compose truyền PACKAGE (+ EXTRAS) qua build.args — xem infra/compose/*.yml.
+ARG PYTHON_VERSION=3.12
+FROM ghcr.io/astral-sh/uv:0.13.1 AS uv
+
+FROM python:${PYTHON_VERSION}-slim-bookworm AS build
+COPY --from=uv /uv /bin/uv
+ARG PACKAGE
+ARG EXTRAS=""
+ENV UV_PROJECT_ENVIRONMENT=/opt/venv UV_COMPILE_BYTECODE=1 UV_LINK_MODE=copy UV_PYTHON_DOWNLOADS=never
+WORKDIR /src
+# lockfile + pyproject trước để cache layer phụ thuộc
+COPY pyproject.toml uv.lock ./
+COPY libs/ libs/
+COPY pipelines/ pipelines/
+COPY services/ services/
+RUN --mount=type=cache,target=/root/.cache/uv \
+    test -n "$PACKAGE" || (echo "build-arg PACKAGE is required" && exit 1); \
+    extra_flags=""; for e in $EXTRAS; do extra_flags="$extra_flags --extra $e"; done; \
+    uv sync --frozen --no-dev --no-editable --package "$PACKAGE" $extra_flags
+
+FROM python:${PYTHON_VERSION}-slim-bookworm
+RUN apt-get update && apt-get install -y --no-install-recommends tini curl && rm -rf /var/lib/apt/lists/* \
+    && useradd --create-home --uid 1000 app
+COPY --from=build /opt/venv /opt/venv
+COPY contracts/ /opt/vnstock/contracts/
+COPY configs/ /opt/vnstock/configs/
+ENV PATH=/opt/venv/bin:$PATH PYTHONUNBUFFERED=1 PYTHONDONTWRITEBYTECODE=1 \
+    VNSTOCK_HOME=/opt/vnstock TZ=Asia/Ho_Chi_Minh
+WORKDIR /opt/vnstock
+USER app
+ENTRYPOINT ["/usr/bin/tini", "--"]

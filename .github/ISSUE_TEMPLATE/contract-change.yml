@@ -1,0 +1,36 @@
+name: Contract change
+description: Đề xuất thêm/sửa dataset, metric, rule, topic hoặc API — mở TRƯỚC khi code
+title: "[contract] "
+labels: ["contract"]
+body:
+  - type: input
+    id: contract
+    attributes:
+      label: Contract
+      placeholder: contracts/datasets/gold/bars_1d.yaml
+    validations: {required: true}
+  - type: dropdown
+    id: change
+    attributes:
+      label: Loại thay đổi
+      options:
+        - "Thêm mới"
+        - "Tương thích (thêm field tuỳ chọn, mô tả, check) → MINOR/PATCH"
+        - "Không tương thích (đổi kiểu, đổi tên/xoá field, đổi nghĩa) → MAJOR"
+    validations: {required: true}
+  - type: textarea
+    id: why
+    attributes:
+      label: Lý do & ai cần
+    validations: {required: true}
+  - type: textarea
+    id: impact
+    attributes:
+      label: Ảnh hưởng tới consumer
+      placeholder: Module/dashboard/model nào đọc contract này? Cần làm gì để chuyển?
+    validations: {required: true}
+  - type: textarea
+    id: rollout
+    attributes:
+      label: Kế hoạch triển khai (với thay đổi MAJOR)
+      placeholder: "Topic dnse.tick.v2 chạy song song v1 từ … đến …; consumer X chuyển trước ngày …"

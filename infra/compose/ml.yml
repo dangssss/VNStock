@@ -1,0 +1,38 @@
+# MLflow tracking + Model Registry (backend Postgres, artifact trên volume). Profile: ml
+services:
+  mlflow:
+    image: ${MLFLOW_IMAGE:-ghcr.io/mlflow/mlflow:v3.18.0}
+    profiles: [ml, all]
+    restart: unless-stopped
+    entrypoint: ["sh", "-c"]
+    command:
+      - >-
+        pip install --quiet psycopg2-binary &&
+        mlflow server --host 0.0.0.0 --port 5000
+        --backend-store-uri "postgresql://$${PG_USER}:$${PG_PASSWORD}@postgres:5432/mlflow"
+        --artifacts-destination /mlartifacts --serve-artifacts
+        --allowed-hosts "localhost:*,127.0.0.1:*,mlflow:*"
+    environment:
+      PG_USER: ${POSTGRES_USER:-vnstock}
+      PG_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
+    ports:
+      - "127.0.0.1:${MLFLOW_PORT:-5000}:5000"
+    volumes:
+      - mlflow-artifacts:/mlartifacts
+    depends_on:
+      postgres: {condition: service_healthy}
+
+  ml-predict:                     # batch prediction (job) — chạy: make job J=ml-predict
+    build:
+      context: .
+      dockerfile: infra/docker/python-service.Dockerfile
+      args: {PACKAGE: vnstock-ml, EXTRAS: train}
+    image: vnstock/ml:dev
+    profiles: [jobs]
+    command: ["python", "-m", "vnstock_ml.predict"]
+    environment:
+      VNSTOCK_ENV: ${VNSTOCK_ENV:-dev}
+      MLFLOW_TRACKING_URI: http://mlflow:5000
+
+volumes:
+  mlflow-artifacts:

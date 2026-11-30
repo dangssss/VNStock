@@ -1,0 +1,25 @@
+apiVersion: vnstock/v1
+kind: Dataset
+metadata:
+  name: silver.sector_map
+  layer: silver
+  version: 1.0.0
+  owner: data-engineering
+  consumers: [data-analysis, data-science]
+  status: active
+  description: Bảng tham chiếu mã ↔ sàn ↔ ngành (SCD type 1, ghi đè mỗi lần tải).
+spec:
+  source: dnse_price_board
+  producer: pipelines/ingestion/sector_loader
+  storage: {system: hdfs-delta, location: /lake/silver/sector_map, write_mode: overwrite}
+  serving:
+    - {system: mongo, target: serving_batch.sectors, refresh: weekly}
+  primary_key: [symbol]
+  schema:
+    - {name: symbol, type: string, required: true, description: "Mã chứng khoán"}
+    - {name: exchange, type: string, required: true, description: "Sàn", allowed_values: [HOSE, HNX, UPCOM]}
+    - {name: sector, type: string, required: true, description: "Ngành cấp 1"}
+    - {name: sub_sector, type: string, description: "Ngành cấp 2"}
+    - {name: updated_at, type: timestamp, required: true, description: "Lần tải gần nhất"}
+  sla: {freshness: P8D}
+  retention: {lake: forever}

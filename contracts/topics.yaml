@@ -1,0 +1,71 @@
+apiVersion: vnstock/v1
+kind: TopicRegistry
+metadata:
+  name: topics
+  version: 1.0.0
+  owner: data-engineering
+  consumers: [data-analysis, data-science]
+  status: active
+  description: Danh bạ Kafka topic — topic nào chưa khai báo ở đây thì không được produce.
+spec:
+  naming: "<domain>.<entity>.v<MAJOR> — đổi schema không tương thích ⇒ topic mới .v<MAJOR+1>, chạy song song tối thiểu 2 tuần"
+  defaults:
+    partitions: 3
+    replication: 1
+    retention: P7D
+  topics:
+    - name: dnse.tick.v1
+      dataset: bronze.dnse_tick
+      key: symbol
+      producer: pipelines/ingestion/producer_dnse
+      consumers: [pipelines/speed/streaming, pipelines/batch/sinks/hdfs_sink, pipelines/batch/sinks/es_sink]
+      description: Khớp lệnh realtime (DNSE T="t").
+    - name: dnse.quote.v1
+      dataset: bronze.dnse_quote
+      key: symbol
+      producer: pipelines/ingestion/producer_dnse
+      consumers: [pipelines/batch/sinks/hdfs_sink]
+      description: Bước giá mua/bán (DNSE T="q").
+    - name: dnse.index.v1
+      dataset: bronze.dnse_index
+      key: index_name
+      producer: pipelines/ingestion/producer_dnse
+      consumers: [pipelines/speed/streaming, pipelines/batch/sinks/hdfs_sink]
+      description: Chỉ số thị trường VNINDEX, VN30, HNX… (DNSE T="mi").
+    - name: dnse.bars.v1
+      dataset: bronze.dnse_bars
+      key: symbol
+      producer: pipelines/ingestion/rest_ingest
+      consumers: [pipelines/batch/sinks/hdfs_sink]
+      description: Nến OHLC từ REST (snapshot + lịch sử + backfill).
+    - name: news.raw.v1
+      dataset: bronze.news_raw
+      key: article_id
+      producer: pipelines/ingestion/news_crawler
+      consumers: [pipelines/batch/enrichment/news_processor, pipelines/batch/sinks/hdfs_sink]
+      description: Bài viết thô từ DNSE Senses.
+    - name: news.tagged.v1
+      dataset: silver.news_tagged
+      key: article_id
+      producer: pipelines/batch/enrichment/news_processor
+      consumers: [pipelines/batch/sinks/es_sink, pipelines/speed/streaming]
+      description: Bài viết đã gắn mã + chủ đề.
+    - name: ml.predictions.v1
+      dataset: gold.price_predictions
+      key: symbol
+      producer: pipelines/ml/predict
+      consumers: [services/api, pipelines/speed/streaming]
+      description: Điểm dự báo biến động giá/ngành do DS publish (batch prediction).
+    - name: alerts.fired.v1
+      key: symbol
+      partitions: 1
+      producer: pipelines/speed/streaming
+      consumers: [services/notifier]
+      description: Cảnh báo đã kích hoạt, theo luật trong contracts/rules/alerts/.
+    - name: ops.deadletter.v1
+      key: source_topic
+      partitions: 1
+      retention: P30D
+      producer: "*"
+      consumers: [services/notifier]
+      description: Message lỗi parse/validate — kèm source_topic, error, payload gốc. Báo #stock-ops.

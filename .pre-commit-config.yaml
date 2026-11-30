@@ -1,0 +1,48 @@
+# make setup cài hook này. Chạy tay: uv run pre-commit run --all-files
+repos:
+  - repo: https://github.com/pre-commit/pre-commit-hooks
+    rev: v5.0.0
+    hooks:
+      - id: trailing-whitespace
+        exclude: \.md$
+      - id: end-of-file-fixer
+      - id: check-yaml
+        args: [--allow-multiple-documents]
+        exclude: ^infra/compose/   # YAML anchors/merge keys
+      - id: check-json
+      - id: check-toml
+      - id: check-merge-conflict
+      - id: detect-private-key
+      - id: check-added-large-files
+        args: [--maxkb=1024]          # dữ liệu → DVC, không vào Git
+        exclude: ^docs/03-architecture/diagrams/
+
+  - repo: local
+    hooks:
+      - id: ruff-check
+        name: ruff check
+        entry: uv run ruff check --fix
+        language: system
+        types: [python]
+      - id: ruff-format
+        name: ruff format
+        entry: uv run ruff format
+        language: system
+        types: [python]
+      - id: contracts
+        name: validate contracts
+        entry: uv run vnstock-contracts validate
+        language: system
+        pass_filenames: false
+        files: ^contracts/
+      - id: no-env-file
+        name: block .env
+        entry: .env files must not be committed
+        language: fail
+        files: (^|/)\.env(\..+)?$
+        exclude: \.env\.example$
+      - id: nbstripout
+        name: strip notebook outputs
+        entry: uv run nbstripout
+        language: system
+        files: \.ipynb$

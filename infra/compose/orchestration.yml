@@ -1,0 +1,32 @@
+# Airflow 3 standalone (api-server + scheduler + dag-processor + triggerer, LocalExecutor) — đủ cho dev/team.
+# DAG ở pipelines/orchestration/dags (mount read-only, sửa file là Airflow tự nạp). Profile: orchestration
+# Đăng nhập: user/mật khẩu do `airflow standalone` sinh lần đầu, xem: make airflow-password
+services:
+  airflow:
+    image: ${AIRFLOW_IMAGE:-apache/airflow:3.4.0-python3.12}
+    profiles: [orchestration, all]
+    restart: unless-stopped
+    command: ["standalone"]
+    environment:
+      AIRFLOW__CORE__EXECUTOR: LocalExecutor
+      AIRFLOW__CORE__LOAD_EXAMPLES: "false"
+      AIRFLOW__CORE__DEFAULT_TIMEZONE: Asia/Ho_Chi_Minh
+      AIRFLOW__DATABASE__SQL_ALCHEMY_CONN: postgresql+psycopg2://${POSTGRES_USER:-vnstock}:${POSTGRES_PASSWORD}@postgres:5432/airflow
+      VNSTOCK_HOME: /opt/vnstock
+      VNSTOCK_ENV: ${VNSTOCK_ENV:-dev}
+    ports:
+      - "127.0.0.1:${AIRFLOW_PORT:-8088}:8080"
+    volumes:
+      - ./pipelines/orchestration/dags:/opt/airflow/dags:ro
+      - ./configs:/opt/vnstock/configs:ro
+      - ./contracts:/opt/vnstock/contracts:ro
+      - airflow-home:/opt/airflow
+      - /var/run/docker.sock:/var/run/docker.sock   # DockerOperator chạy job bằng image vnstock/spark, vnstock/batch
+    group_add: ["0"]                                # quyền đọc docker.sock (Docker Desktop: root group)
+    depends_on:
+      postgres: {condition: service_healthy}
+    deploy:
+      resources: {limits: {memory: 1536m}}
+
+volumes:
+  airflow-home:

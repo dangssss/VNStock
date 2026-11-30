@@ -1,0 +1,67 @@
+apiVersion: vnstock/v1
+kind: MetricSet
+metadata:
+  name: market
+  version: 1.0.0
+  owner: data-analysis
+  consumers: [data-engineering, data-science]
+  status: active
+  description: Chỉ số thị trường dùng chung cho dashboard, API và báo cáo — định nghĩa DUY NHẤT tại đây.
+spec:
+  dataset: gold.market_snapshot
+  metrics:
+    - name: advancers
+      label: Số mã tăng
+      description: Số mã có giá gần nhất > tham chiếu.
+      type: count
+      expression: "count_if(pct_change > 0)"
+      grain: [trade_date]
+      dimensions: [exchange, sector]
+      unit: mã
+      format: number
+      used_by: [services/app:Thị trường, services/api:/api/v1/market/insight]
+    - name: decliners
+      label: Số mã giảm
+      description: Số mã có giá gần nhất < tham chiếu.
+      type: count
+      expression: "count_if(pct_change < 0)"
+      grain: [trade_date]
+      dimensions: [exchange, sector]
+      unit: mã
+      format: number
+    - name: breadth_ratio
+      label: Độ rộng thị trường
+      description: Tỉ lệ mã tăng trên tổng số mã tăng + giảm (bỏ mã đứng giá).
+      type: ratio
+      expression: "count_if(pct_change > 0) / nullif(count_if(pct_change <> 0), 0)"
+      grain: [trade_date]
+      dimensions: [exchange, sector]
+      unit: ratio
+      format: percent
+    - name: total_value
+      label: Giá trị giao dịch
+      description: Tổng giá trị khớp trong phiên.
+      type: sum
+      expression: "sum(value_vnd)"
+      grain: [trade_date]
+      dimensions: [exchange, sector]
+      unit: VND
+      format: vnd
+    - name: volume_spike_count
+      label: Mã đột biến KL
+      description: Số mã có KL phiên ≥ 2 lần KL TB 20 phiên (đã chuẩn theo thời gian phiên).
+      type: count
+      expression: "count_if(volume_ratio >= 2)"
+      grain: [trade_date]
+      dimensions: [sector]
+      unit: mã
+      format: number
+    - name: top_gainers
+      label: Top tăng giá
+      description: Xếp hạng mã theo % tăng so với tham chiếu, chỉ mã có GT ≥ 1 tỷ.
+      type: rank
+      expression: "row_number() over (partition by trade_date order by pct_change desc)"
+      filter: "value_vnd >= 1e9"
+      grain: [trade_date]
+      unit: hạng
+      format: number

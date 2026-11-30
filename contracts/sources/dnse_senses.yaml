@@ -1,0 +1,19 @@
+apiVersion: vnstock/v1
+kind: Source
+metadata:
+  name: dnse_senses
+  version: 1.0.0
+  owner: data-engineering
+  status: active
+  description: DNSE Senses — tin tức theo mã và danh sách Top tìm kiếm (crawl HTML bằng Playwright).
+spec:
+  type: html
+  endpoint: https://senses.dnse.com.vn
+  auth:
+    method: none
+  schedule: "*/15 8-18 * * 1-5"
+  availability: 15 phút/lần 8–18h ngày GD, 60 phút/lần ngoài giờ
+  limits:
+    max_requests_per_minute: 30
+  emits: [bronze.news_raw]
+  terms: Tôn trọng robots.txt; chỉ lưu tiêu đề, tóm tắt, URL và thời điểm đăng.

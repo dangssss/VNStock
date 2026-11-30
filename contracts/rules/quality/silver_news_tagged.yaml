@@ -1,0 +1,22 @@
+apiVersion: vnstock/v1
+kind: QualityRuleSet
+metadata:
+  name: silver_news_tagged
+  version: 1.0.0
+  owner: data-engineering
+  consumers: [data-science]
+  status: active
+  description: Kiểm bài viết sau gắn nhãn — tỉ lệ bài có mã là chỉ số chất lượng tagger (mục tiêu ≥ 90% đúng).
+spec:
+  dataset: silver.news_tagged
+  run_on: schedule
+  on_failure: alert
+  checks:
+    - {name: keys_present, type: not_null, columns: [article_id, url, title], severity: error}
+    - {name: url_format, type: regex, columns: [url], params: {pattern: "^https?://"}, severity: error}
+    - name: tagged_ratio
+      type: expression
+      columns: [symbols]
+      params: {expr: "avg(case when size(symbols) > 0 then 1 else 0 end) >= 0.6", scope: daily}
+      severity: warn
+      description: Ít nhất 60% bài trong ngày gắn được ≥ 1 mã; thấp hơn → tagger có vấn đề.

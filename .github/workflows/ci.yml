@@ -1,0 +1,78 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    name: lint · contracts · test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+        with:
+          version: "0.13.1"
+          enable-cache: true
+      - name: Install workspace
+        run: uv sync --all-packages --frozen
+      - name: Lint
+        run: |
+          uv run ruff check .
+          uv run ruff format --check .
+      - name: Validate contracts
+        run: uv run vnstock-contracts validate
+      - name: Unit tests
+        run: uv run pytest -m "not integration"
+
+  compose:
+    name: docker compose config
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Validate every role profile
+        run: |
+          for p in "" "ingest" "lake batch search orchestration" "lake speed serving" "search serving" "lake ml" "all" "jobs lake ml" "ops share serving"; do
+            args=(); for x in $p; do args+=(--profile "$x"); done
+            echo "::group::profiles: ${p:-core}"
+            docker compose --env-file .env.example "${args[@]}" config --quiet
+            echo "::endgroup::"
+          done
+
+  images:
+    name: build images
+    runs-on: ubuntu-latest
+    needs: check
+    if: github.event_name == 'pull_request'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dorny/paths-filter@v3
+        id: changes
+        with:
+          filters: |
+            python:
+              - 'libs/**'
+              - 'pipelines/**'
+              - 'services/**'
+              - 'uv.lock'
+              - 'infra/docker/python-service.Dockerfile'
+            spark:
+              - 'pipelines/batch/**'
+              - 'pipelines/speed/**'
+              - 'infra/docker/spark.Dockerfile'
+              - 'configs/spark/**'
+      - uses: docker/setup-buildx-action@v3
+      - name: Build python-service (api)
+        if: steps.changes.outputs.python == 'true'
+        run: docker build -f infra/docker/python-service.Dockerfile --build-arg PACKAGE=vnstock-api -t vnstock/api:ci .
+      - name: Build spark
+        if: steps.changes.outputs.spark == 'true'
+        run: docker build -f infra/docker/spark.Dockerfile -t vnstock/spark:ci .

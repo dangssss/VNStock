@@ -1,0 +1,10 @@
+# Laptop của từng thành viên: chạy trong Docker network `vnstock` (make up-<role>).
+# Script chạy từ host (ngoài Docker) thì đặt VNSTOCK__KAFKA__BOOTSTRAP=127.0.0.1:9094 …
+kafka:
+  consumer:
+    max_poll_records: 200
+speed:
+  trigger_interval: 10 seconds
+logging:
+  level: DEBUG
+  format: console

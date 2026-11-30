@@ -1,0 +1,31 @@
+apiVersion: vnstock/v1
+kind: MetricSet
+metadata:
+  name: risk
+  version: 0.1.0
+  owner: data-science
+  consumers: [data-analysis]
+  status: draft
+  description: Chỉ số rủi ro/biến động — dùng làm feature ML và hiển thị trang Ngành.
+spec:
+  metrics:
+    - name: volatility_20d
+      label: Biến động 20 phiên
+      description: Độ lệch chuẩn log-return 20 phiên, annualised (× √252).
+      type: window
+      dataset: gold.bars_1d
+      expression: "stddev_samp(ln(close_vnd / lag(close_vnd) over w)) * sqrt(252) * 100"
+      window: "partition by symbol order by trade_date rows 19 preceding"
+      grain: [symbol, trade_date]
+      dimensions: [sector, exchange]
+      unit: "%"
+      format: percent
+    - name: sector_volatility_20d
+      label: Biến động ngành
+      description: Trung bình volatility_20d các mã trong ngành.
+      type: avg
+      dataset: gold.sector_volatility
+      expression: "avg(volatility_20d)"
+      grain: [sector, trade_date]
+      unit: "%"
+      format: percent

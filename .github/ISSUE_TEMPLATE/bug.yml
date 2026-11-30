@@ -1,0 +1,29 @@
+name: Bug
+description: Lỗi pipeline, dữ liệu sai, dashboard sai số liệu
+title: "[bug] "
+labels: ["bug"]
+body:
+  - type: dropdown
+    id: kind
+    attributes:
+      label: Loại
+      options: [pipeline lỗi/dừng, dữ liệu sai/thiếu, API/dashboard, hạ tầng Docker, khác]
+    validations: {required: true}
+  - type: input
+    id: where
+    attributes:
+      label: Service / dataset / trang
+      placeholder: producer-dnse · silver.tick · trang Thị trường
+    validations: {required: true}
+  - type: textarea
+    id: what
+    attributes:
+      label: Hiện tượng, kỳ vọng, cách tái hiện
+      description: Dán log (đã xoá secret), câu truy vấn, ảnh chụp.
+    validations: {required: true}
+  - type: dropdown
+    id: severity
+    attributes:
+      label: Mức độ
+      options: ["S1 — mất dữ liệu / dừng trong giờ GD", "S2 — sai số liệu hiển thị", "S3 — khác"]
+    validations: {required: true}

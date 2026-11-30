@@ -1,0 +1,27 @@
+apiVersion: vnstock/v1
+kind: Dataset
+metadata:
+  name: bronze.dnse_index
+  layer: bronze
+  version: 1.0.0
+  owner: data-engineering
+  consumers: [data-analysis, data-science]
+  status: active
+  description: Giá trị chỉ số thị trường (VNINDEX, VN30, HNX, HNX30, UPCOM) thô từ DNSE.
+spec:
+  source: dnse_websocket
+  topic: dnse.index.v1
+  producer: pipelines/ingestion/producer_dnse
+  storage: {system: hdfs-delta, location: /lake/bronze/dnse_index, partition_by: [trade_date], write_mode: append}
+  primary_key: [event_id]
+  allow_extra_fields: true
+  schema:
+    - {name: event_id, type: string, required: true, description: "SHA1 nội dung message"}
+    - {name: index_name, type: string, required: true, description: "Tên chỉ số (indexName)", example: VNINDEX}
+    - {name: valueIndexes, type: double, required: true, description: "Giá trị chỉ số", unit: "điểm"}
+    - {name: changedRatio, type: double, description: "% thay đổi so với tham chiếu", unit: "%"}
+    - {name: transactTime, type: timestamp, required: true, description: "Thời điểm tính chỉ số"}
+    - {name: ingest_time, type: timestamp, required: true, description: "Thời điểm producer nhận"}
+    - {name: trade_date, type: date, required: true, description: "Ngày giao dịch — partition"}
+  sla: {freshness: PT5S}
+  retention: {lake: forever, kafka: P7D}

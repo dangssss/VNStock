@@ -1,0 +1,152 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "vnstock://meta/Source",
+  "title": "VNStock Source contract",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "apiVersion",
+    "kind",
+    "metadata",
+    "spec"
+  ],
+  "properties": {
+    "apiVersion": {
+      "const": "vnstock/v1"
+    },
+    "kind": {
+      "const": "Source"
+    },
+    "metadata": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "name",
+        "version",
+        "owner",
+        "status",
+        "description"
+      ],
+      "properties": {
+        "name": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9_]*(\\.[a-z][a-z0-9_]*)?$"
+        },
+        "version": {
+          "type": "string",
+          "pattern": "^\\d+\\.\\d+\\.\\d+$",
+          "description": "SemVer: MAJOR = breaking change"
+        },
+        "owner": {
+          "enum": [
+            "data-engineering",
+            "data-analysis",
+            "data-science"
+          ]
+        },
+        "consumers": {
+          "type": "array",
+          "items": {
+            "enum": [
+              "data-engineering",
+              "data-analysis",
+              "data-science"
+            ]
+          },
+          "uniqueItems": true
+        },
+        "status": {
+          "enum": [
+            "draft",
+            "active",
+            "deprecated"
+          ]
+        },
+        "description": {
+          "type": "string",
+          "minLength": 10
+        },
+        "tags": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "spec": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "type",
+        "endpoint",
+        "auth",
+        "emits"
+      ],
+      "properties": {
+        "type": {
+          "enum": [
+            "websocket",
+            "rest",
+            "html",
+            "file"
+          ]
+        },
+        "endpoint": {
+          "type": "string"
+        },
+        "docs": {
+          "type": "string"
+        },
+        "auth": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "method"
+          ],
+          "properties": {
+            "method": {
+              "enum": [
+                "none",
+                "hmac",
+                "api_key",
+                "cookie"
+              ]
+            },
+            "secret_env": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          }
+        },
+        "schedule": {
+          "type": "string",
+          "description": "cron hoặc 'stream'"
+        },
+        "availability": {
+          "type": "string"
+        },
+        "limits": {
+          "type": "object"
+        },
+        "emits": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "known_quirks": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "terms": {
+          "type": "string"
+        }
+      }
+    }
+  }
+}

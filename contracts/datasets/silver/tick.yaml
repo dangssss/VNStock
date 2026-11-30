@@ -1,0 +1,35 @@
+apiVersion: vnstock/v1
+kind: Dataset
+metadata:
+  name: silver.tick
+  layer: silver
+  version: 1.0.0
+  owner: data-engineering
+  consumers: [data-analysis, data-science]
+  status: active
+  description: Khớp lệnh đã khử trùng, quy đổi đơn vị chuẩn (VND, cổ phiếu) và gắn giá tham chiếu.
+spec:
+  upstream: [bronze.dnse_tick, silver.sector_map]
+  producer: pipelines/speed/streaming   # Spark Structured Streaming ghi Delta, batch job dùng lại cùng transform
+  storage: {system: hdfs-delta, location: /lake/silver/tick, partition_by: [trade_date], write_mode: merge}
+  serving:
+    - {system: mongo, target: serving_rt.tick, refresh: "stream, TTL 7 ngày"}
+  primary_key: [event_id]
+  schema:
+    - {name: event_id, type: string, required: true, description: "Kế thừa từ bronze"}
+    - {name: symbol, type: string, required: true, description: "Mã chứng khoán"}
+    - {name: exchange, type: string, description: "Sàn", allowed_values: [HOSE, HNX, UPCOM]}
+    - {name: sector, type: string, description: "Ngành (từ silver.sector_map)"}
+    - {name: ts, type: timestamp, required: true, description: "Thời điểm khớp (UTC)"}
+    - {name: trade_date, type: date, required: true, description: "Ngày giao dịch (giờ VN) — partition"}
+    - {name: match_price_vnd, type: long, required: true, description: "Giá khớp", unit: "VND"}
+    - {name: match_volume_shares, type: long, description: "KL khớp", unit: "CP"}
+    - {name: total_volume_shares, type: long, description: "Tổng KL lũy kế trong phiên", unit: "CP"}
+    - {name: total_value_vnd, type: long, description: "Tổng GT lũy kế trong phiên", unit: "VND"}
+    - {name: ref_price_vnd, type: long, description: "Giá tham chiếu", unit: "VND"}
+    - {name: ceiling_price_vnd, type: long, description: "Giá trần", unit: "VND"}
+    - {name: floor_price_vnd, type: long, description: "Giá sàn", unit: "VND"}
+    - {name: pct_change, type: double, description: "(giá khớp / tham chiếu − 1) × 100", unit: "%"}
+    - {name: ingest_time, type: timestamp, required: true, description: "Thời điểm producer nhận"}
+  sla: {freshness: PT10S, latency_p95: PT3S}
+  retention: {lake: forever, serving: P7D}

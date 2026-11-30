@@ -1,0 +1,32 @@
+apiVersion: vnstock/v1
+kind: Dataset
+metadata:
+  name: gold.bars_1d
+  layer: gold
+  version: 1.0.0
+  owner: data-engineering
+  consumers: [data-analysis, data-science]
+  status: active
+  description: Nến ngày chuẩn hoá (VND, CP) toàn thị trường — bản duy nhất cho mọi phân tích và feature theo ngày.
+spec:
+  upstream: [bronze.dnse_bars, silver.sector_map]
+  producer: pipelines/batch/jobs/bars
+  storage: {system: hdfs-delta, location: /lake/gold/bars_1d, partition_by: [year], write_mode: merge}
+  serving:
+    - {system: parquet, target: /lake/exports/gold/bars_1d, refresh: "daily 15:30"}
+  primary_key: [symbol, trade_date]
+  schema:
+    - {name: symbol, type: string, required: true, description: "Mã"}
+    - {name: trade_date, type: date, required: true, description: "Ngày giao dịch"}
+    - {name: year, type: int, required: true, description: "Năm — partition"}
+    - {name: exchange, type: string, description: "Sàn"}
+    - {name: sector, type: string, description: "Ngành"}
+    - {name: open_vnd, type: long, required: true, description: "Giá mở", unit: VND}
+    - {name: high_vnd, type: long, required: true, description: "Giá cao", unit: VND}
+    - {name: low_vnd, type: long, required: true, description: "Giá thấp", unit: VND}
+    - {name: close_vnd, type: long, required: true, description: "Giá đóng", unit: VND}
+    - {name: volume_shares, type: long, required: true, description: "Khối lượng", unit: CP}
+    - {name: value_vnd, type: long, description: "Giá trị ≈ close × volume", unit: VND}
+    - {name: pct_change, type: double, description: "% so với phiên trước", unit: "%"}
+  sla: {freshness: P1D}
+  retention: {lake: forever}

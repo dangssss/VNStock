@@ -1,0 +1,25 @@
+apiVersion: vnstock/v1
+kind: Dataset
+metadata:
+  name: gold.sector_volatility
+  layer: gold
+  version: 1.0.0
+  owner: data-analysis
+  consumers: [data-science]
+  status: draft
+  description: Biến động (volatility) theo mã và theo ngành, cửa sổ 20 phiên — đầu vào feature cho ml-trainer.
+spec:
+  upstream: [gold.bars_1d]
+  producer: pipelines/batch/jobs/volatility
+  storage: {system: hdfs-delta, location: /lake/gold/sector_volatility, partition_by: [trade_date], write_mode: overwrite}
+  serving:
+    - {system: parquet, target: /lake/exports/gold/sector_volatility, refresh: daily}
+  primary_key: [sector, trade_date]
+  schema:
+    - {name: sector, type: string, required: true, description: "Ngành"}
+    - {name: trade_date, type: date, required: true, description: "Ngày giao dịch"}
+    - {name: n_symbols, type: int, required: true, description: "Số mã trong ngành có dữ liệu"}
+    - {name: volatility_20d, type: double, required: true, description: "Độ lệch chuẩn log-return 20 phiên, annualised", unit: "%"}
+    - {name: return_20d, type: double, description: "Lợi suất 20 phiên trung bình ngành", unit: "%"}
+  sla: {freshness: P1D}
+  retention: {lake: forever}

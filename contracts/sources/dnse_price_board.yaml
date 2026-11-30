@@ -1,0 +1,16 @@
+apiVersion: vnstock/v1
+kind: Source
+metadata:
+  name: dnse_price_board
+  version: 1.0.0
+  owner: data-engineering
+  status: active
+  description: Bảng giá DNSE — ánh xạ mã ↔ ngành (sector mapping), tải định kỳ làm dữ liệu tham chiếu.
+spec:
+  type: html
+  endpoint: https://banggia.dnse.com.vn
+  auth:
+    method: none
+  schedule: "0 7 * * 1"
+  availability: Cập nhật hàng tuần (thứ Hai 07:00)
+  emits: [silver.sector_map]

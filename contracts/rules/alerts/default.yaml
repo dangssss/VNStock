@@ -1,0 +1,29 @@
+apiVersion: vnstock/v1
+kind: AlertRuleSet
+metadata:
+  name: default
+  version: 1.0.0
+  owner: data-analysis
+  consumers: [data-engineering]
+  status: active
+  description: Luật cảnh báo mặc định áp cho mọi watchlist. Luật riêng của user nằm ở Mongo app.alert_rules.
+spec:
+  inputs: [silver.tick, silver.news_tagged, gold.price_predictions]
+  defaults:
+    cooldown_min: 30
+    quiet_hours: "22:00-07:00"
+    group_window_s: 60
+    max_msgs_per_s: 1
+  rules:
+    - {name: pct_change_5, type: pct_change, threshold: 5, scope: watchlist, severity: warning, channel: [slack_alerts, dashboard],
+       description: "Giá thay đổi ≥ ±5% so với tham chiếu"}
+    - {name: hit_ceiling_floor, type: pct_change, threshold: 6.9, scope: watchlist, severity: critical, channel: [slack_alerts, dashboard],
+       description: "Chạm/gần trần-sàn HOSE"}
+    - {name: fast_move_2_in_5m, type: fast_move, threshold: 2, window: PT5M, cooldown_min: 15, scope: watchlist, severity: warning,
+       channel: [slack_alerts, dashboard], description: "Biến động ≥ 2% trong 5 phút"}
+    - {name: volume_spike_2x, type: volume_spike, threshold: 2, scope: watchlist, severity: info, channel: [dashboard],
+       description: "KL ≥ 2× TB 20 phiên (chuẩn theo thời gian phiên)"}
+    - {name: news_on_watchlist, type: news_mention, scope: watchlist, severity: info, channel: [slack_alerts, dashboard],
+       description: "Có bài viết mới nhắc tới mã trong watchlist"}
+    - {name: ml_high_volatility, type: ml_signal, threshold: 0.8, scope: watchlist, severity: info, channel: [dashboard], enabled: false,
+       description: "Model dự báo biến động cao (score ≥ 0.8) — bật khi model đạt tiêu chí champion"}

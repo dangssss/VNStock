@@ -1,0 +1,31 @@
+apiVersion: vnstock/v1
+kind: Dataset
+metadata:
+  name: silver.news_tagged
+  layer: silver
+  version: 1.0.0
+  owner: data-engineering
+  consumers: [data-analysis, data-science]
+  status: active
+  description: Bài viết đã gắn mã cổ phiếu và chủ đề, dùng cho tìm kiếm, cảnh báo tin và feature NLP.
+spec:
+  upstream: [bronze.news_raw]
+  topic: news.tagged.v1
+  producer: pipelines/batch/enrichment/news_processor
+  storage: {system: hdfs-delta, location: /lake/silver/news_tagged, partition_by: [crawl_date], write_mode: merge}
+  serving:
+    - {system: elasticsearch, target: vnstock-news, refresh: stream}
+    - {system: mongo, target: serving_rt.news, refresh: stream}
+  primary_key: [article_id]
+  schema:
+    - {name: article_id, type: string, required: true, description: "Kế thừa từ bronze"}
+    - {name: url, type: string, required: true, description: "URL bài gốc"}
+    - {name: title, type: string, required: true, description: "Tiêu đề"}
+    - {name: summary, type: string, description: "Tóm tắt"}
+    - {name: published_at, type: timestamp, description: "Thời điểm đăng"}
+    - {name: symbols, type: "array<string>", required: true, description: "Mã được nhắc tới (có thể rỗng)"}
+    - {name: topics, type: "array<string>", required: true, description: "Chủ đề: kqkd, co_tuc, dhcd, m_a, phap_ly…"}
+    - {name: tagger_version, type: string, required: true, description: "Phiên bản bộ gắn nhãn (rule/model)"}
+    - {name: crawl_date, type: date, required: true, description: "Ngày crawl — partition"}
+  sla: {freshness: PT10M}
+  retention: {lake: forever, kafka: P7D}

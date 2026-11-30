@@ -1,0 +1,27 @@
+apiVersion: vnstock/v1
+kind: Dataset
+metadata:
+  name: bronze.dnse_quote
+  layer: bronze
+  version: 1.0.0
+  owner: data-engineering
+  consumers: [data-science]
+  status: active
+  description: Bước giá mua/bán (order book top-N) thô từ DNSE WebSocket.
+spec:
+  source: dnse_websocket
+  topic: dnse.quote.v1
+  producer: pipelines/ingestion/producer_dnse
+  storage: {system: hdfs-delta, location: /lake/bronze/dnse_quote, partition_by: [trade_date], write_mode: append}
+  primary_key: [event_id]
+  allow_extra_fields: true
+  schema:
+    - {name: event_id, type: string, required: true, description: "SHA1 nội dung message"}
+    - {name: symbol, type: string, required: true, description: "Mã chứng khoán"}
+    - {name: bid, type: json, description: "Mảng {price, qtty} phía mua", unit: "nghìn VND / lô"}
+    - {name: offer, type: json, description: "Mảng {price, qtty} phía bán", unit: "nghìn VND / lô"}
+    - {name: time, type: timestamp, required: true, description: "Thời điểm cập nhật"}
+    - {name: ingest_time, type: timestamp, required: true, description: "Thời điểm producer nhận"}
+    - {name: trade_date, type: date, required: true, description: "Ngày giao dịch — partition"}
+  sla: {freshness: PT5S}
+  retention: {lake: forever, kafka: P7D}

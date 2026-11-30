@@ -1,0 +1,78 @@
+# MIGRATION — từ `archive/v1-poc` sang cấu trúc mới
+
+Code PoC v1 (M0–M5, chạy dữ liệu thật từ 25/11/2026) được giữ nguyên ở branch **`archive/v1-poc`** và tag **`v0.1-poc`**.
+`main` mới chỉ có khung; mỗi owner port module của mình qua PR (issue *Task*, ô "Port từ").
+
+```bash
+git show archive/v1-poc:pipeline/producer_dnse.py          # xem 1 file cũ
+git worktree add ../VNStock-v1 archive/v1-poc               # mở cả bản cũ bên cạnh (chạy lại stack v1 nếu cần)
+```
+
+Nguyên tắc khi port: **đổi chỗ + chuẩn hoá, chưa đổi hành vi** (trừ chỗ ghi "viết lại"). Thứ tự: contract → code → test → compose.
+
+## 1. Bản đồ code
+
+| File v1 | Đích mới | Owner | Sprint | Ghi chú | Trạng thái |
+|---|---|---|---|---|---|
+| `pipeline/config.py` | `configs/env/base.yaml` + `vnstock_common.settings` | DE-1 | S1 | env var → YAML; topic theo `contracts/topics.yaml` | ☐ |
+| `pipeline/retry.py`, `market_calendar.py` | `libs/vnstock-common` | DE-1 | S1 | dùng chung mọi package | ☐ |
+| `pipeline/producer_dnse.py`, `dnse_common.py`, `symbols.py` | `pipelines/ingestion/…/producer_dnse` | DE-1 | S1 | thêm `record_errors` + deadletter; topic `.v1` | ☐ |
+| `pipeline/dnse_rest.py`, `jobs.py` | `pipelines/ingestion/…/rest_ingest` | DE-1 | S1 | | ☐ |
+| `pipeline/crawler.py` | `pipelines/ingestion/…/news_crawler` | DE-1 | S1 | | ☐ |
+| `pipeline/corp_events.py` | `pipelines/ingestion/…/news_crawler` | DE-1 | S2 | **cần contract mới** `bronze.corp_events`, `bronze.business_results` | ☐ |
+| `pipeline/tools/fetch_sectors_dnse.py`, `data/sectors_dnse.csv` | `…/sector_loader` + `data/reference` (DVC) | DE-1 | S1 | | ☐ |
+| `pipeline/dev/mock_dnse_server.py` | `pipelines/ingestion/tests/fixtures/` | DE-1 | S1 | dùng cho integration test | ☐ |
+| `pipeline/sink_hdfs.py`, `webhdfs.py` | `pipelines/batch/…/sinks` (hdfs) | DE-2 | S2 | **viết lại**: ghi Delta bằng Spark/`deltalake` thay WebHDFS + Parquet | ☐ |
+| `pipeline/consumer_es.py` | `pipelines/batch/…/sinks` (es) | DE-2 | S2 | index `vnstock-*` | ☐ |
+| `pipeline/news_processor.py`, `news_tagging.py` | `pipelines/batch/…/enrichment` | DE-2 | S2 | thêm `tagger_version` | ☐ |
+| `batch/views.py`, `pipeline/analytics.py` | `pipelines/batch/…/jobs` | DE-2 + DA-1 | S2 | công thức → `contracts/metrics`; output gold Delta | ☐ |
+| `batch/scheduler.py` | `pipelines/orchestration/dags/` | DE-2 | S2 | Airflow DAG (ADR-0004) | ☐ |
+| `pipeline/tools/seed_master.py` | `pipelines/batch/…/jobs` (`backfill`) | DE-2 | S2 | chuyển `/lake/master` v1 → bronze Delta | ☐ |
+| `pipeline/speed_layer.py`, `consumer_mongo.py` | `pipelines/speed/…/streaming` | DE-3 | S3 | **viết lại** trên Spark Structured Streaming (ADR-0005) | ☐ |
+| `pipeline/alert_engine.py`, `alerts.py` | `pipelines/speed/…/alerts` | DE-3 + DA-1 | S3 | luật mặc định → `contracts/rules/alerts/default.yaml` | ☐ |
+| `pipeline/notifier.py`, `slack_notify.py` | `services/notifier` | DE-3 | S3 | thêm xử lý `ops.deadletter.v1` | ☐ |
+| `app/api/main.py` (34 endpoint) | `services/api` (router theo tag) | DE-3 | S3 | khai báo vào `contracts/api/openapi.yaml` trước | ☐ |
+| `pipeline/portfolio.py` | `services/api` (router portfolios) | DE-3 | S3 | | ☐ |
+| `app/ui/streamlit_app.py` (9 trang) | `services/app` (1 file/trang) | DA-1 | S3 | chỉ gọi API; chuẩn màu `docs/04-*` | ☐ |
+| `pipeline/tools/kibana_setup.py` | `infra/kibana/` (ndjson + script) | DE-1 | S3 | | ☐ |
+| `ops/load_sampler.py`, `load_report.py` | `infra/scripts/load/` | DE-1 | S3 | | ☐ |
+| `tests/test_*.py` | `tests/` cạnh package tương ứng | owner module | theo module | | ☐ |
+| — (mới) | `pipelines/ml/*`, `gold.sector_volatility`, `gold.price_predictions` | DS-1, DS-2 | S3–S4 | | ☐ |
+| `hadoop/*` | `infra/docker/hadoop/` | DE-1 | — | đã port | ☑ |
+| `ops/mongo-backup.sh` | `infra/scripts/mongo-backup.sh` | DE-1 | — | đã port, backup DB `app` | ☑ |
+| `docker-compose.yml`, `*/Dockerfile`, `requirements.txt` | `infra/compose/*`, `infra/docker/*`, `pyproject.toml` | DE-1 | — | đã dựng lại | ☑ |
+| `docs/architecture/*` | `docs/03-architecture/diagrams/` | — | — | đã chuyển; bỏ `build_diagram.py` (sinh bản cũ, sẽ ghi đè HLD v2 vẽ tay) | ☑ |
+
+## 2. Đổi tên
+
+**Kafka topic** (v1 → mới): `dnse.tick` → `dnse.tick.v1` · `dnse.quote` → `dnse.quote.v1` · `dnse.index` → `dnse.index.v1` ·
+`dnse.bars` → `dnse.bars.v1` · `news.raw` → `news.raw.v1` · `news.tagged` → `news.tagged.v1` · `alerts` → `alerts.fired.v1` ·
+`dnse-deadletter` → `ops.deadletter.v1`. Topic v1 khác (`dnse.secdef`, `dnse.foreign`, `dnse.expected`, `dnse.session`,
+`dnse.refs`, `dnse.instruments`, `corp.*`) cần contract trước khi port.
+
+**Mongo** (DB `market` v1 → 3 DB):
+
+| v1 | Mới |
+|---|---|
+| `tick`, `quote`, `market_index`, `rt_*` | `serving_rt.*` |
+| `batch_*`, `top_lists`, `daily_summary`, `sectors` | `serving_batch.*` |
+| `watchlists`, `alert_rules`, `alerts`, `portfolios` | `app.*` (**giữ dữ liệu**) |
+
+Chuyển dữ liệu người dùng (chạy 1 lần, từ bản backup v1):
+
+```bash
+docker compose exec mongo-backup mongorestore --uri="$MONGO_URI" --gzip --archive=/backups/<market-file>.archive.gz \
+  --nsInclude="market.watchlists" --nsInclude="market.alert_rules" --nsInclude="market.portfolios" \
+  --nsFrom="market.*" --nsTo="app.*"
+```
+
+**HDFS**: `/lake/master/<stream>/dt=…` (Parquet) → `/lake/bronze/<dataset>/trade_date=…` (Delta) bằng job `backfill`.
+
+## 3. Mốc
+
+| Sprint | Kết quả demo được |
+|---|---|
+| S1 | `make up-de-ingest`: tick thật → `dnse.tick.v1` có validate; tin → `news.raw.v1` |
+| S2 | bronze/silver/gold Delta trên HDFS; Airflow chạy `vnstock_batch_daily`; DQ pass |
+| S3 | Streaming → `serving_rt`; API v1 đủ endpoint; Streamlit 9 trang; cảnh báo Slack |
+| S4 | MLflow champion; `ml.predictions.v1`; trang Dự báo; tag `v1.0.0` |

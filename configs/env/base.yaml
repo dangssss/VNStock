@@ -1,0 +1,82 @@
+# Cấu hình runtime dùng chung mọi môi trường. KHÔNG đặt secret ở đây (secret → .env).
+# Ghi đè theo môi trường: configs/env/<VNSTOCK_ENV>.yaml; ghi đè tạm thời: VNSTOCK__KAFKA__BOOTSTRAP=...
+project: vnstock
+timezone: Asia/Ho_Chi_Minh
+
+market:
+  sessions:                       # giờ khớp lệnh liên tục + ATO/ATC (HOSE)
+    morning: "09:00-11:30"
+    afternoon: "13:00-14:45"
+    atc: "14:45-15:00"
+  baskets: [VN30]
+  indexes: [VNINDEX, VN30, HNX, HNX30, UPCOM]
+  extra_symbols: []
+
+kafka:
+  bootstrap: kafka:29092
+  client_id_prefix: vnstock
+  consumer:
+    auto_offset_reset: earliest
+    enable_auto_commit: false     # commit SAU khi ghi xong (at-least-once)
+    max_poll_records: 500
+  producer:
+    acks: all
+    linger_ms: 20
+    compression: zstd
+
+lake:
+  uri: hdfs://namenode:8020
+  root: /lake
+  layers:
+    bronze: /lake/bronze
+    silver: /lake/silver
+    gold: /lake/gold
+  checkpoints: /lake/_checkpoints
+  exports: /lake/exports          # Parquet cho DA/DS đọc bằng DuckDB/pandas
+
+serving:
+  mongo:
+    uri_env: MONGO_URI            # tên biến môi trường chứa URI (secret)
+    databases:
+      realtime: serving_rt
+      batch: serving_batch
+      app: app
+  elasticsearch:
+    url: http://elasticsearch:9200
+    index_prefix: vnstock-
+  api:
+    base_url: http://api:8000
+
+speed:
+  trigger_interval: 5 seconds
+  watermark: 30 seconds
+  rt_ttl_days: 7
+
+batch:
+  timezone: Asia/Ho_Chi_Minh
+  schedules:                      # cron — Airflow DAG đọc từ đây
+    market_snapshot: "*/6 9-15 * * 1-5"
+    bars_daily: "30 15 * * 1-5"
+    stats: "0 16 * * 1-5"
+    volatility: "15 16 * * 1-5"
+    compact_lake: "0 2 * * 6"
+    quality_daily: "45 16 * * 1-5"
+
+ml:
+  tracking_uri: http://mlflow:5000
+  registry:
+    volatility_model: vnstock-volatility
+    champion_alias: champion
+  prediction:
+    horizon_days: 5
+    schedule: "30 16 * * 1-5"
+
+alerts:
+  rules_path: contracts/rules/alerts
+  slack:
+    alerts_webhook_env: SLACK_WEBHOOK_ALERTS
+    ops_webhook_env: SLACK_WEBHOOK_OPS
+
+logging:
+  level: INFO
+  format: json

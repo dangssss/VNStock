@@ -1,0 +1,99 @@
+# Pipeline services theo lớp Lambda (HLD v2). Mỗi service = 1 module `python -m vnstock_<pkg>.<module>`.
+# Profiles: ingest | speed | batch | jobs (chạy 1 lần qua `make job J=<service>`) | all
+# Service nào in "chưa migrate" rồi thoát mã 2 → module đó chưa port từ archive/v1-poc (xem MIGRATION.md).
+x-py: &py
+  restart: unless-stopped
+  env_file: [{path: .env, required: false}]
+  environment: &py-env
+    VNSTOCK_ENV: ${VNSTOCK_ENV:-dev}
+    MONGO_URI: mongodb://${MONGO_ROOT_USER:-root}:${MONGO_ROOT_PASSWORD}@mongo:27017/?authSource=admin
+  stop_grace_period: 30s
+  depends_on:
+    kafka: {condition: service_healthy}
+
+x-build-ingestion: &build-ingestion
+  context: .
+  dockerfile: infra/docker/python-service.Dockerfile
+  args: {PACKAGE: vnstock-ingestion}
+
+x-build-batch: &build-batch
+  context: .
+  dockerfile: infra/docker/python-service.Dockerfile
+  args: {PACKAGE: vnstock-batch}
+
+services:
+  # ── Ingestion layer ────────────────────────────────────────────────
+  producer-dnse:
+    <<: *py
+    build: *build-ingestion
+    image: vnstock/ingestion:dev
+    profiles: [ingest, all]
+    command: ["python", "-m", "vnstock_ingestion.producer_dnse"]
+
+  rest-ingest:
+    <<: *py
+    image: vnstock/ingestion:dev
+    profiles: [ingest, all]
+    command: ["python", "-m", "vnstock_ingestion.rest_ingest"]
+    depends_on:
+      kafka: {condition: service_healthy}
+      producer-dnse: {condition: service_started}   # dùng chung image vnstock/ingestion do producer-dnse build
+
+  news-crawler:
+    <<: *py
+    build: {context: ., dockerfile: infra/docker/crawler.Dockerfile}
+    image: vnstock/crawler:dev
+    profiles: [ingest, all]
+    shm_size: 512m
+
+  sector-loader:
+    <<: *py
+    image: vnstock/ingestion:dev
+    profiles: [jobs]
+    restart: "no"
+    command: ["python", "-m", "vnstock_ingestion.sector_loader"]
+
+  # ── Speed layer (Spark Structured Streaming) ───────────────────────
+  spark-streaming:
+    image: vnstock/spark:dev
+    profiles: [speed, all]
+    restart: unless-stopped
+    environment:
+      <<: *py-env
+    command: ["spark-submit", "--master", "spark://spark-master:7077",
+              "--conf", "spark.driver.host=spark-streaming",
+              "/opt/venv/lib/python3.12/site-packages/vnstock_speed/streaming/__main__.py"]
+    depends_on:
+      kafka: {condition: service_healthy}
+      spark-master: {condition: service_started}
+      namenode: {condition: service_healthy}
+
+  # ── Batch layer: sinks + enrichment (Spark jobs do Airflow kích hoạt) ──
+  hdfs-sink:
+    <<: *py
+    build: *build-batch
+    image: vnstock/batch:dev
+    profiles: [batch, all]
+    command: ["python", "-m", "vnstock_batch.sinks", "hdfs"]
+    depends_on:
+      kafka: {condition: service_healthy}
+      namenode: {condition: service_healthy}
+
+  es-sink:
+    <<: *py
+    image: vnstock/batch:dev
+    profiles: [batch, all]
+    command: ["python", "-m", "vnstock_batch.sinks", "es"]
+    depends_on:
+      kafka: {condition: service_healthy}
+      elasticsearch: {condition: service_healthy}
+      hdfs-sink: {condition: service_started}
+
+  news-processor:
+    <<: *py
+    image: vnstock/batch:dev
+    profiles: [batch, all]
+    command: ["python", "-m", "vnstock_batch.enrichment"]
+    depends_on:
+      kafka: {condition: service_healthy}
+      hdfs-sink: {condition: service_started}

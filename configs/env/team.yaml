@@ -1,0 +1,10 @@
+# Máy chủ dùng chung của team (chạy đủ stack 24/7 trong giờ GD, đo tải, demo).
+# Thành viên kết nối từ xa qua tunnel/VPN — KHÔNG mở cổng ra Internet.
+market:
+  baskets: [VN30, VN100]
+kafka:
+  consumer:
+    max_poll_records: 1000
+logging:
+  level: INFO
+  format: json

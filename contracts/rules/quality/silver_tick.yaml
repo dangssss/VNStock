@@ -1,0 +1,30 @@
+apiVersion: vnstock/v1
+kind: QualityRuleSet
+metadata:
+  name: silver_tick
+  version: 1.0.0
+  owner: data-engineering
+  consumers: [data-analysis, data-science]
+  status: active
+  description: Kiểm chất lượng khớp lệnh sau chuẩn hoá — chạy mỗi micro-batch và kiểm tổng cuối phiên.
+spec:
+  dataset: silver.tick
+  run_on: both
+  on_failure: quarantine   # bản ghi lỗi → ops.deadletter.v1, không chặn stream
+  checks:
+    - {name: keys_present, type: not_null, columns: [event_id, symbol, ts, match_price_vnd], severity: error}
+    - {name: event_unique, type: unique, columns: [event_id], severity: error}
+    - name: price_within_band
+      type: expression
+      columns: [match_price_vnd, floor_price_vnd, ceiling_price_vnd]
+      params: {expr: "floor_price_vnd is null or match_price_vnd between floor_price_vnd and ceiling_price_vnd"}
+      severity: error
+      description: Giá khớp phải nằm trong biên độ trần/sàn của ngày.
+    - {name: volume_positive, type: range, columns: [match_volume_shares], params: {min: 1}, severity: warn}
+    - {name: exchange_known, type: accepted_values, columns: [exchange], params: {values: [HOSE, HNX, UPCOM]}, severity: warn}
+    - name: fresh_in_session
+      type: freshness
+      columns: [ts]
+      params: {max_delay: PT60S, only_during: "09:00-11:30,13:00-14:45 Mon-Fri"}
+      severity: error
+      description: Trong giờ khớp lệnh liên tục, tick mới nhất không được cũ hơn 60 giây.

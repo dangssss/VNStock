@@ -1,0 +1,64 @@
+# VNStock
+
+Theo dõi và cảnh báo thị trường chứng khoán Việt Nam theo **kiến trúc Lambda**, có lớp **ML** dự báo biến động.
+Dữ liệu lấy từ DNSE (WebSocket, REST, Senses).
+
+> Thông tin tham khảo, **không phải khuyến nghị đầu tư**.
+
+![HLD v2](docs/03-architecture/diagrams/solution-architecture.png)
+
+## Stack
+
+| Lớp | Công nghệ |
+|---|---|
+| Ingestion | Python collectors → **Kafka 4.3** (KRaft), topic khai báo trong `contracts/topics.yaml` |
+| Speed layer | **Spark 4.2 Structured Streaming** → Delta `silver.tick` + Mongo `serving_rt` + cảnh báo |
+| Batch layer | **HDFS 3.4 + Delta Lake 4.4** (bronze/silver/gold) · Spark batch · **Airflow 3.4** |
+| Serving | MongoDB 9 · Elasticsearch/Kibana 8.19 · **FastAPI** |
+| ML | **MLflow 3.18** (tracking + registry) · **DVC** (remote dùng chung) |
+| Output | **Streamlit** · Slack (#stock-alerts, #stock-ops) · Kibana (admin) |
+| Tooling | **uv** workspace · ruff · pytest · pre-commit · GitHub Actions · Docker Compose theo profile role |
+
+## Cấu trúc repo
+
+```
+.
+├── contracts/            # Hợp đồng dữ liệu (YAML): sources, datasets (bronze/silver/gold), metrics, rules, topics, api
+├── configs/              # Cấu hình runtime theo môi trường (dev, team), Spark, logging — không có secret
+├── docs/
+│   ├── 01-problem-framing/          # bài toán, persona, phạm vi, chỉ số thành công
+│   ├── 02-data-layer/               # medallion, đặt tên, retention, DQ, data catalog (sinh tự động)
+│   ├── 03-architecture/             # HLD v2, ánh xạ thành phần → code, ADR
+│   ├── 04-visualization-management/ # công cụ, vòng đời dashboard, chuẩn trình bày, catalog
+│   └── team/                        # vai trò, quy ước làm việc, onboarding
+├── infra/                # compose (theo lớp/profile), Dockerfiles, script vận hành
+├── pipelines/
+│   ├── ingestion/        # producer_dnse, rest_ingest, news_crawler, sector_loader
+│   ├── speed/            # streaming (Spark), alerts
+│   ├── batch/            # sinks, enrichment, jobs (Spark), quality
+│   ├── ml/               # features, train, predict
+│   └── orchestration/    # Airflow DAGs
+├── services/             # api (FastAPI), app (Streamlit), notifier (Slack)
+├── libs/vnstock-common/  # thư viện chung: nạp/kiểm contract, settings
+├── notebooks/            # da/, ds/ — khám phá (output bị strip)
+├── data/                 # dữ liệu DVC (chỉ file .dvc trong Git)
+├── tests/                # test tích hợp xuyên module
+├── Makefile · docker-compose.yml · pyproject.toml · uv.lock
+└── MIGRATION.md          # bản đồ port code từ archive/v1-poc
+```
+
+## Bắt đầu
+
+```bash
+make setup            # uv + Python 3.12 + workspace + pre-commit; tạo .env
+make check            # lint + validate contracts + test
+make help             # mọi lệnh
+make up-<role>        # de-ingest | de-lake | de-speed | da | ds | all
+```
+
+Chi tiết: [onboarding](docs/team/onboarding.md) · [quy ước làm việc](docs/team/working-agreement.md) ·
+[vai trò](docs/team/roles-and-ownership.md) · [contracts](contracts/README.md) · [CONTRIBUTING](CONTRIBUTING.md)
+
+## Trạng thái
+
+Khung v2 (30/11/2026). Code PoC v1 ở branch `archive/v1-poc` (tag `v0.1-poc`) — đang port theo [MIGRATION.md](MIGRATION.md).

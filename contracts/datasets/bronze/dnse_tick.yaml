@@ -1,0 +1,40 @@
+apiVersion: vnstock/v1
+kind: Dataset
+metadata:
+  name: bronze.dnse_tick
+  layer: bronze
+  version: 1.0.0
+  owner: data-engineering
+  consumers: [data-science, data-analysis]
+  status: active
+  description: Khớp lệnh thô từ DNSE WebSocket, giữ nguyên trường và đơn vị gốc. Nguồn sự thật bất biến.
+spec:
+  source: dnse_websocket
+  topic: dnse.tick.v1
+  producer: pipelines/ingestion/producer_dnse
+  storage:
+    system: hdfs-delta
+    location: /lake/bronze/dnse_tick
+    partition_by: [trade_date]
+    write_mode: append
+  primary_key: [event_id]
+  allow_extra_fields: true   # bronze nhận trường mới của DNSE mà không làm vỡ pipeline
+  schema:
+    - {name: event_id, type: string, required: true, description: "SHA1 nội dung message — khoá chống trùng (at-least-once)"}
+    - {name: msg_type, type: string, required: true, description: "Trường T của DNSE", allowed_values: ["t", "te"]}
+    - {name: symbol, type: string, required: true, description: "Mã chứng khoán", example: FPT}
+    - {name: matchPrice, type: double, required: true, description: "Giá khớp", unit: "nghìn VND"}
+    - {name: matchQtty, type: long, description: "KL khớp", unit: "lô 10 CP"}
+    - {name: totalVolumeTraded, type: long, description: "Tổng KL khớp trong phiên", unit: "lô 10 CP"}
+    - {name: grossTradeAmount, type: double, description: "Tổng GT khớp trong phiên", unit: "tỷ VND"}
+    - {name: side, type: string, description: "Bên chủ động"}
+    - {name: time, type: timestamp, required: true, description: "Thời điểm khớp (giờ sàn)"}
+    - {name: multicastReceiveTime, type: timestamp, description: "Thời điểm sàn phát"}
+    - {name: ingest_time, type: timestamp, required: true, description: "Thời điểm producer nhận"}
+    - {name: trade_date, type: date, required: true, description: "Ngày giao dịch (Asia/Ho_Chi_Minh) — cột partition"}
+  sla:
+    freshness: PT5S
+    completeness: "Mất tick ≤ 0,5% so với tổng KL khớp của sàn"
+  retention:
+    lake: forever
+    kafka: P7D

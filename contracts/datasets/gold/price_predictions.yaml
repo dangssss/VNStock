@@ -1,0 +1,29 @@
+apiVersion: vnstock/v1
+kind: Dataset
+metadata:
+  name: gold.price_predictions
+  layer: gold
+  version: 1.0.0
+  owner: data-science
+  consumers: [data-engineering, data-analysis]
+  status: draft
+  description: Kết quả batch prediction (biến động giá/ngành) — giao diện giữa DS và serving/alert.
+spec:
+  upstream: [gold.bars_1d, gold.sector_volatility]
+  topic: ml.predictions.v1
+  producer: pipelines/ml/predict
+  storage: {system: hdfs-delta, location: /lake/gold/price_predictions, partition_by: [prediction_date], write_mode: append}
+  serving:
+    - {system: mongo, target: serving_batch.predictions, refresh: daily}
+  primary_key: [symbol, prediction_date, model_version]
+  schema:
+    - {name: symbol, type: string, required: true, description: "Mã"}
+    - {name: prediction_date, type: date, required: true, description: "Ngày chạy dự báo — partition"}
+    - {name: horizon_days, type: int, required: true, description: "Số phiên dự báo phía trước"}
+    - {name: target, type: string, required: true, description: "Biến mục tiêu", allowed_values: [volatility, direction]}
+    - {name: score, type: double, required: true, description: "Giá trị dự báo / xác suất"}
+    - {name: model_name, type: string, required: true, description: "Tên model trong MLflow registry"}
+    - {name: model_version, type: string, required: true, description: "Version MLflow (alias @champion tại thời điểm chạy)"}
+    - {name: created_at, type: timestamp, required: true, description: "Thời điểm ghi"}
+  sla: {freshness: P1D}
+  retention: {lake: forever, kafka: P7D}

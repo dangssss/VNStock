@@ -1,0 +1,30 @@
+apiVersion: vnstock/v1
+kind: Dataset
+metadata:
+  name: bronze.dnse_bars
+  layer: bronze
+  version: 1.0.0
+  owner: data-engineering
+  consumers: [data-analysis, data-science]
+  status: active
+  description: Nến OHLC thô từ DNSE REST (snapshot trong phiên, lịch sử, backfill) cho mọi độ phân giải.
+spec:
+  source: dnse_rest
+  topic: dnse.bars.v1
+  producer: pipelines/ingestion/rest_ingest
+  storage: {system: hdfs-delta, location: /lake/bronze/dnse_bars, partition_by: [resolution, trade_date], write_mode: append}
+  primary_key: [symbol, resolution, bar_time, ingest_time]
+  schema:
+    - {name: symbol, type: string, required: true, description: "Mã chứng khoán hoặc chỉ số"}
+    - {name: resolution, type: string, required: true, description: "Độ phân giải nến", allowed_values: ["1D", "1H", "1m"]}
+    - {name: kind, type: string, required: true, description: "Nguồn lấy", allowed_values: [snapshot, history, backfill]}
+    - {name: bar_time, type: timestamp, required: true, description: "Thời điểm mở nến"}
+    - {name: open, type: double, required: true, description: "Giá mở", unit: "nghìn VND"}
+    - {name: high, type: double, required: true, description: "Giá cao", unit: "nghìn VND"}
+    - {name: low, type: double, required: true, description: "Giá thấp", unit: "nghìn VND"}
+    - {name: close, type: double, required: true, description: "Giá đóng", unit: "nghìn VND"}
+    - {name: volume, type: long, required: true, description: "Khối lượng", unit: "CP"}
+    - {name: ingest_time, type: timestamp, required: true, description: "Thời điểm job nhận"}
+    - {name: trade_date, type: date, required: true, description: "Ngày giao dịch — partition"}
+  sla: {freshness: PT10M}
+  retention: {lake: forever, kafka: P7D}

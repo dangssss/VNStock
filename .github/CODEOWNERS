@@ -1,0 +1,52 @@
+# CODEOWNERS — ai phải review thay đổi ở đâu. Dòng sau ghi đè dòng trước.
+# Thay @sonkd bằng GitHub username thật của từng thành viên (xem docs/team/roles-and-ownership.md).
+# Khi chuyển repo sang Organization: dùng team, ví dụ @vnstock/data-engineering.
+#
+#   DE-1 (platform/ingest lead) : @sonkd
+#   DE-2 (lake/batch/airflow)   : @sonkd
+#   DE-3 (speed/serving)        : @sonkd
+#   DA-1 (metrics/dashboards)   : @sonkd
+#   DS-1 (features/training)    : @sonkd
+#   DS-2 (prediction/MLOps)     : @sonkd
+
+# Mặc định: tech lead
+*                                   @sonkd
+
+# ── Hợp đồng dữ liệu: owner + consumer cùng review ───────────────────
+/contracts/_meta/                   @sonkd
+/contracts/sources/                 @sonkd
+/contracts/topics.yaml              @sonkd
+/contracts/datasets/bronze/         @sonkd
+/contracts/datasets/silver/         @sonkd
+/contracts/datasets/gold/           @sonkd
+/contracts/metrics/                 @sonkd
+/contracts/rules/quality/           @sonkd
+/contracts/rules/alerts/            @sonkd
+/contracts/api/                     @sonkd
+
+# ── Data Engineering ─────────────────────────────────────────────────
+/infra/                             @sonkd
+/docker-compose.yml                 @sonkd
+/configs/                           @sonkd
+/libs/                              @sonkd
+/pipelines/ingestion/               @sonkd
+/pipelines/batch/                   @sonkd
+/pipelines/speed/                   @sonkd
+/pipelines/orchestration/           @sonkd
+/services/api/                      @sonkd
+/services/notifier/                 @sonkd
+
+# ── Data Analysis ────────────────────────────────────────────────────
+/services/app/                      @sonkd
+/notebooks/da/                      @sonkd
+/docs/04-visualization-management/  @sonkd
+
+# ── Data Science ─────────────────────────────────────────────────────
+/pipelines/ml/                      @sonkd
+/notebooks/ds/                      @sonkd
+/data/                              @sonkd
+
+# ── Quy trình & CI ───────────────────────────────────────────────────
+/.github/                           @sonkd
+/docs/team/                         @sonkd
+/docs/03-architecture/adr/          @sonkd

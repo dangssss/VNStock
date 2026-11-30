@@ -1,0 +1,12 @@
+"""Entry point: ``python -m vnstock_ml.predict``."""
+
+import sys
+
+
+def main() -> int:
+    print("vnstock_ml.predict: chưa migrate — xem MIGRATION.md", file=sys.stderr)
+    return 2
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

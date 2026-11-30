@@ -1,0 +1,172 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "vnstock://meta/MetricSet",
+  "title": "VNStock MetricSet contract",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "apiVersion",
+    "kind",
+    "metadata",
+    "spec"
+  ],
+  "properties": {
+    "apiVersion": {
+      "const": "vnstock/v1"
+    },
+    "kind": {
+      "const": "MetricSet"
+    },
+    "metadata": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "name",
+        "version",
+        "owner",
+        "status",
+        "description"
+      ],
+      "properties": {
+        "name": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9_]*(\\.[a-z][a-z0-9_]*)?$"
+        },
+        "version": {
+          "type": "string",
+          "pattern": "^\\d+\\.\\d+\\.\\d+$",
+          "description": "SemVer: MAJOR = breaking change"
+        },
+        "owner": {
+          "enum": [
+            "data-engineering",
+            "data-analysis",
+            "data-science"
+          ]
+        },
+        "consumers": {
+          "type": "array",
+          "items": {
+            "enum": [
+              "data-engineering",
+              "data-analysis",
+              "data-science"
+            ]
+          },
+          "uniqueItems": true
+        },
+        "status": {
+          "enum": [
+            "draft",
+            "active",
+            "deprecated"
+          ]
+        },
+        "description": {
+          "type": "string",
+          "minLength": 10
+        },
+        "tags": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "spec": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "metrics"
+      ],
+      "properties": {
+        "dataset": {
+          "type": "string"
+        },
+        "metrics": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "name",
+              "label",
+              "description",
+              "type",
+              "expression",
+              "unit"
+            ],
+            "properties": {
+              "name": {
+                "type": "string",
+                "pattern": "^[a-z][a-z0-9_]*$"
+              },
+              "label": {
+                "type": "string"
+              },
+              "description": {
+                "type": "string"
+              },
+              "type": {
+                "enum": [
+                  "count",
+                  "sum",
+                  "avg",
+                  "ratio",
+                  "derived",
+                  "window",
+                  "rank"
+                ]
+              },
+              "expression": {
+                "type": "string",
+                "description": "Spark SQL expression trên dataset"
+              },
+              "filter": {
+                "type": "string"
+              },
+              "dataset": {
+                "type": "string"
+              },
+              "grain": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "dimensions": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "window": {
+                "type": "string"
+              },
+              "unit": {
+                "type": "string"
+              },
+              "format": {
+                "enum": [
+                  "number",
+                  "percent",
+                  "vnd",
+                  "shares",
+                  "ratio"
+                ]
+              },
+              "used_by": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}
