@@ -28,11 +28,18 @@ class Meta:
 
 
 class Future:
-    def __init__(self, md: Meta) -> None:
-        self.md = md
+    """Already-resolved kafka-python future: callbacks run as soon as they are added."""
 
-    def get(self, timeout=None) -> Meta:
-        return self.md
+    def __init__(self, md: Meta | None, exc: Exception | None = None) -> None:
+        self.md, self.exc = md, exc
+
+    def add_callback(self, fn) -> None:
+        if self.exc is None:
+            fn(self.md)
+
+    def add_errback(self, fn) -> None:
+        if self.exc is not None:
+            fn(self.exc)
 
 
 class FakeKafka:
@@ -142,6 +149,22 @@ def test_history_only_fetches_missing_and_marks_done(cfg):
     assert {b["symbol"] for b in kafka.on("dnse.bars.v1")} == {"HPG"}
     assert doc["symbols"] == 1 and state.have("1D") == {"FPT", "HPG"}
     assert ingest.history() == {}  # nothing left
+
+
+def test_history_with_undelivered_messages_marks_nothing(cfg, monkeypatch):
+    class LossyKafka(FakeKafka):
+        def send(self, topic, key=None, value=None):
+            super().send(topic, key, value)
+            return Future(None, TimeoutError("Expiring 50 record(s)"))
+
+    alerts = []
+    monkeypatch.setattr("vnstock_ingestion.rest_ingest.jobs.ops_alert", lambda msg, **kw: alerts.append(msg))
+    state = MemoryState()
+    ingest = RestIngest(cfg, FakeRest(), LossyKafka(), state)
+    with pytest.raises(RuntimeError, match="not delivered"):
+        ingest.history()
+    assert state.have("1D") == set()  # retried on the next run
+    assert state.runs[-1]["status"] == "lost" and state.runs[-1]["lost"] > 0 and alerts
 
 
 def test_backfill_fetches_every_resolution_until_complete(cfg):

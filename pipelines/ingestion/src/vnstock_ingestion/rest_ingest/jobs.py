@@ -71,17 +71,35 @@ class RestIngestConfig:
 
 
 class RecordingProducer:
-    """Wraps a Kafka producer and keeps the send futures so a run can report its last offsets."""
+    """Wraps a Kafka producer: last offset per (topic, partition) and failed deliveries, via send callbacks.
+
+    No future is kept (a full 1D history is ~1M bars), and a message the client gives up on (expired batch,
+    broker unreachable) is counted — kafka-python's ``flush()`` does not raise for those.
+    """
 
     def __init__(self, producer: Any) -> None:
         self.producer = producer
-        self.futures: list[Any] = []
+        self.offsets: dict[str, dict[str, int]] = {}
+        self.failed = 0
+        self.last_error = ""
+        self._lock = threading.Lock()
 
     def send(self, topic: str, key: Any = None, value: Any = None) -> Any:
         future = self.producer.send(topic, key=key, value=value)
         if future is not None:
-            self.futures.append(future)
+            future.add_callback(self._delivered)
+            future.add_errback(self._failed)
         return future
+
+    def _delivered(self, md: Any) -> None:
+        with self._lock:
+            part = self.offsets.setdefault(md.topic, {})
+            part[str(md.partition)] = max(part.get(str(md.partition), -1), md.offset)
+
+    def _failed(self, exc: Exception) -> None:
+        with self._lock:
+            self.failed += 1
+            self.last_error = str(exc)[:120]
 
     def flush(self) -> None:
         if hasattr(self.producer, "flush"):
@@ -115,11 +133,7 @@ class Run:
 
     def finish(self, **extra: Any) -> dict:
         self.out.flush()
-        offsets: dict[str, dict[str, int]] = {}
-        for f in self.out.futures:
-            md = f.get(timeout=30)
-            part = offsets.setdefault(md.topic, {})
-            part[str(md.partition)] = max(part.get(str(md.partition), -1), md.offset)
+        offsets, lost = self.out.offsets, self.out.failed
         doc = {
             "_id": self.id,
             "kind": self.kind,
@@ -130,11 +144,16 @@ class Run:
             "errors": len(self.errors),
             "error_sample": self.errors[:3],
             "offsets": offsets,
-            "status": "produced" if self.records else "empty",
+            "lost": lost,
+            "status": "lost" if lost else "produced" if self.records else "empty",
             **extra,
         }
         self.state.record_run(doc)
         log.info("%s: %d records, %d rejected, %d errors", self.id, self.records, self.rejected, len(self.errors))
+        if lost:  # nothing is marked done (history/refs/instruments) → the next run sends them again
+            ops_alert(f"⚠️ rest_ingest {self.kind}: {lost}/{self.records} messages not delivered to Kafka",
+                      sample=[self.out.last_error])  # fmt: skip
+            raise RuntimeError(f"{self.id}: {lost} of {self.records} messages not delivered to Kafka")
         return doc
 
 
