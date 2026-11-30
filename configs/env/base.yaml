@@ -152,6 +152,7 @@ batch:
     stats: "0 16 * * 1-5"
     volatility: "15 16 * * 1-5"
     compact_lake: "0 2 * * 6"
+    sectors_weekly: "0 7 * * 1"     # sector_loader (Playwright) → silver.sector_map
     quality_daily: "45 16 * * 1-5"
 
 ml:

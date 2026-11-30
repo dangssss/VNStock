@@ -28,8 +28,8 @@ Nguyên tắc khi port: **đổi chỗ + chuẩn hoá, chưa đổi hành vi** (
 | `pipeline/consumer_es.py` | `pipelines/batch/…/sinks/es_sink` | DE-2 | S2 | index + mapping lấy từ `serving` (elasticsearch) và schema contract (`dynamic: false`, `search: text` → vi_fold); tick 1 index/ngày `vnstock-tick-YYYY.MM.DD` (ILM 30 ngày); `_id` = primary key; ES từ chối → `ops.deadletter.v1` | ☑ |
 | `pipeline/news_processor.py`, `news_tagging.py` | `pipelines/batch/…/enrichment` | DE-2 | S2 | luật v1 giữ nguyên (`tagger_version: rules-1`), chỉ đọc tiêu đề + sapo (ADR-0009); tập mã = bản `bronze.dnse_instruments` mới nhất trên lake; ghi `news.tagged.v1` + merge `silver.news_tagged`; `retag` chạy lại từ bronze. Chạy thật 65 bài Senses: mọi mã trong tiêu đề/sapo đã có sẵn trong `symbols_source`. Nhận tên công ty (NW-07) chưa làm | ☑ |
 | `batch/views.py`, `pipeline/analytics.py` | `pipelines/batch/…/jobs` | DE-2 + DA-1 | S2 | `views.py`: `sectors` → `silver.sector_map`, `bars` → `gold.bars_1d` (VND, bản ingest mới nhất thắng), `market` → `gold.market_snapshot` (thay `stats` + `daily` v1), `volatility` → `gold.sector_volatility`, `compact` = OPTIMIZE + VACUUM mọi bảng Delta; ghi theo `write_mode` contract, xuất Parquet/Mongo theo `serving`. Còn: xuất nến sang Mongo cho chart (chờ port API) | ◐ |
-| `batch/scheduler.py` | `pipelines/orchestration/dags/` | DE-2 | S2 | Airflow DAG (ADR-0004) | ☐ |
-| `pipeline/tools/seed_master.py` | `pipelines/batch/…/jobs` (`backfill`) | DE-2 | S2 | chuyển `/lake/master` v1 → bronze Delta | ☐ |
+| `batch/scheduler.py` | `pipelines/orchestration/dags/` | DE-2 | S2 | 5 DAG Airflow (DockerOperator): `vnstock_batch_daily`, `_intraday`, `vnstock_sectors_weekly`, `vnstock_quality_daily`, `vnstock_lake_maintenance`; lịch từ `batch.schedules` | ☑ |
+| `pipeline/tools/seed_master.py` | `pipelines/ingestion/…/backfill_v1.py` | DE-2 | S2 | phát lại `/lake/master` v1 (WebHDFS hoặc bản copy) qua `to_bronze` + ContractRouter vào topic `.v1` → `hdfs_sink` ghi bronze (exactly-once, deadletter như dữ liệu sống); tick/quote/index/foreign/expected/session, bars, news (bỏ toàn văn) | ☑ |
 | `pipeline/speed_layer.py`, `consumer_mongo.py` | `pipelines/speed/…/streaming` | DE-3 | S3 | **viết lại** trên Spark Structured Streaming (ADR-0005) | ☐ |
 | `pipeline/alert_engine.py`, `alerts.py` | `pipelines/speed/…/alerts` | DE-3 + DA-1 | S3 | luật mặc định → `contracts/rules/alerts/default.yaml` | ☐ |
 | `pipeline/notifier.py` | `services/notifier` (Slack client đã ở `vnstock_common.slack`) | DE-3 | S3 | thêm xử lý `ops.deadletter.v1` | ☐ |
@@ -82,7 +82,7 @@ docker compose exec mongo-backup mongorestore --uri="$MONGO_URI" --gzip --archiv
   --nsFrom="market.*" --nsTo="app.*"
 ```
 
-**HDFS**: `/lake/master/<stream>/dt=…` (Parquet) → `/lake/bronze/<dataset>/trade_date=…` (Delta) bằng job `backfill`.
+**HDFS**: `/lake/master/<stream>/dt=…` (Parquet) → `/lake/bronze/<dataset>/…` (Delta): `python -m vnstock_ingestion.backfill_v1 --webhdfs http://<namenode v1>:9870` (hoặc `--dir` bản `hdfs dfs -get`) khi `hdfs-sink` đang chạy.
 
 ## 3. Mốc
 

@@ -173,7 +173,8 @@ def test_sector_volatility(spark):
 def test_lake_write_modes(lake, spark):
     bars = gold_bars(spark, {"HPG": [10_000, 10_100]})
     lake.write(bars, "gold.bars_1d")  # merge, first run creates
-    lake.write(bars.withColumn("close_vnd", bars.close_vnd + 1), "gold.bars_1d")  # same keys → updated, not added
+    bumped = bars.withColumn("close_vnd", bars.close_vnd + 1).withColumn("high_vnd", bars.high_vnd + 1)
+    lake.write(bumped, "gold.bars_1d")  # same keys → updated, not added (high bumped too: DQ blocks close > high)
     out = lake.read("gold.bars_1d").orderBy("trade_date").collect()
     assert [r.close_vnd for r in out] == [10_001, 10_101]
     assert lake.read("gold.bars_1d").columns == [f["name"] for f in REG.dataset("gold.bars_1d").spec["schema"]]
