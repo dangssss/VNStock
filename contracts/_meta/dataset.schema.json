@@ -198,7 +198,8 @@
                   "date",
                   "array<string>",
                   "array<double>",
-                  "json"
+                  "json",
+                  "array<json>"
                 ]
               },
               "required": {

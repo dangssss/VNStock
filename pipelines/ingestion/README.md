@@ -13,6 +13,21 @@ Ingestion layer — collectors đẩy dữ liệu nguồn vào Kafka (bronze top
 | `news_crawler` | DNSE Senses (Playwright) → news.raw.v1 | bronze.news_raw | `pipeline/crawler.py, corp_events.py` |
 | `sector_loader` | Bảng giá DNSE → silver.sector_map (job tuần) | silver.sector_map | `pipeline/tools/fetch_sectors_dnse.py, data/sectors_dnse.csv` |
 
+## Chạy producer_dnse
+
+```bash
+make up-de-ingest && make topics                 # Kafka + producer trong Docker (cần DNSE key trong .env)
+
+# hoặc từ host, với mock DNSE (không cần key):
+uv run python pipelines/ingestion/tests/fixtures/mock_dnse_server.py &
+VNSTOCK__DNSE__WS_URL=ws://localhost:8765 DNSE_API_KEY=test DNSE_API_SECRET=test \
+VNSTOCK__KAFKA__BOOTSTRAP=127.0.0.1:9094 VNSTOCK__MARKET__BASKETS='[]' \
+VNSTOCK__MARKET__EXTRA_SYMBOLS='[FPT, HPG, VCB]' uv run python -m vnstock_ingestion.producer_dnse
+```
+
+Cấu hình ở `configs/env/base.yaml → dnse.*` (kênh, route message → dataset, giới hạn kết nối). Message không
+khớp contract → `ops.deadletter.v1` (xem bằng `kafka-console-consumer --topic ops.deadletter.v1`).
+
 ## Quy ước
 
 - Đọc/ghi dữ liệu **chỉ** theo dataset/topic đã khai báo trong `contracts/`. Cần thứ mới → PR contract trước.

@@ -14,14 +14,15 @@ Nguyên tắc khi port: **đổi chỗ + chuẩn hoá, chưa đổi hành vi** (
 
 | File v1 | Đích mới | Owner | Sprint | Ghi chú | Trạng thái |
 |---|---|---|---|---|---|
-| `pipeline/config.py` | `configs/env/base.yaml` + `vnstock_common.settings` | DE-1 | S1 | env var → YAML; topic theo `contracts/topics.yaml` | ☐ |
-| `pipeline/retry.py`, `market_calendar.py` | `libs/vnstock-common` | DE-1 | S1 | dùng chung mọi package | ☐ |
-| `pipeline/producer_dnse.py`, `dnse_common.py`, `symbols.py` | `pipelines/ingestion/…/producer_dnse` | DE-1 | S1 | thêm `record_errors` + deadletter; topic `.v1` | ☐ |
-| `pipeline/dnse_rest.py`, `jobs.py` | `pipelines/ingestion/…/rest_ingest` | DE-1 | S1 | | ☐ |
+| `pipeline/config.py` | `configs/env/base.yaml` + `vnstock_common.settings` | DE-1 | S1 | phần DNSE xong (`dnse.*`); phần sink/batch port cùng module đó | ◐ |
+| `pipeline/retry.py`, `market_calendar.py`, `slack_notify.py` | `libs/vnstock-common` (`retry`, `market_calendar`, `slack`) | DE-1 | S1 | dùng chung mọi package | ☑ |
+| `pipeline/producer_dnse.py`, `dnse_common.py`, `symbols.py` | `pipelines/ingestion/…/producer_dnse` + `dnse_client.py` | DE-1 | S1 | `ContractRouter` + deadletter; topic `.v1`; chỉ kênh tick/quote/index/secdef (xem §2) | ☑ |
+| `pipeline/dnse_rest.py` | `pipelines/ingestion/…/dnse_client.py` (`RestClient`) | DE-1 | S1 | | ☑ |
+| `pipeline/jobs.py` | `pipelines/ingestion/…/rest_ingest` | DE-1 | S1 | dùng `RestClient` | ☐ |
 | `pipeline/crawler.py` | `pipelines/ingestion/…/news_crawler` | DE-1 | S1 | | ☐ |
 | `pipeline/corp_events.py` | `pipelines/ingestion/…/news_crawler` | DE-1 | S2 | **cần contract mới** `bronze.corp_events`, `bronze.business_results` | ☐ |
 | `pipeline/tools/fetch_sectors_dnse.py`, `data/sectors_dnse.csv` | `…/sector_loader` + `data/reference` (DVC) | DE-1 | S1 | | ☐ |
-| `pipeline/dev/mock_dnse_server.py` | `pipelines/ingestion/tests/fixtures/` | DE-1 | S1 | dùng cho integration test | ☐ |
+| `pipeline/dev/mock_dnse_server.py` | `pipelines/ingestion/tests/fixtures/` | DE-1 | S1 | test e2e trong pytest | ☑ |
 | `pipeline/sink_hdfs.py`, `webhdfs.py` | `pipelines/batch/…/sinks` (hdfs) | DE-2 | S2 | **viết lại**: ghi Delta bằng Spark/`deltalake` thay WebHDFS + Parquet | ☐ |
 | `pipeline/consumer_es.py` | `pipelines/batch/…/sinks` (es) | DE-2 | S2 | index `vnstock-*` | ☐ |
 | `pipeline/news_processor.py`, `news_tagging.py` | `pipelines/batch/…/enrichment` | DE-2 | S2 | thêm `tagger_version` | ☐ |
@@ -30,7 +31,7 @@ Nguyên tắc khi port: **đổi chỗ + chuẩn hoá, chưa đổi hành vi** (
 | `pipeline/tools/seed_master.py` | `pipelines/batch/…/jobs` (`backfill`) | DE-2 | S2 | chuyển `/lake/master` v1 → bronze Delta | ☐ |
 | `pipeline/speed_layer.py`, `consumer_mongo.py` | `pipelines/speed/…/streaming` | DE-3 | S3 | **viết lại** trên Spark Structured Streaming (ADR-0005) | ☐ |
 | `pipeline/alert_engine.py`, `alerts.py` | `pipelines/speed/…/alerts` | DE-3 + DA-1 | S3 | luật mặc định → `contracts/rules/alerts/default.yaml` | ☐ |
-| `pipeline/notifier.py`, `slack_notify.py` | `services/notifier` | DE-3 | S3 | thêm xử lý `ops.deadletter.v1` | ☐ |
+| `pipeline/notifier.py` | `services/notifier` (Slack client đã ở `vnstock_common.slack`) | DE-3 | S3 | thêm xử lý `ops.deadletter.v1` | ☐ |
 | `app/api/main.py` (34 endpoint) | `services/api` (router theo tag) | DE-3 | S3 | khai báo vào `contracts/api/openapi.yaml` trước | ☐ |
 | `pipeline/portfolio.py` | `services/api` (router portfolios) | DE-3 | S3 | | ☐ |
 | `app/ui/streamlit_app.py` (9 trang) | `services/app` (1 file/trang) | DA-1 | S3 | chỉ gọi API; chuẩn màu `docs/04-*` | ☐ |
@@ -49,6 +50,11 @@ Nguyên tắc khi port: **đổi chỗ + chuẩn hoá, chưa đổi hành vi** (
 `dnse.bars` → `dnse.bars.v1` · `news.raw` → `news.raw.v1` · `news.tagged` → `news.tagged.v1` · `alerts` → `alerts.fired.v1` ·
 `dnse-deadletter` → `ops.deadletter.v1`. Topic v1 khác (`dnse.secdef`, `dnse.foreign`, `dnse.expected`, `dnse.session`,
 `dnse.refs`, `dnse.instruments`, `corp.*`) cần contract trước khi port.
+
+**Kênh DNSE tạm tắt** (v1 có subscribe, v2 chưa có contract): `foreign.G1` (khối ngoại), `expected_price.G1` (giá dự kiến),
+`ohlc_closed.1` / `ohlc_closed.1D` (nến đóng), `session.*` (trạng thái phiên). Bật lại = thêm dataset bronze + topic vào
+`contracts/`, thêm route trong `configs/env/base.yaml → dnse.routes` và kênh vào `dnse.per_symbol_channels`.
+Tắt bớt kênh làm dung lượng tăng từ 27 lên 63 mã/kết nối.
 
 **Mongo** (DB `market` v1 → 3 DB):
 

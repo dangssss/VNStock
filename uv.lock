@@ -2882,12 +2882,14 @@ source = { editable = "libs/vnstock-common" }
 dependencies = [
     { name = "jsonschema" },
     { name = "pyyaml" },
+    { name = "urllib3" },
 ]
 
 [package.metadata]
 requires-dist = [
     { name = "jsonschema", specifier = ">=4.23" },
     { name = "pyyaml", specifier = ">=6.0" },
+    { name = "urllib3", specifier = ">=2.2" },
 ]
 
 [[package]]
@@ -2898,6 +2900,8 @@ dependencies = [
     { name = "httpx" },
     { name = "kafka-python" },
     { name = "msgpack" },
+    { name = "pymongo" },
+    { name = "urllib3" },
     { name = "vnstock-common" },
     { name = "websockets" },
 ]
@@ -2913,6 +2917,8 @@ requires-dist = [
     { name = "kafka-python", specifier = ">=2.2" },
     { name = "msgpack", specifier = ">=1.1" },
     { name = "playwright", marker = "extra == 'crawler'", specifier = "==1.65.2" },
+    { name = "pymongo", specifier = ">=4.10" },
+    { name = "urllib3", specifier = ">=2.2" },
     { name = "vnstock-common", editable = "libs/vnstock-common" },
     { name = "websockets", specifier = ">=13" },
 ]

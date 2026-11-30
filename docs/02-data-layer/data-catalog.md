@@ -8,8 +8,8 @@
 |---|---|---|---|---|---|---|---|
 | `bronze.dnse_bars` v1.0.0 | data-engineering | data-analysis, data-science | active | `/lake/bronze/dnse_bars` | symbol, resolution, bar_time, ingest_time | PT10M | Nến OHLC thô từ DNSE REST (snapshot trong phiên, lịch sử, backfill) cho mọi độ phân giải. |
 | `bronze.dnse_index` v1.0.0 | data-engineering | data-analysis, data-science | active | `/lake/bronze/dnse_index` | event_id | PT5S | Giá trị chỉ số thị trường (VNINDEX, VN30, HNX, HNX30, UPCOM) thô từ DNSE. |
-| `bronze.dnse_quote` v1.0.0 | data-engineering | data-science | active | `/lake/bronze/dnse_quote` | event_id | PT5S | Bước giá mua/bán (order book top-N) thô từ DNSE WebSocket. |
-| `bronze.dnse_tick` v1.0.0 | data-engineering | data-science, data-analysis | active | `/lake/bronze/dnse_tick` | event_id | PT5S | Khớp lệnh thô từ DNSE WebSocket, giữ nguyên trường và đơn vị gốc. Nguồn sự thật bất biến. |
+| `bronze.dnse_quote` v1.0.1 | data-engineering | data-science | active | `/lake/bronze/dnse_quote` | event_id | PT5S | Bước giá mua/bán (order book top-N) thô từ DNSE WebSocket. |
+| `bronze.dnse_tick` v1.1.0 | data-engineering | data-science, data-analysis | active | `/lake/bronze/dnse_tick` | event_id | PT5S | Khớp lệnh thô từ DNSE WebSocket, giữ nguyên trường và đơn vị gốc. Nguồn sự thật bất biến. |
 | `bronze.news_raw` v1.0.0 | data-engineering | data-science | active | `/lake/bronze/news_raw` | article_id | PT15M | Bài viết thô crawl từ DNSE Senses, chưa gắn mã/chủ đề. |
 | `silver.news_tagged` v1.0.0 | data-engineering | data-analysis, data-science | active | `/lake/silver/news_tagged` | article_id | PT10M | Bài viết đã gắn mã cổ phiếu và chủ đề, dùng cho tìm kiếm, cảnh báo tin và feature NLP. |
 | `silver.sector_map` v1.0.0 | data-engineering | data-analysis, data-science | active | `/lake/silver/sector_map` | symbol | P8D | Bảng tham chiếu mã ↔ sàn ↔ ngành (SCD type 1, ghi đè mỗi lần tải). |

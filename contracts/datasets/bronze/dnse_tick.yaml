@@ -3,7 +3,7 @@ kind: Dataset
 metadata:
   name: bronze.dnse_tick
   layer: bronze
-  version: 1.0.0
+  version: 1.1.0
   owner: data-engineering
   consumers: [data-science, data-analysis]
   status: active
@@ -30,6 +30,9 @@ spec:
     - {name: side, type: string, description: "Bên chủ động"}
     - {name: time, type: timestamp, required: true, description: "Thời điểm khớp (giờ sàn)"}
     - {name: multicastReceiveTime, type: timestamp, description: "Thời điểm sàn phát"}
+    - {name: ref_price, type: double, description: "Giá tham chiếu trong ngày (secdef, gắn lúc ingest)", unit: "nghìn VND"}
+    - {name: ceiling_price, type: double, description: "Giá trần trong ngày (secdef)", unit: "nghìn VND"}
+    - {name: floor_price, type: double, description: "Giá sàn trong ngày (secdef)", unit: "nghìn VND"}
     - {name: ingest_time, type: timestamp, required: true, description: "Thời điểm producer nhận"}
     - {name: trade_date, type: date, required: true, description: "Ngày giao dịch (Asia/Ho_Chi_Minh) — cột partition"}
   sla:

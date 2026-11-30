@@ -52,6 +52,7 @@ FIELD_TYPES: dict[str, dict[str, Any]] = {
     "array<string>": {"type": "array", "items": {"type": "string"}},
     "array<double>": {"type": "array", "items": {"type": "number"}},
     "json": {"type": "object"},
+    "array<json>": {"type": "array", "items": {"type": "object"}},
 }
 
 

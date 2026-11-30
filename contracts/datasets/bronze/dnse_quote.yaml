@@ -3,7 +3,7 @@ kind: Dataset
 metadata:
   name: bronze.dnse_quote
   layer: bronze
-  version: 1.0.0
+  version: 1.0.1
   owner: data-engineering
   consumers: [data-science]
   status: active
@@ -18,8 +18,8 @@ spec:
   schema:
     - {name: event_id, type: string, required: true, description: "SHA1 nội dung message"}
     - {name: symbol, type: string, required: true, description: "Mã chứng khoán"}
-    - {name: bid, type: json, description: "Mảng {price, qtty} phía mua", unit: "nghìn VND / lô"}
-    - {name: offer, type: json, description: "Mảng {price, qtty} phía bán", unit: "nghìn VND / lô"}
+    - {name: bid, type: "array<json>", description: "Mảng {price, qtty} phía mua", unit: "nghìn VND / lô"}
+    - {name: offer, type: "array<json>", description: "Mảng {price, qtty} phía bán", unit: "nghìn VND / lô"}
     - {name: time, type: timestamp, required: true, description: "Thời điểm cập nhật"}
     - {name: ingest_time, type: timestamp, required: true, description: "Thời điểm producer nhận"}
     - {name: trade_date, type: date, required: true, description: "Ngày giao dịch — partition"}
