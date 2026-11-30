@@ -175,6 +175,13 @@ alerts:
     alerts_webhook_env: SLACK_WEBHOOK_ALERTS
     ops_webhook_env: SLACK_WEBHOOK_OPS
 
+notifier:                         # services/notifier — gom tin/giờ im lặng/tốc độ lấy từ defaults của contracts/rules/alerts
+  group_id: alert-notifier
+  digest_at: "15:30"              # AL-34: bản tổng hợp phiên (ngày GD)
+  digest_latest: "18:00"
+  deadletter_window_s: 300        # gom ops.deadletter.v1 theo topic nguồn, 1 tin #stock-ops / 5 phút
+  dashboard_url: http://localhost:8501
+  recover_minutes: 10             # khởi động lại: gửi nốt alert held/queued trong 10 phút gần nhất
 logging:
   level: INFO
   format: json
