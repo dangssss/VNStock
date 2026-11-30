@@ -56,9 +56,31 @@ make help             # mọi lệnh
 make up-<role>        # de-ingest | de-lake | de-speed | da | ds | all
 ```
 
+### Chạy toàn bộ stack `vnstock` (Docker Compose project `vnstock`)
+
+```bash
+make build                                        # build mọi image vnstock/* (10 image)
+make up-all                                       # ~9 GB RAM; máy 8 GB: bật theo role (up-de-lake, up-de-speed, up-da…)
+make init                                         # topic Kafka theo contracts/topics.yaml
+make kibana                                       # dashboard Kibana (profile search)
+make spark-job J=sectors                          # bảng ngành → silver.sector_map (sau khi sector-loader chạy)
+make spark-job J=bars ARGS="--since 2000-01-01"   # lần đầu: nạp toàn bộ nến ngày vào Mongo cho biểu đồ
+make smoke                                        # API health + xếp hạng
+```
+
+| Giao diện | Địa chỉ (máy local) |
+|---|---|
+| Streamlit (9 trang) | http://localhost:8501 (`APP_PASSWORD`) |
+| API (OpenAPI `/docs`) | http://localhost:8000/docs (`X-API-Key: API_KEY`) |
+| Kibana · Airflow · Spark · HDFS | :5601 · :8088 · :8080 · `HDFS_UI_PORT` |
+
+Lịch batch (Airflow: `vnstock_batch_daily`, `_intraday`, `vnstock_sectors_weekly`, `vnstock_quality_daily`,
+`vnstock_lake_maintenance`) đọc từ `configs/env/*.yaml → batch.schedules`. Dữ liệu v1: `make backfill-v1 DIR=…`.
+
 Chi tiết: [onboarding](docs/team/onboarding.md) · [quy ước làm việc](docs/team/working-agreement.md) ·
 [vai trò](docs/team/roles-and-ownership.md) · [contracts](contracts/README.md) · [CONTRIBUTING](CONTRIBUTING.md)
 
 ## Trạng thái
 
-Khung v2 (30/11/2026). Code PoC v1 ở branch `archive/v1-poc` (tag `v0.1-poc`) — đang port theo [MIGRATION.md](MIGRATION.md).
+v2 (30/11/2026): mọi module trong [MIGRATION.md](MIGRATION.md) đã port (ingestion, batch, speed, serving, Kibana, đo tải);
+`pipelines/ml` (S4) chưa có model. Code PoC v1 ở branch `archive/v1-poc` (tag `v0.1-poc`).

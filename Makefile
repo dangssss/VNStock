@@ -79,6 +79,32 @@ share: ## Mở link HTTPS demo cho team (Cloudflare quick tunnel)
 topics: ## Tạo Kafka topic theo contracts/topics.yaml
 	uv run python infra/scripts/create_topics.py
 
+##@ Vận hành stack vnstock
+.PHONY: init kibana spark-job batch-job backfill-v1 smoke
+NETWORK ?= vnstock_default
+SPARK_ENTRY := /opt/venv/lib/python3.12/site-packages/vnstock_batch/jobs/__main__.py
+MONGO_URI_DOCKER = mongodb://$${MONGO_ROOT_USER:-root}:$$(grep '^MONGO_ROOT_PASSWORD=' .env | cut -d= -f2-)@mongo:27017/?authSource=admin
+
+init: topics ## Lần đầu sau khi up: topic Kafka (Kibana: make kibana)
+
+kibana: ## Data view + dashboard Kibana (cần profile search đang chạy)
+	uv run python infra/kibana/kibana_setup.py --kibana http://localhost:$${KIBANA_PORT:-5601}
+
+spark-job: ## Job Spark 1 lần như Airflow: make spark-job J=bars ARGS="--since 2000-01-01"
+	docker run --rm --network $(NETWORK) --env-file .env -e VNSTOCK_ENV=$${VNSTOCK_ENV:-dev} -e MONGO_URI="$(MONGO_URI_DOCKER)" \
+	  vnstock/spark:dev spark-submit --master spark://spark-master:7077 $(SPARK_ENTRY) $(J) $(ARGS)
+
+batch-job: ## Job Python 1 lần (không JVM): make batch-job J=corp_events
+	$(COMPOSE) --profile batch run --rm --no-deps news-processor python -m vnstock_batch.jobs $(J) $(ARGS)
+
+backfill-v1: ## Phát lại master v1 (bản copy hdfs dfs -get): make backfill-v1 DIR=/duong/dan/master
+	$(COMPOSE) --profile ingest run --rm --no-deps -v $(DIR):/v1master:ro rest-ingest \
+	  python -m vnstock_ingestion.backfill_v1 --dir /v1master tick quote index foreign expected session news
+
+smoke: ## Kiểm nhanh stack đang chạy: API health + xếp hạng
+	@curl -fs localhost:$${API_PORT:-8000}/api/v1/health | python3 -m json.tool
+	@curl -fs -H "X-API-Key: $$(grep '^API_KEY=' .env | cut -d= -f2-)" "localhost:$${API_PORT:-8000}/api/v1/rankings/gainers?limit=3" | python3 -m json.tool | head -30
+
 ##@ Dữ liệu & ML
 .PHONY: data-pull data-push airflow-password
 data-pull: ## Kéo dataset (DVC) về máy

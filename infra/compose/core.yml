@@ -3,6 +3,7 @@
 services:
   kafka:
     image: ${KAFKA_IMAGE:-apache/kafka:4.3.1}
+    hostname: kafka                                   # tự phân giải kafka:9093 qua /etc/hosts, không qua DNS Docker
     restart: unless-stopped
     ports:
       - "127.0.0.1:${KAFKA_PORT:-9094}:9094"
@@ -22,6 +23,7 @@ services:
       KAFKA_AUTO_CREATE_TOPICS_ENABLE: "false"        # topic chỉ tạo từ contracts/topics.yaml (make topics)
       KAFKA_MESSAGE_MAX_BYTES: "4194304"
       KAFKA_HEAP_OPTS: "-Xms512m -Xmx512m"
+      KAFKA_BROKER_SESSION_TIMEOUT_MS: "30000"        # máy dev nghẽn RAM/CPU: tránh broker tự fence (mặc định 9s)
       KAFKA_LOG_DIRS: /var/lib/kafka/data
     volumes:
       - kafka-data:/var/lib/kafka/data

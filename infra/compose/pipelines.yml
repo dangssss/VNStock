@@ -32,6 +32,7 @@ services:
 
   rest-ingest:
     <<: *py
+    build: *build-ingestion
     image: vnstock/ingestion:dev
     profiles: [ingest, all]
     command: ["python", "-m", "vnstock_ingestion.rest_ingest"]
@@ -57,6 +58,7 @@ services:
 
   # ── Speed layer (Spark Structured Streaming) ───────────────────────
   spark-streaming:
+    build: {context: ., dockerfile: infra/docker/spark.Dockerfile}
     image: vnstock/spark:dev
     profiles: [speed, all]
     restart: unless-stopped
@@ -95,6 +97,7 @@ services:
 
   es-sink:
     <<: *py
+    build: *build-batch
     image: vnstock/batch:dev
     profiles: [batch, all]
     command: ["python", "-m", "vnstock_batch.sinks", "es"]
@@ -105,6 +108,7 @@ services:
 
   news-processor:
     <<: *py
+    build: *build-batch
     image: vnstock/batch:dev
     profiles: [batch, all]
     command: ["python", "-m", "vnstock_batch.enrichment"]
