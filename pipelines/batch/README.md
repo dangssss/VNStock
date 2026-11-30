@@ -77,7 +77,12 @@ uv sync --all-packages --extra spark && uv run pytest pipelines/batch/tests/test
 | `market` | `gold.bars_1d` + `bronze.dnse_refs` của ngày | `gold.market_snapshot` (thay partition ngày) | Mongo `serving_batch.market_snapshot` |
 | `volatility` | `gold.bars_1d` | `gold.sector_volatility` (overwrite) | Parquet `/lake/exports/gold/sector_volatility` |
 | `compact` | mọi bảng Delta trong contract | OPTIMIZE + VACUUM 7 ngày | — |
+| `corp_events` *(Python)* | `bronze.corp_events` (mọi quan sát) | `silver.corp_events` (merge `event_key`) | Mongo `serving_batch.corp_events` |
+| `business_results` *(Python)* | `bronze.business_results` | `silver.business_results` (merge `symbol, period`) | Mongo `serving_batch.business_results` |
 
 - `spark_io.Lake`: đọc/ghi theo tên dataset; mọi lần ghi `conform` đúng cột + kiểu contract và theo `storage.write_mode`.
 - View = hàm của toàn bộ bronze (tính lại, không cộng dồn); nến: bản ingest sau cùng thắng (DNSE điều chỉnh giá sau GDKHQ).
 - `volume_ratio` trong phiên chia theo phần phiên đã trôi qua (9:00–11:30, 13:00–14:45).
+- Tham chiếu của `market`: giá TC chính thức → ngày GDKHQ: giá lý thuyết từ `silver.corp_events` (thiếu điều khoản ⇒ không tính %)
+  → giá đóng phiên trước.
+- Job *(Python)* chạy không cần Spark: `python -m vnstock_batch.jobs corp_events` (image `vnstock/batch`).

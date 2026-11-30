@@ -3,7 +3,8 @@
     spark-submit …/vnstock_batch/jobs/__main__.py <job> [--day YYYY-MM-DD] [--since YYYY-MM-DD]
     python -m vnstock_batch.jobs <job> --local      # laptop: local Spark + Delta jars, lake from settings
 
-Jobs: sectors · bars · market · volatility · compact · corp_events · business_results (see views.py / corp.py).
+Spark jobs: sectors · bars · market · volatility · compact (views.py).
+Python jobs (delta-rs, no JVM): corp_events · business_results (corp.py) — ``python -m vnstock_batch.jobs corp_events``.
 Prints one ``RESULT <job> {json}`` line for the DAG logs.
 """
 
@@ -23,11 +24,10 @@ log = logging.getLogger("vnstock_batch.jobs")
 
 
 def main(argv: list[str] | None = None) -> int:
-    from vnstock_batch.jobs.registry import ALL_JOBS
-    from vnstock_batch.jobs.spark_io import Lake, spark_session
+    from vnstock_batch.jobs.registry import ALL_NAMES, PY_JOBS, spark_jobs
 
     parser = argparse.ArgumentParser(prog="vnstock_batch.jobs", description=__doc__.split("\n")[0])
-    parser.add_argument("job", choices=sorted(ALL_JOBS))
+    parser.add_argument("job", choices=ALL_NAMES)
     parser.add_argument("--day", type=date.fromisoformat, help="market: trading day (default: latest in gold.bars_1d)")
     parser.add_argument("--since", type=date.fromisoformat, help="bars: only write trade_date >= since")
     parser.add_argument("--local", action="store_true", help="local Spark master with Delta from pip")
@@ -35,12 +35,18 @@ def main(argv: list[str] | None = None) -> int:
 
     settings = load_settings()
     setup_logging(settings, "vnstock_batch.jobs")
-    spark = spark_session(args.job, local=args.local)
-    spark.sparkContext.setLogLevel("WARN")
-    try:
-        result = ALL_JOBS[args.job](Lake(spark, settings, load_registry()), day=args.day, since=args.since)
-    finally:
-        spark.stop()
+    registry = load_registry()
+    if args.job in PY_JOBS:
+        result = PY_JOBS[args.job](settings, registry, day=args.day, since=args.since)
+    else:
+        from vnstock_batch.jobs.spark_io import Lake, spark_session
+
+        spark = spark_session(args.job, local=args.local)
+        spark.sparkContext.setLogLevel("WARN")
+        try:
+            result = spark_jobs()[args.job](Lake(spark, settings, registry), day=args.day, since=args.since)
+        finally:
+            spark.stop()
     print(f"RESULT {args.job} {json.dumps(result, default=str, ensure_ascii=False)}", flush=True)
     return 0
 

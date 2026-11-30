@@ -223,3 +223,14 @@ def test_jobs_end_to_end_and_compact(lake, spark):
     compact = views.job_compact(lake, retain_hours=168)
     assert compact["bronze.dnse_refs"]["removed"] == 3 and compact["bronze.dnse_refs"]["added"] == 1
     assert set(compact) >= {"bronze.dnse_bars", "gold.bars_1d", "gold.market_snapshot", "silver.sector_map"}
+
+
+def test_market_snapshot_uses_ex_date_reference(spark):
+    bars = gold_bars(spark, {"FPT": [46_050, 45_050], "HPG": [20_000, 20_500], "VNM": [60_000, 58_000]})
+    day = days(2)[-1]
+    no_refs = spark.createDataFrame([], "symbol string, basicPrice double, trade_date date, ingest_time timestamp")
+    events = spark.createDataFrame([("FPT", 45_050), ("VNM", None)], "symbol string, event_ref_vnd long")
+    rows = {r.symbol: r for r in views.market_snapshot(bars, no_refs, day, event_refs=events).collect()}
+    assert rows["FPT"].pct_change == 0.0  # 1,000 VND dividend: flat, not −2.17%
+    assert rows["VNM"].pct_change is None  # ex-date with unknown terms: no guess
+    assert rows["HPG"].pct_change == 2.5  # no event: previous close

@@ -25,6 +25,7 @@ from zoneinfo import ZoneInfo
 from pyspark.sql import DataFrame, Window
 from pyspark.sql import functions as F  # noqa: N812 (PySpark convention)
 
+from vnstock_batch.jobs.corp import TERMS, session_reference
 from vnstock_batch.jobs.spark_io import Lake
 
 log = logging.getLogger(__name__)
@@ -116,8 +117,14 @@ def bars_1d(bars: DataFrame, sectors: DataFrame, since: date | None = None) -> D
     return out.where(F.col("trade_date") >= F.lit(since)) if since else out
 
 
-def market_snapshot(bars: DataFrame, refs: DataFrame, day: date, fraction: float = 1.0) -> DataFrame:
-    """One row per stock for ``day``: close, % vs reference, 7-session %, volume vs its 20-session average, ATH."""
+def market_snapshot(
+    bars: DataFrame, refs: DataFrame, day: date, fraction: float = 1.0, event_refs: DataFrame | None = None
+) -> DataFrame:
+    """One row per stock for ``day``: close, % vs reference, 7-session %, volume vs its 20-session average, ATH.
+
+    Reference = official (bronze.dnse_refs) → else, on an ex-date, the theoretical one from ``event_refs``
+    (``symbol, event_ref_vnd``; null = terms unknown ⇒ no % change rather than a wrong one) → else previous close.
+    """
     w = Window.partitionBy("symbol").orderBy("trade_date")
     prev20 = w.rowsBetween(-20, -1)
     hist = (
@@ -131,11 +138,16 @@ def market_snapshot(bars: DataFrame, refs: DataFrame, day: date, fraction: float
     ref = latest_by(refs.where(F.col("trade_date") == F.lit(day)), ["symbol"]).select(
         "symbol", F.round(F.col("basicPrice") * PRICE_UNIT).cast("long").alias("ref_vnd")
     )
+    if event_refs is None:
+        event_refs = bars.sparkSession.createDataFrame([], "symbol string, event_ref_vnd long")
+    ev = event_refs.select("symbol", "event_ref_vnd", F.lit(True).alias("has_event"))
     avg20 = F.when(F.col("n20") >= 5, F.col("avg20"))
-    ref_price = F.coalesce(F.col("ref_vnd"), F.col("prev_close"))
+    fallback = F.when(F.col("has_event"), F.col("event_ref_vnd")).otherwise(F.col("prev_close"))
+    ref_price = F.coalesce(F.col("ref_vnd"), fallback)
     return (
         hist.where(F.col("trade_date") == F.lit(day))
         .join(ref, "symbol", "left")
+        .join(ev, "symbol", "left")
         .select(
             "symbol",
             "trade_date",
@@ -196,12 +208,40 @@ def job_market(lake: Lake, day: date | None = None, **_: Any) -> dict:
     if day is None:
         return {"rows": 0}
     refs = lake.read("bronze.dnse_refs").where(F.col("trade_date") == F.lit(day))
-    df = market_snapshot(bars, refs, day, session_fraction(day)).cache()
+    df = market_snapshot(bars, refs, day, session_fraction(day), ex_date_refs(lake, bars, day)).cache()
     lake.write(df, "gold.market_snapshot", replace_where=f"trade_date = '{day.isoformat()}'")
     mongo = lake.to_mongo(df, "gold.market_snapshot")
     n = df.count()
     df.unpersist()
     return {"trade_date": day.isoformat(), "rows": n, "mongo": mongo, "session_fraction": session_fraction(day)}
+
+
+def ex_date_refs(lake: Lake, bars: DataFrame, day: date) -> DataFrame:
+    """Theoretical references for stocks with a price-adjusting event whose ex-date is ``day`` (few rows)."""
+    events = [
+        r.asDict()
+        for r in lake.read("silver.corp_events")
+        .where((F.col("ex_date") == F.lit(day)) & F.col("adjusts_price"))
+        .select("symbol", "type", "complete", *TERMS)
+        .collect()
+    ]
+    by_symbol: dict[str, list[dict]] = {}
+    for e in events:
+        by_symbol.setdefault(e["symbol"], []).append(e)
+    prev = {
+        r.symbol: r.close_vnd
+        for r in latest_by(
+            bars.where((F.col("trade_date") < F.lit(day)) & F.col("symbol").isin(list(by_symbol) or [""])),
+            ["symbol"],
+            "trade_date",
+        ).collect()
+    }
+    rows = [(sym, _as_long(session_reference(evs, prev.get(sym))[0])) for sym, evs in by_symbol.items()]
+    return lake.spark.createDataFrame(rows, "symbol string, event_ref_vnd long")
+
+
+def _as_long(v: float | None) -> int | None:
+    return None if v is None else round(v)
 
 
 def job_volatility(lake: Lake, **_: Any) -> dict:
