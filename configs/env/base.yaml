@@ -65,6 +65,13 @@ news_crawler:
   top_search_min: 3                        # đọc ngoài [3, 30] mã ⇒ trang đã đổi cấu trúc
   top_search_max: 30
 
+sector_loader:                             # dùng chung user_agent/min_interval của news_crawler
+  base_url: https://banggia.dnse.com.vn/v2/nganh
+  scroll_step: 0.4                         # 0.8 bỏ sót 6/28 mã Ngân hàng (bảng chỉ dựng dòng đang hiện)
+  scroll_wait_ms: 400
+  max_scroll_steps: 200
+  render_wait_ms: 1500                     # mã đến qua WebSocket sau khi trang tải
+
 kafka:
   bootstrap: kafka:29092
   client_id_prefix: vnstock

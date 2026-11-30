@@ -50,6 +50,16 @@ docker compose run --rm news-crawler python -m vnstock_ingestion.news_crawler to
 Chỉ lưu tiêu đề, sapo, URL, thời điểm đăng, mã Senses gắn — **không lưu toàn văn** (ADR-0009). Trạng thái (bài đã
 thấy, lỗi trích xuất, lần chạy) ở Mongo DB `ops`. Cấu hình: `configs/env/base.yaml → news_crawler.*`.
 
+### sector_loader (Playwright — job hằng tuần, image `vnstock/crawler`)
+
+```bash
+make job J=sector-loader                                         # đọc 22 ngành, publish nếu đủ
+docker compose run --rm sector-loader python -m vnstock_ingestion.sector_loader --dry-run
+```
+
+Chỉ publish khi số mã đọc được của **mọi** ngành khớp số trang ghi (thiếu ⇒ không publish, cảnh báo #stock-ops,
+exit 1). Cấu hình: `configs/env/base.yaml → sector_loader.*`.
+
 Cấu hình ở `configs/env/base.yaml → dnse.*` (kênh, route message → dataset, giới hạn kết nối). Message không
 khớp contract → `ops.deadletter.v1` (xem bằng `kafka-console-consumer --topic ops.deadletter.v1`).
 

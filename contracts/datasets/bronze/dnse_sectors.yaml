@@ -1,0 +1,31 @@
+apiVersion: vnstock/v1
+kind: Dataset
+metadata:
+  name: bronze.dnse_sectors
+  layer: bronze
+  version: 1.0.0
+  owner: data-engineering
+  consumers: [data-analysis, data-science]
+  status: active
+  description: >-
+    Ảnh chụp phân ngành của bảng giá DNSE: mỗi bản ghi = 1 mã thuộc 1 ngành tại 1 lần tải. Chỉ publish khi số mã
+    đọc được của MỌI ngành khớp số trang ghi (thiếu là không publish, giữ ảnh chụp cũ).
+spec:
+  source: dnse_price_board
+  topic: dnse.sectors.v1
+  producer: pipelines/ingestion/sector_loader
+  storage: {system: hdfs-delta, location: /lake/bronze/dnse_sectors, partition_by: [snapshot_date], write_mode: append}
+  primary_key: [symbol, sector_id, snapshot_date]
+  schema:
+    - {name: symbol, type: string, required: true, description: "Mã chứng khoán", example: ACB}
+    - {name: sector_id, type: string, required: true, description: "sectorId của DNSE", example: "12"}
+    - {name: sector_slug, type: string, required: true, description: "Slug ngành", example: ngan-hang}
+    - {name: sector_name, type: string, required: true, description: "Tên ngành hiển thị", example: Ngân hàng}
+    - {name: sector_size, type: int, required: true, description: "Số mã của ngành theo trang (đã khớp với số đọc được)"}
+    - {name: snapshot_date, type: date, required: true, description: "Ngày tải (giờ VN) — partition"}
+    - {name: run_id, type: string, required: true, description: "Lần tải — mọi mã của 1 ảnh chụp chung run_id"}
+    - {name: ingest_time, type: timestamp, required: true, description: "Thời điểm tải"}
+  sla:
+    freshness: P8D
+    completeness: "Mọi ngành: số mã đọc được = số mã trang ghi"
+  retention: {lake: forever, kafka: P7D}

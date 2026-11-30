@@ -20,9 +20,9 @@ import time
 from vnstock_common import market_calendar
 from vnstock_common.logs import setup_logging
 from vnstock_common.settings import load_settings
+from vnstock_ingestion.browser import Browser
 from vnstock_ingestion.dnse_client import RestClient
 from vnstock_ingestion.kafka_out import kafka_producer
-from vnstock_ingestion.news_crawler.browser import Browser
 from vnstock_ingestion.news_crawler.crawl import Crawler, CrawlerConfig
 from vnstock_ingestion.news_crawler.state import MemoryCrawlerState, MongoCrawlerState
 from vnstock_ingestion.producer_dnse.symbols import SymbolSource

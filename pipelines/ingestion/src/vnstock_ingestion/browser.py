@@ -1,4 +1,6 @@
-"""Polite headless browser for DNSE Senses: one browser, sequential, ≥ min_interval between pages, backoff.
+"""Polite headless browser shared by news_crawler and sector_loader.
+
+One browser, sequential, ≥ min_interval between pages, backoff on errors.
 
 Playwright is the ``crawler`` extra (``vnstock-ingestion[crawler]``) and is imported lazily, so the rest of the
 package and its tests run without Chromium.

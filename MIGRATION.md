@@ -22,12 +22,12 @@ Nguyên tắc khi port: **đổi chỗ + chuẩn hoá, chưa đổi hành vi** (
 | `pipeline/jobs.py` (refs, instruments) | `pipelines/ingestion/…/rest_ingest` | DE-1 | S1 | `bronze.dnse_refs`, `bronze.dnse_instruments`; refs ưu tiên mã theo dõi rồi theo GT | ☑ |
 | `pipeline/crawler.py` (news, top_search) | `pipelines/ingestion/…/news_crawler` | DE-1 | S1 | không lưu toàn văn (ADR-0009); top search → topic `senses.top_search.v1` | ☑ |
 | `pipeline/corp_events.py` | `pipelines/ingestion/…/news_crawler` | DE-1 | S2 | **cần contract mới** `bronze.corp_events`, `bronze.business_results` | ☐ |
-| `pipeline/tools/fetch_sectors_dnse.py`, `data/sectors_dnse.csv` | `…/sector_loader` + `data/reference` (DVC) | DE-1 | S1 | | ☐ |
+| `pipeline/tools/fetch_sectors_dnse.py` | `…/sector_loader` → `dnse.sectors.v1` | DE-1 | S1 | đọc theo cấu trúc bảng (không theo pixel), chỉ publish khi đủ mọi ngành; CSV không còn cần | ☑ |
 | `pipeline/dev/mock_dnse_server.py` | `pipelines/ingestion/tests/fixtures/` | DE-1 | S1 | test e2e trong pytest | ☑ |
 | `pipeline/sink_hdfs.py`, `webhdfs.py` | `pipelines/batch/…/sinks` (hdfs) | DE-2 | S2 | **viết lại**: ghi Delta bằng Spark/`deltalake` thay WebHDFS + Parquet | ☐ |
 | `pipeline/consumer_es.py` | `pipelines/batch/…/sinks` (es) | DE-2 | S2 | index `vnstock-*` | ☐ |
 | `pipeline/news_processor.py`, `news_tagging.py` | `pipelines/batch/…/enrichment` | DE-2 | S2 | thêm `tagger_version`; **không còn `content`** (ADR-0009) → gắn mã từ `symbols_source` + tiêu đề + sapo, đo lại chỉ tiêu ≥ 90% | ☐ |
-| `batch/views.py`, `pipeline/analytics.py` | `pipelines/batch/…/jobs` | DE-2 + DA-1 | S2 | công thức → `contracts/metrics`; output gold Delta | ☐ |
+| `batch/views.py`, `pipeline/analytics.py` | `pipelines/batch/…/jobs` | DE-2 + DA-1 | S2 | công thức → `contracts/metrics`; output gold Delta; job `sectors` = `bronze.dnse_sectors` ⋈ `bronze.dnse_instruments` → `silver.sector_map` | ☐ |
 | `batch/scheduler.py` | `pipelines/orchestration/dags/` | DE-2 | S2 | Airflow DAG (ADR-0004) | ☐ |
 | `pipeline/tools/seed_master.py` | `pipelines/batch/…/jobs` (`backfill`) | DE-2 | S2 | chuyển `/lake/master` v1 → bronze Delta | ☐ |
 | `pipeline/speed_layer.py`, `consumer_mongo.py` | `pipelines/speed/…/streaming` | DE-3 | S3 | **viết lại** trên Spark Structured Streaming (ADR-0005) | ☐ |

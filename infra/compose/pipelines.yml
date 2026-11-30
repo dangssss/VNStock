@@ -46,11 +46,13 @@ services:
     profiles: [ingest, all]
     shm_size: 512m
 
-  sector-loader:
+  sector-loader:                    # job hằng tuần (Playwright) — make job J=sector-loader
     <<: *py
-    image: vnstock/ingestion:dev
+    build: {context: ., dockerfile: infra/docker/crawler.Dockerfile}
+    image: vnstock/crawler:dev
     profiles: [jobs]
     restart: "no"
+    shm_size: 512m
     command: ["python", "-m", "vnstock_ingestion.sector_loader"]
 
   # ── Speed layer (Spark Structured Streaming) ───────────────────────
