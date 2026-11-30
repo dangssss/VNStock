@@ -118,13 +118,13 @@ CONVERTERS: dict[str, Callable[[Any], Any]] = {
 }
 
 
-def arrow_schema(dataset: Contract) -> pa.Schema:
-    """Arrow schema of the bronze Delta table: contract columns (all nullable) + ``_extra``."""
+def arrow_schema(dataset: Contract, extra: bool = True) -> pa.Schema:
+    """Arrow schema of the dataset's Delta table: contract columns (all nullable) [+ ``_extra`` for bronze]."""
     fields = [pa.field(f["name"], ARROW_TYPES[f["type"]]) for f in dataset.spec["schema"]]
-    return pa.schema([*fields, pa.field(EXTRA, pa.string())])
+    return pa.schema([*fields, pa.field(EXTRA, pa.string())] if extra else fields)
 
 
-def to_columns(dataset: Contract, values: Iterable[Any]) -> dict[str, list]:
+def to_columns(dataset: Contract, values: Iterable[Any], extra: bool = True) -> dict[str, list]:
     """Kafka values (decoded JSON, or raw text when not an object) → column lists for ``arrow_schema``."""
     schema = [(f["name"], CONVERTERS[f["type"]]) for f in dataset.spec["schema"]]
     names = {n for n, _ in schema}
@@ -132,15 +132,17 @@ def to_columns(dataset: Contract, values: Iterable[Any]) -> dict[str, list]:
     for value in values:
         is_record = isinstance(value, dict)
         record = value if is_record else {}
-        extra = {k: v for k, v in record.items() if k not in names} if is_record else {RAW: value}
+        leftover = {k: v for k, v in record.items() if k not in names} if is_record else {RAW: value}
         for name, conv in schema:
             raw = record.get(name)
             try:
                 cols[name].append(None if raw is None else conv(raw))
             except (TypeError, ValueError):
                 cols[name].append(None)
-                extra[name] = raw
-        cols[EXTRA].append(_dumps(extra) if extra else None)
+                leftover[name] = raw
+        cols[EXTRA].append(_dumps(leftover) if leftover else None)
+    if not extra:
+        cols.pop(EXTRA)
     return cols
 
 

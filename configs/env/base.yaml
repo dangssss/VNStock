@@ -104,6 +104,14 @@ lake:
   checkpoints: /lake/_checkpoints
   exports: /lake/exports          # Parquet cho DA/DS đọc bằng DuckDB/pandas
 
+enrichment:                       # news.raw.v1 → news.tagged.v1 + silver.news_tagged (pipelines/batch/enrichment)
+  group_id: news-processor
+  universe_ttl_seconds: 3600      # đọc lại tập mã niêm yết (bronze.dnse_instruments mới nhất) mỗi giờ
+  universe_markets: [STO, STX, UPX]
+  universe_groups: [ST]           # chỉ cổ phiếu
+  poll_timeout_ms: 1000
+  max_poll_records: 200
+
 sinks:
   hdfs:                           # Kafka → bronze Delta (pipelines/batch/sinks/hdfs_sink)
     group_id: hdfs-sink           # cũng là tiền tố app id của offset lưu trong Delta: <group_id>/<topic>/<partition>

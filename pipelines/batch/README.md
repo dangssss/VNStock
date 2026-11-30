@@ -47,3 +47,16 @@ VNSTOCK__LAKE__URI=file:///tmp/lake python -m vnstock_batch.sinks hdfs   # ghi r
   trường `search: text` dùng analyzer `vi_fold` (tìm có/không dấu, `đ` → `d`) + `.raw` keyword.
 - `{cột ngày}` trong target ⇒ 1 index/ngày theo ngày VN, ILM xoá sau `sinks.es.daily_retention_days` (30).
 - `_id` = primary key ⇒ gửi lại không tạo bản trùng. ES từ chối bản ghi → `ops.deadletter.v1`; mất kết nối → thử lại cả lô.
+
+## `enrichment` — gắn mã + chủ đề cho tin
+
+```bash
+python -m vnstock_batch.enrichment                       # service (compose: news-processor)
+python -m vnstock_batch.enrichment retag --since 2026-11-01   # đổi luật → bump TAGGER_VERSION rồi chạy lại từ bronze
+```
+
+- `news.raw.v1` → `tagging.tag` (luật v1: mã Senses + mã viết trong tiêu đề/sapo, chủ đề theo từ khoá) → `news.tagged.v1`
+  (qua `ContractRouter`) và merge vào `silver.news_tagged` (Delta, khoá `article_id`) — gắn lại 1 bài chỉ sửa 1 dòng.
+- Tập mã niêm yết: bản chụp mới nhất của `bronze.dnse_instruments` (cổ phiếu HOSE/HNX/UPCoM), đọc lại mỗi giờ; lake lỗi →
+  giữ tập cũ. Chưa có instruments → giữ nguyên mã Senses, không tìm thêm.
+- Bản ghi không dùng được → `ops.deadletter.v1`.

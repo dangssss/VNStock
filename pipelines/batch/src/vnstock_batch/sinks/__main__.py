@@ -57,8 +57,9 @@ def run_hdfs(settings: dict) -> int:
 
 def run_es(settings: dict) -> int:
     from elasticsearch import Elasticsearch, helpers
-    from kafka import KafkaConsumer, KafkaProducer
+    from kafka import KafkaConsumer
 
+    from vnstock_batch.kafka_util import json_producer
     from vnstock_batch.sinks.es_sink import EsSink, EsSinkConfig, es_targets, setup
     from vnstock_common.retry import until_ok
 
@@ -74,13 +75,7 @@ def run_es(settings: dict) -> int:
         auto_offset_reset=k["consumer"]["auto_offset_reset"],
         enable_auto_commit=False,
     )
-    deadletter = KafkaProducer(
-        bootstrap_servers=k["bootstrap"],
-        client_id=f"{k['client_id_prefix']}-{cfg.group_id}-dlq",
-        key_serializer=lambda v: v.encode() if v is not None else None,
-        value_serializer=lambda v: json.dumps(v, ensure_ascii=False, default=str).encode(),
-        acks=k["producer"]["acks"],
-    )
+    deadletter = json_producer(settings, f"{cfg.group_id}-dlq")
     stop = {"v": False}
     for s in (signal.SIGINT, signal.SIGTERM):
         signal.signal(s, lambda *_: stop.update(v=True))

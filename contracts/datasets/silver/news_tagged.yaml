@@ -3,13 +3,13 @@ kind: Dataset
 metadata:
   name: silver.news_tagged
   layer: silver
-  version: 1.1.0
+  version: 1.2.0
   owner: data-engineering
   consumers: [data-analysis, data-science]
   status: active
   description: Bài viết đã gắn mã cổ phiếu và chủ đề, dùng cho tìm kiếm, cảnh báo tin và feature NLP.
 spec:
-  upstream: [bronze.news_raw]
+  upstream: [bronze.news_raw, bronze.dnse_instruments]   # instruments: tập mã niêm yết để nhận mã trong tiêu đề/sapo
   topic: news.tagged.v1
   producer: pipelines/batch/enrichment/news_processor
   storage: {system: hdfs-delta, location: /lake/silver/news_tagged, partition_by: [crawl_date], write_mode: merge}
@@ -23,9 +23,12 @@ spec:
     - {name: title, type: string, required: true, search: text, description: "Tiêu đề"}
     - {name: summary, type: string, search: text, description: "Tóm tắt"}
     - {name: published_at, type: timestamp, description: "Thời điểm đăng"}
-    - {name: symbols, type: "array<string>", required: true, description: "Mã được nhắc tới (có thể rỗng)"}
-    - {name: topics, type: "array<string>", required: true, description: "Chủ đề: kqkd, co_tuc, dhcd, m_a, phap_ly…"}
-    - {name: tagger_version, type: string, required: true, description: "Phiên bản bộ gắn nhãn (rule/model)"}
+    - {name: symbols, type: "array<string>", required: true, description: "symbols_source + symbols_mentioned, theo thứ tự (có thể rỗng)"}
+    - {name: symbols_source, type: "array<string>", description: "Mã Senses gắn cho bài (từ bronze), chỉ giữ mã đang niêm yết"}
+    - {name: symbols_mentioned, type: "array<string>", description: "Mã khác nhận ra trong tiêu đề + sapo (không trùng symbols_source)"}
+    - {name: seed_symbol, type: string, description: "Mã có trang tin dẫn tới bài (từ bronze)"}
+    - {name: topics, type: "array<string>", required: true, description: "1–3 chủ đề theo luật từ khoá: ket_qua_kinh_doanh, co_tuc, dai_hoi_co_dong, phat_hanh_tang_von, giao_dich_noi_bo, m_and_a, xu_phat_canh_bao, vi_mo, thi_truong; không khớp → khac"}
+    - {name: tagger_version, type: string, required: true, description: "Phiên bản bộ gắn nhãn (rule/model), vd. rules-1", example: rules-1}
     - {name: crawl_date, type: date, required: true, description: "Ngày crawl — partition"}
   sla: {freshness: PT10M}
   retention: {lake: forever, kafka: P7D}
