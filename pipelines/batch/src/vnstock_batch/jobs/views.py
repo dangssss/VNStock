@@ -100,7 +100,7 @@ def bars_1d(bars: DataFrame, sectors: DataFrame, since: date | None = None) -> D
         )
         .withColumn("year", F.year("trade_date"))
         .withColumn("value_vnd", (F.col("close_vnd") * F.col("volume_shares")).cast("long"))
-        .withColumn("pct_change", F.round((F.col("close_vnd") / F.lag("close_vnd").over(w) - 1) * 100, 2))
+        .withColumn("pct_change", F.round((F.try_divide(F.col("close_vnd"), F.lag("close_vnd").over(w)) - 1) * 100, 2))
         .join(sectors.select("symbol", "exchange", "sector"), "symbol", "left")
     )
     return out.where(F.col("trade_date") >= F.lit(since)) if since else out
@@ -150,12 +150,12 @@ def market_snapshot(
             "exchange",
             "sector",
             "close_vnd",
-            F.round((F.col("close_vnd") / ref_price - 1) * 100, 2).alias("pct_change"),
-            F.round((F.col("close_vnd") / F.col("close_7") - 1) * 100, 2).alias("pct_change_7d"),
+            F.round((F.try_divide(F.col("close_vnd"), ref_price) - 1) * 100, 2).alias("pct_change"),
+            F.round((F.try_divide(F.col("close_vnd"), F.col("close_7")) - 1) * 100, 2).alias("pct_change_7d"),
             "volume_shares",
             "value_vnd",
             F.round(avg20, 0).alias("avg_volume_20d"),
-            F.round(F.col("volume_shares") / F.lit(fraction) / avg20, 2).alias("volume_ratio"),
+            F.round(F.try_divide(F.col("volume_shares") / F.lit(fraction), avg20), 2).alias("volume_ratio"),
             (F.col("close_vnd") >= F.coalesce(F.col("max_prev_close"), F.col("close_vnd"))).alias("is_ath"),
             F.col("_ath.high_vnd").alias("ath_vnd"),
             F.date_add(F.lit("1970-01-01").cast("date"), -F.col("_ath.nd")).alias("ath_date"),
@@ -169,10 +169,10 @@ def sector_volatility(bars: DataFrame) -> DataFrame:
     w20 = w.rowsBetween(-19, 0)
     per_symbol = (
         bars.where(F.col("sector").isNotNull() & (F.col("close_vnd") > 0))
-        .withColumn("lr", F.log(F.col("close_vnd") / F.lag("close_vnd").over(w)))
+        .withColumn("lr", F.log(F.try_divide(F.col("close_vnd"), F.lag("close_vnd").over(w))))
         .withColumn("n", F.count("lr").over(w20))
         .withColumn("vol", F.when(F.col("n") == 20, F.stddev_samp("lr").over(w20) * math.sqrt(252) * 100))
-        .withColumn("ret", (F.col("close_vnd") / F.lag("close_vnd", 20).over(w) - 1) * 100)
+        .withColumn("ret", (F.try_divide(F.col("close_vnd"), F.lag("close_vnd", 20).over(w)) - 1) * 100)
         .where(F.col("vol").isNotNull())
     )
     return per_symbol.groupBy("sector", "trade_date").agg(

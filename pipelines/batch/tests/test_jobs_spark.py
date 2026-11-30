@@ -121,6 +121,14 @@ def test_bars_1d_latest_ingest_wins_and_converts_units(spark):
     assert [x.trade_date for x in views.bars_1d(raw, sectors, since=d2).collect()] == [d2]
 
 
+def test_zero_prices_in_history_give_null_changes_not_a_failed_job(spark):
+    d = days(3)
+    raw = bronze_bars(spark, [bar("OLD", d[0], 0.0), bar("OLD", d[1], 12.0), bar("OLD", d[2], 13.0)])
+    sectors = spark.createDataFrame([("OLD", "HOSE", "Thép")], "symbol string, exchange string, sector string")
+    rows = {r.trade_date: r.pct_change for r in views.bars_1d(raw, sectors).collect()}  # ANSI: x / 0 raises
+    assert rows[d[1]] is None and rows[d[2]] == 8.33
+
+
 def gold_bars(spark, closes: dict[str, list[float]], volumes=None, sector="Thép"):
     rows = []
     for sym, cs in closes.items():
