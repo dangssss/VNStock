@@ -55,13 +55,19 @@ contract(gold): add value_vnd to bars_1d (minor 1.1.0)
   | Lệnh | Role | Bật | RAM đo (1/12/2026) |
   |---|---|---|---|
   | `make up-da` | DA | Mongo, API, Streamlit | ~0,6 GB |
-  | `make up-da-kibana` | DA làm dashboard | + Kafka, ES (heap 512 MB), Kibana, es-sink | ~2,5 GB (ước) |
+  | `make up-da-kibana` | DA làm dashboard | + Kafka, ES (heap 512 MB), Kibana, es-sink | ~2,4 GB, đỉnh 2,65 GB¹ |
   | `make up-ds` | DS | MLflow (SQLite) | ~0,4 GB |
-  | `make up-de-ingest` | DE ingestion | Kafka, Mongo, HDFS, producer, rest-ingest, crawler, hdfs-sink, news-processor | ~2–3 GB |
+  | `make up-de-ingest` | DE ingestion | Kafka, Mongo, HDFS, producer, rest-ingest, crawler, hdfs-sink, news-processor | ~2,3 GB, đỉnh 2,5 GB² |
   | `make up-de-lake` / `make load-mode` | DE batch, nạp dữ liệu lớn | Kafka, Mongo, HDFS, hdfs-sink, news-processor | ~1,4 GB (+2 GB khi chạy job Spark) |
   | `make up-de-airflow` | DE kiểm DAG | Mongo, HDFS, Airflow, Postgres | ~2,5 GB (ước; +2 GB/task) |
   | `make up-de-speed` | DE realtime | Kafka, Mongo, HDFS, Spark streaming (local), alert-engine, notifier, API, Streamlit | ~1,9 GB |
   | `make up-all` | **chỉ team server** (≥ 12 GB) | toàn bộ + Spark standalone (profile `spark-cluster`) | ~9 GB |
+
+  ¹ 10 phút, 3 người xem song song (~28k truy vấn aggregation trên 475k tick): ES chạm limit 1 GB (đỉnh 1022 MB),
+  Kibana 822 MB, Kafka 641 MB — không restart. Thêm người xem hoặc index lớn hơn → `ES_MEM_LIMIT=1536m`.
+  ² 10 phút ngoài giờ: rest-ingest snapshot, crawler trọn một vòng (151 bài), hdfs-sink ghi bars 50k/lô — không
+  restart. Đỉnh từng service: Kafka 590, crawler 429, hdfs-sink 382, news-processor 380, namenode 370 MB.
+  Trong giờ giao dịch producer nhận thêm tick realtime (dưới 100 MB).
 
 - Laptop chạy **Spark local mode** (`SPARK_MASTER=local[2]`) ngay trong container job/streaming: không có master
   và worker (~1,2 GB). Job Spark chạy trong container `--memory 2g` (`JOB_MEM`), heap 1 GB (`JOB_DRIVER_MEM`).
