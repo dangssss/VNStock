@@ -13,7 +13,7 @@ dependencies = [
 [project.optional-dependencies]
 train = [
   "mlflow>=3.18",
-  "scikit-learn>=1.6",            # HistGradientBoosting: không cần libgomp hệ thống như lightgbm
+  "scikit-learn>=1.6",
 ]
 
 [tool.uv.sources]

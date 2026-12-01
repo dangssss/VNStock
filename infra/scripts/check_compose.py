@@ -1,7 +1,6 @@
 """Compose guardrails (CI + `make check-compose`): every service has a memory limit and belongs to a profile.
 
-    docker compose --env-file .env.example --profile all --profile jobs --profile share config --format json \
-      | python infra/scripts/check_compose.py
+    make check-compose   # = docker compose … --profile all --profile jobs --profile demo* config --format json | this
 
 Why: on a laptop the Docker VM has ~8 GB. A service without a limit lets the kernel OOM killer pick the biggest
 container (it killed Elasticsearch 658 times in one evening) instead of the service that grew.

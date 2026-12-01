@@ -64,8 +64,15 @@ cp .env.demo.example .env.demo     # đổi mọi change-me — KHÔNG dùng l�
    ```
 
 **Chưa có tên miền:** `make demo-share` tạo link `*.trycloudflare.com` cho riêng Streamlit (công khai, chỉ có
-`APP_PASSWORD` bảo vệ). DS và DE vào qua mạng riêng (Tailscale): `http://<máy-chủ>:5000` và
-`ssh <máy-chủ>`. Không mở MLflow bằng quick tunnel.
+`APP_PASSWORD` bảo vệ). DS và DE vào qua mạng riêng Tailscale. Cổng vẫn bind `127.0.0.1`; dùng
+`tailscale serve` để proxy từ localhost vào tailnet:
+
+```bash
+tailscale serve --bg --https=5000 http://127.0.0.1:5000   # DS: https://<máy-chủ>.<tailnet>.ts.net:5000
+tailscale serve status                                    # sau demo: tailscale serve reset
+```
+
+DE dùng `ssh <user-demo>@<máy-chủ>` qua tailnet (Remote Login bật như bước 4). Không mở MLflow bằng quick tunnel.
 
 ## 3. Bật demo
 

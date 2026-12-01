@@ -42,7 +42,7 @@ Quyết định công nghệ và lý do: [ADR](adr/).
 | Điều phối | Apache Airflow | 3.4.0 | ADR-0004 |
 | Serving DB | MongoDB | 9.0.8 | ADR-0006 |
 | Tìm kiếm / ops | Elasticsearch + Kibana | 8.19.25 | |
-| Metadata DB | PostgreSQL | 17 | Airflow + MLflow |
+| Metadata DB | PostgreSQL | 17 | Airflow (+ MLflow trên team server; laptop/demo: SQLite — ADR-0011) |
 | ML | MLflow (tracking + registry), DVC | 3.18.0 / 3.x | ADR-0008 |
 | API / UI | FastAPI, Streamlit | ≥ 0.115 / ≥ 1.40 | |
 | CI | GitHub Actions, pre-commit, ruff | — | ADR-0007 |

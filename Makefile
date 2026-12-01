@@ -56,7 +56,7 @@ catalog: ## Sinh lại docs/02-data-layer/data-catalog.md từ contracts/
 check: lint contracts test ## Mọi thứ CI chạy — chạy trước khi push
 
 ##@ Docker theo role
-.PHONY: up-core $(addprefix up-,$(ROLES)) load-mode roles up down ps logs build job share topics
+.PHONY: up-core $(addprefix up-,$(ROLES)) load-mode roles up down ps logs build job topics
 up-core: ## Chỉ Kafka + Mongo
 	$(COMPOSE) --profile bus --profile store up -d
 
@@ -78,7 +78,7 @@ up: ## Profile tuỳ chọn: make up PROFILES="lake ml"
 	$(COMPOSE) $(call profile_flags,$(PROFILES)) up -d --build
 
 down: ## Dừng mọi container (giữ volume)
-	$(COMPOSE) --profile all --profile jobs --profile share down
+	$(COMPOSE) --profile all --profile jobs down
 
 ps: ## Trạng thái container
 	$(COMPOSE) --profile all ps
@@ -91,10 +91,6 @@ build: ## Build lại image: make build S=api
 
 job: ## Chạy job 1 lần: make job J=sector-loader | ml-predict
 	$(COMPOSE) --profile all --profile jobs run --rm $(J)
-
-share: ## Mở link HTTPS demo cho team (Cloudflare quick tunnel)
-	$(COMPOSE) --profile store --profile serving --profile share up -d tunnel
-	@sleep 5; $(COMPOSE) --profile share logs tunnel | grep -o 'https://[a-z0-9-]*\.trycloudflare\.com' | tail -1
 
 topics: ## Tạo Kafka topic theo contracts/topics.yaml
 	uv run python infra/scripts/create_topics.py
@@ -154,7 +150,7 @@ seed-da: ## (DA) Nạp $(SEED_DBS) từ $(SEED_DIR) vào Mongo local (--drop col
 	done
 
 check-compose: ## Mọi service có giới hạn RAM + profile (CI chạy lệnh này)
-	@docker compose --env-file .env.example --profile all --profile jobs --profile share --profile demo --profile demo-tunnel config --format json | python3 infra/scripts/check_compose.py
+	@docker compose --env-file .env.example --profile all --profile jobs --profile demo --profile demo-tunnel --profile demo-share config --format json | python3 infra/scripts/check_compose.py
 
 ##@ Demo / staging (docs/team/demo-staging.md) — project riêng vnstock-demo, secret riêng .env.demo
 DEMO_ENV ?= .env.demo
@@ -206,17 +202,17 @@ demo-tunnel: ## Cloudflare named tunnel (CLOUDFLARE_TUNNEL_TOKEN trong .env.demo
 	@sleep 5; $(DEMO) --profile demo-tunnel logs tunnel-named | grep -E "Registered tunnel connection|ERR" | tail -4
 
 demo-share: ## Không có tên miền: link *.trycloudflare.com chỉ cho Streamlit (DS/DE dùng Tailscale)
-	$(DEMO) --profile store --profile serving --profile share up -d tunnel
-	@sleep 5; $(DEMO) --profile share logs tunnel | grep -o 'https://[a-z0-9-]*\.trycloudflare\.com' | tail -1
+	$(DEMO) --profile store --profile serving --profile demo-share up -d tunnel-quick
+	@sleep 5; $(DEMO) --profile demo-share logs tunnel-quick | grep -o 'https://[a-z0-9-]*\.trycloudflare\.com' | tail -1
 
 demo-down: ## Dừng project demo (giữ volume — demo-up lại không cần init)
-	$(DEMO) --profile all --profile demo --profile demo-tunnel --profile share stop
+	$(DEMO) --profile all --profile demo --profile demo-tunnel --profile demo-share stop
 
 demo-reset: ## XOÁ volume project demo (Mongo/HDFS/MLflow demo) — rồi demo-init lại
-	$(DEMO) --profile all --profile jobs --profile demo --profile demo-tunnel --profile share down -v
+	$(DEMO) --profile all --profile jobs --profile demo --profile demo-tunnel --profile demo-share down -v
 
 demo-ps: ## Trạng thái project demo
-	$(DEMO) --profile all --profile demo --profile demo-tunnel --profile share ps
+	$(DEMO) --profile all --profile demo --profile demo-tunnel --profile demo-share ps
 
 demo-logs: ## Log 1 service demo: make demo-logs S=tick-replay
 	$(DEMO) --profile all --profile demo --profile demo-tunnel logs -f --tail 100 $(S)

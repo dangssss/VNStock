@@ -80,7 +80,8 @@ contract(gold): add value_vnd to bars_1d (minor 1.1.0)
 - Mọi service có giới hạn RAM (`make check-compose`, CI kiểm). Khi VM hết RAM, OOM chỉ kill đúng service gây ra,
   không kill ES hay Kafka.
 
-- Mọi cổng bind `127.0.0.1`. Chỉ Streamlit được mở LAN (`APP_BIND=0.0.0.0`) khi demo.
+- Mọi cổng bind `127.0.0.1`. Ra ngoài máy chỉ qua project demo (`make demo-tunnel`: Cloudflare Access; secret riêng
+  `.env.demo`) — xem [demo-staging](demo-staging.md). Không mở cổng ra Internet.
 - Image dự án: `vnstock/<package>:dev` build từ `infra/docker/*.Dockerfile`. Service Python mới **dùng lại**
   `python-service.Dockerfile` với `PACKAGE=<tên>` — không viết Dockerfile riêng trừ khi cần hệ thống khác (Java, Chromium).
 - Image bên thứ ba: pin version trong `.env.example`; nâng version = PR riêng (`infra/…`) có ghi chú kiểm thử.

@@ -69,6 +69,6 @@ Yêu cầu (issue "task", layer=serving) → Spec (bảng ở §3) → Contract 
 
 ## 5. Quyền & chia sẻ
 
-- Streamlit là kênh chia sẻ duy nhất ra ngoài máy (mật khẩu `APP_PASSWORD`, khoá 5 phút sau 5 lần sai; link demo qua `make share`).
-- Kibana, Airflow, MLflow, API: chỉ `127.0.0.1` / team server qua VPN-tunnel.
+- Streamlit là kênh chia sẻ duy nhất ra ngoài máy (mật khẩu `APP_PASSWORD`, khoá 5 phút sau 5 lần sai; demo ra ngoài: [demo-staging](../team/demo-staging.md)).
+- Kibana, Airflow, API: chỉ `127.0.0.1` / team server qua VPN-tunnel. MLflow ra ngoài chỉ khi bật đăng nhập (`MLFLOW_ADMIN_PASSWORD`) sau Cloudflare Access.
 - Ảnh chụp dashboard đưa vào slide/báo cáo: không chứa danh mục cá nhân thật.

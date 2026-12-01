@@ -37,6 +37,16 @@ services:
     depends_on:
       kafka: {condition: service_healthy}
 
+  tunnel-quick:                   # chưa có tên miền: link *.trycloudflare.com công khai, CHỈ trỏ tới Streamlit
+    image: ${CLOUDFLARED_IMAGE:-cloudflare/cloudflared:2026.11.2}
+    profiles: [demo-share]
+    restart: unless-stopped
+    command: ["tunnel", "--no-autoupdate", "--url", "http://app:8501"]
+    depends_on:
+      app: {condition: service_started}
+    deploy:
+      resources: {limits: {memory: 128m}}
+
   tunnel-named:                   # Cloudflare named tunnel: hostname → service cấu hình trên dashboard Zero Trust
     image: ${CLOUDFLARED_IMAGE:-cloudflare/cloudflared:2026.11.2}
     profiles: [demo-tunnel]

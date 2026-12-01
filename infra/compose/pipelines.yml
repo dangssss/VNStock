@@ -1,7 +1,6 @@
 # Pipeline services theo lớp Lambda (HLD v2). Mỗi service = 1 module `python -m vnstock_<pkg>.<module>`.
 # Profiles: ingest | speed | batch | search (es-sink) | jobs (chạy 1 lần qua `make job J=<service>`) | all
 # Mọi service ở đây cần profile bus (Kafka) + store (Mongo) — preset trong Makefile đã gồm.
-# Service nào in "chưa migrate" rồi thoát mã 2 → module đó chưa port từ archive/v1-poc (xem MIGRATION.md).
 x-py: &py
   restart: unless-stopped
   env_file: [{path: .env, required: false}, {path: "${VNSTOCK_ENV_OVERLAY:-.env}", required: false}]
