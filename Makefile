@@ -157,7 +157,8 @@ DEMO_ENV ?= .env.demo
 DEMO_DIR := data/demo
 DEMO := $(COMPOSE) -p vnstock-demo --env-file .env --env-file $(DEMO_ENV)
 DEMO_PROFILES ?= bus store lake speed serving ml demo
-.PHONY: stop-main stop-demo demo-snapshot demo-check demo-init demo-up demo-tunnel demo-share demo-down demo-reset \
+.PHONY: stop-main stop-demo demo-snapshot demo-check demo-init demo-up demo-tunnel demo-tailscale demo-tailscale-off \
+        demo-share demo-down demo-reset \
         demo-ps demo-logs demo-mem
 
 stop-main:
@@ -201,7 +202,22 @@ demo-tunnel: ## Cloudflare named tunnel (CLOUDFLARE_TUNNEL_TOKEN trong .env.demo
 	$(DEMO) --profile demo-tunnel up -d tunnel-named
 	@sleep 5; $(DEMO) --profile demo-tunnel logs tunnel-named | grep -E "Registered tunnel connection|ERR" | tail -4
 
-demo-share: ## Không có tên miền: link *.trycloudflare.com chỉ cho Streamlit (DS/DE dùng Tailscale)
+TAILSCALE ?= $(shell command -v tailscale 2>/dev/null || echo /Applications/Tailscale.app/Contents/MacOS/Tailscale)
+
+demo-tailscale: ## Không có tên miền: Streamlit (https://<máy>.<tailnet>.ts.net) + MLflow (:5000) chỉ cho máy trong tailnet
+	@test -x "$(TAILSCALE)" || { echo "Chưa cài Tailscale (https://tailscale.com/download) hoặc đặt TAILSCALE=<đường dẫn CLI>"; exit 1; }
+	@$(TAILSCALE) status >/dev/null || { echo "Tailscale chưa đăng nhập/kết nối — mở app Tailscale"; exit 1; }
+	$(TAILSCALE) serve --bg --https=443 http://127.0.0.1:$${APP_PORT:-8501}
+	$(TAILSCALE) serve --bg --https=5000 http://127.0.0.1:$${MLFLOW_PORT:-5000}
+	@$(TAILSCALE) serve status
+	@host=$$($(TAILSCALE) status --json | python3 -c 'import json,sys; print(json.load(sys.stdin)["Self"]["DNSName"].rstrip("."))'); \
+	  grep -q "^MLFLOW_ALLOWED_HOSTS=.*$$host" $(DEMO_ENV) || \
+	  echo "→ đặt MLFLOW_ALLOWED_HOSTS=$$host:* trong $(DEMO_ENV) rồi make demo-up (MLflow chặn Host lạ)"
+
+demo-tailscale-off: ## Gỡ mọi cấu hình tailscale serve (sau buổi demo)
+	$(TAILSCALE) serve reset
+
+demo-share: ## Không có tên miền, người xem ngoài tailnet: link *.trycloudflare.com công khai, chỉ cho Streamlit
 	$(DEMO) --profile store --profile serving --profile demo-share up -d tunnel-quick
 	@sleep 5; $(DEMO) --profile demo-share logs tunnel-quick | grep -o 'https://[a-z0-9-]*\.trycloudflare\.com' | tail -1
 

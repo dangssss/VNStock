@@ -74,12 +74,12 @@ Bảng RAM đầy đủ: [quy ước làm việc §2](docs/team/working-agreemen
 ### Demo / staging: 1 server, 3 người
 
 Project riêng `vnstock-demo` (secret `.env.demo`, volume riêng), phát lại một phiên đã chụp để demo cả ngoài giờ;
-Client vào Streamlit, DS vào MLflow (có đăng nhập), DE SSH. Truy cập qua Cloudflare tunnel + Access (~2,9 GB RAM).
+Client vào Streamlit, DS vào MLflow (có đăng nhập), DE SSH. Truy cập qua Tailscale (hoặc Cloudflare tunnel + Access khi có tên miền), ~2,9 GB RAM.
 
 ```bash
 make demo-snapshot && make mongo-dump              # 1 lần, trên stack có dữ liệu
 cp .env.demo.example .env.demo                    # đổi mọi change-me
-make demo-init && make demo-up && make demo-tunnel
+make demo-init && make demo-up && make demo-tailscale   # chưa có tên miền; có thì make demo-tunnel
 ```
 
 Runbook và kịch bản 15 phút: [demo-staging](docs/team/demo-staging.md).
