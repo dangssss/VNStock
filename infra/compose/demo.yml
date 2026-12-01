@@ -1,0 +1,50 @@
+# Demo / staging (docs/team/demo-staging.md). Chạy qua `make demo-*` trên project RIÊNG `vnstock-demo`
+# (volume riêng, secret riêng .env.demo) — không đụng dữ liệu của project `vnstock`.
+x-demo-batch: &demo-batch
+  build:
+    context: .
+    dockerfile: infra/docker/python-service.Dockerfile
+    args: {PACKAGE: vnstock-batch}
+  image: vnstock/batch:dev
+  env_file: [{path: .env, required: false}, {path: "${VNSTOCK_ENV_OVERLAY:-.env}", required: false}]
+  volumes:
+    - ./data/demo:/demo
+
+services:
+  demo-data:                      # job: snapshot (project vnstock → data/demo) / restore (data/demo → lake demo)
+    <<: *demo-batch
+    profiles: [jobs]
+    command: ["python", "-m", "vnstock_batch.demo", "snapshot"]
+    environment:
+      VNSTOCK_ENV: ${VNSTOCK_ENV:-dev}
+    deploy:
+      resources: {limits: {memory: 2g}}
+
+  tick-replay:                    # phát lại 1 phiên tick/index đã chụp như đang diễn ra (chỉ project demo)
+    <<: *demo-batch
+    profiles: [demo]
+    restart: unless-stopped
+    command: ["python", "-m", "vnstock_batch.demo", "replay", "--loop"]
+    environment:
+      VNSTOCK_ENV: ${VNSTOCK_ENV:-dev}
+      VNSTOCK_DEMO: ${VNSTOCK_DEMO:-0}            # .env.demo đặt 1; project vnstock → replay từ chối chạy
+      DEMO_REPLAY_SPEED: ${DEMO_REPLAY_SPEED:-5}
+      DEMO_REPLAY_FROM: ${DEMO_REPLAY_FROM:-09:15}
+    volumes:
+      - ./data/demo:/demo:ro
+    deploy:
+      resources: {limits: {memory: 512m}}   # đọc file theo lô: ~300 MB với phiên 270k sự kiện
+    depends_on:
+      kafka: {condition: service_healthy}
+
+  tunnel-named:                   # Cloudflare named tunnel: hostname → service cấu hình trên dashboard Zero Trust
+    image: ${CLOUDFLARED_IMAGE:-cloudflare/cloudflared:2026.11.2}
+    profiles: [demo-tunnel]
+    restart: unless-stopped
+    command: ["tunnel", "--no-autoupdate", "run"]
+    environment:
+      TUNNEL_TOKEN: ${CLOUDFLARE_TUNNEL_TOKEN:-}
+    extra_hosts:
+      - "host.docker.internal:host-gateway"      # SSH của máy chủ cho DE: ssh://host.docker.internal:22
+    deploy:
+      resources: {limits: {memory: 128m}}

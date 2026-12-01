@@ -8,16 +8,27 @@ services:
     entrypoint: ["sh", "-c"]
     command:
       - >-
-        case "$${BACKEND}" in postgresql*) pip install --quiet psycopg2-binary ;; esac &&
-        mlflow server --host 0.0.0.0 --port 5000 --workers "$${WORKERS}"
+        case "$${BACKEND}" in postgresql*) pip install --quiet psycopg2-binary ;; esac;
+        APP="";
+        if [ -n "$${ADMIN_PASSWORD}" ]; then
+          printf '[mlflow]\ndefault_permission = READ\ndatabase_uri = sqlite:////mlartifacts/basic_auth.db\nadmin_username = %s\nadmin_password = %s\nauthorization_function = mlflow.server.auth:authenticate_request_basic_auth\n' "$${ADMIN_USER}" "$${ADMIN_PASSWORD}" > /tmp/basic_auth.ini;
+          pip install --quiet --disable-pip-version-check "Flask-WTF>=1.2,<2";
+          export MLFLOW_AUTH_CONFIG_PATH=/tmp/basic_auth.ini; APP="--app-name basic-auth";
+        fi;
+        exec mlflow server --host 0.0.0.0 --port 5000 --workers "$${WORKERS}" $${APP}
         --backend-store-uri "$${BACKEND}"
         --artifacts-destination /mlartifacts --serve-artifacts
-        --allowed-hosts "localhost:*,127.0.0.1:*,mlflow:*"
+        --allowed-hosts "localhost:*,127.0.0.1:*,mlflow:*$${EXTRA_HOSTS:+,$${EXTRA_HOSTS}}"
     environment:
       BACKEND: ${MLFLOW_BACKEND_URI:-sqlite:////mlartifacts/mlflow.db}
       WORKERS: ${MLFLOW_WORKERS:-1}        # mặc định uvicorn 4 worker ~200 MB mỗi cái: vượt limit trên laptop
       # job server-side của MLflow 3 (GenAI judge/optimize — không dùng): 4 tiến trình huey ~650 MB
       MLFLOW_SERVER_ENABLE_JOB_EXECUTION: ${MLFLOW_SERVER_ENABLE_JOB_EXECUTION:-false}
+      # đăng nhập (basic-auth) khi có mật khẩu — demo/team server; mật khẩu admin chỉ áp dụng lúc tạo basic_auth.db
+      ADMIN_USER: ${MLFLOW_ADMIN_USER:-admin}
+      ADMIN_PASSWORD: ${MLFLOW_ADMIN_PASSWORD:-}
+      MLFLOW_FLASK_SERVER_SECRET_KEY: ${MLFLOW_SECRET_KEY:-}   # CSRF của basic-auth (bắt buộc khi bật đăng nhập)
+      EXTRA_HOSTS: ${MLFLOW_ALLOWED_HOSTS:-}   # hostname công khai, vd mlflow.example.com (Cloudflare tunnel)
     ports:
       - "127.0.0.1:${MLFLOW_PORT:-5000}:5000"
     volumes:
@@ -35,12 +46,15 @@ services:
         args: {PACKAGE: vnstock-ml, EXTRAS: train}
       image: vnstock/ml:dev
       profiles: [jobs]
-      env_file: [{path: .env, required: false}]
+      env_file: [{path: .env, required: false}, {path: "${VNSTOCK_ENV_OVERLAY:-.env}", required: false}]
       environment:
         VNSTOCK_ENV: ${VNSTOCK_ENV:-dev}
         MLFLOW_TRACKING_URI: http://mlflow:5000
         MONGO_URI: mongodb://${MONGO_ROOT_USER:-root}:${MONGO_ROOT_PASSWORD}@mongo:27017/?authSource=admin
         GIT_COMMIT: ${GIT_COMMIT:-unknown}
+        GIT_PYTHON_REFRESH: quiet       # image không có git: MLflow khỏi cảnh báo (commit lấy từ GIT_COMMIT)
+        MLFLOW_TRACKING_USERNAME: ${MLFLOW_ADMIN_USER:-admin}
+        MLFLOW_TRACKING_PASSWORD: ${MLFLOW_ADMIN_PASSWORD:-}
       deploy:
         resources: {limits: {memory: 2g}}
     command: ["python", "-m", "vnstock_ml.train"]

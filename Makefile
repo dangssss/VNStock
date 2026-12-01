@@ -3,6 +3,7 @@ SHELL := /bin/bash
 .DEFAULT_GOAL := help
 COMPOSE := docker compose
 PROFILES ?=
+PROJECT ?= vnstock
 
 # Preset theo role cho VM Docker 8 GB (đo thật, docs/team/working-agreement.md §2). `make up-<role>` DỪNG các
 # service vnstock ngoài role rồi bật role đó; muốn cộng thêm: make up PROFILES="…".
@@ -65,6 +66,7 @@ $(addprefix up-,$(ROLES)): up-%:
 	  running="$$($(COMPOSE) --profile all ps --services 2>/dev/null)"; \
 	  stop="$$(printf '%s\n' $$stop | grep -xF "$$running" || true)"; \
 	  if [ -n "$$stop" ]; then echo "→ dừng service ngoài role $*:" $$stop; $(COMPOSE) --profile all stop $$stop; fi
+	@$(MAKE) -s stop-demo
 	$(COMPOSE) $(call profile_flags,$(ROLE_$*)) up -d --build
 
 load-mode: up-load ## Nạp dữ liệu lớn (history, backfill-v1): chỉ Kafka, Mongo, HDFS, sink — dừng ES/Kibana/streaming/serving
@@ -131,9 +133,9 @@ smoke: ## Kiểm nhanh stack đang chạy: API health + xếp hạng
 
 mem: ## RAM: VM Docker (tổng/còn trống) + từng container vnstock, lớn nhất trước
 	@docker run --rm --entrypoint free $${MONGO_IMAGE:-mongo:9.0.8} -m | awk 'NR<=2{print "VM Docker (MB)  " $$0}'
-	@ids=$$(docker ps -q --filter label=com.docker.compose.project=vnstock); \
+	@ids=$$(docker ps -q --filter label=com.docker.compose.project=$(PROJECT)); \
 	  if [ -n "$$ids" ]; then docker stats --no-stream --format '{{.MemUsage}}\t{{.Name}}' $$ids | sort -h -r; \
-	  else echo "(không có container vnstock nào đang chạy)"; fi
+	  else echo "(không có container $(PROJECT) nào đang chạy)"; fi
 
 SEED_DBS := serving_batch app    # không admin (hash mật khẩu), không ops/serving_rt
 
@@ -152,7 +154,75 @@ seed-da: ## (DA) Nạp $(SEED_DBS) từ $(SEED_DIR) vào Mongo local (--drop col
 	done
 
 check-compose: ## Mọi service có giới hạn RAM + profile (CI chạy lệnh này)
-	@docker compose --env-file .env.example --profile all --profile jobs --profile share config --format json | python3 infra/scripts/check_compose.py
+	@docker compose --env-file .env.example --profile all --profile jobs --profile share --profile demo --profile demo-tunnel config --format json | python3 infra/scripts/check_compose.py
+
+##@ Demo / staging (docs/team/demo-staging.md) — project riêng vnstock-demo, secret riêng .env.demo
+DEMO_ENV ?= .env.demo
+DEMO_DIR := data/demo
+DEMO := $(COMPOSE) -p vnstock-demo --env-file .env --env-file $(DEMO_ENV)
+DEMO_PROFILES ?= bus store lake speed serving ml demo
+.PHONY: stop-main stop-demo demo-snapshot demo-check demo-init demo-up demo-tunnel demo-share demo-down demo-reset \
+        demo-ps demo-logs demo-mem
+
+stop-main:
+	@ids=$$(docker ps -q --filter label=com.docker.compose.project=vnstock); \
+	  [ -z "$$ids" ] || { echo "→ dừng stack vnstock (VM 8 GB: một project mỗi lúc)"; docker stop $$ids >/dev/null; }
+
+stop-demo:
+	@ids=$$(docker ps -q --filter label=com.docker.compose.project=vnstock-demo); \
+	  [ -z "$$ids" ] || { echo "→ dừng project vnstock-demo"; docker stop $$ids >/dev/null; }
+
+demo-snapshot: stop-demo ## (stack vnstock, có lake) chụp bars_1d 4 năm + sector_map + 1 phiên tick → data/demo
+	@mkdir -p $(DEMO_DIR)
+	$(COMPOSE) --profile lake up -d --wait namenode datanode
+	$(COMPOSE) --profile all --profile jobs run --rm --no-deps --build demo-data \
+	  python -m vnstock_batch.demo snapshot --out /demo $(ARGS)
+
+demo-check:
+	@test -f $(DEMO_ENV) || { echo "Thiếu $(DEMO_ENV): cp .env.demo.example $(DEMO_ENV) rồi đổi mọi change-me"; exit 1; }
+	@! grep -q '=change-me' $(DEMO_ENV) || { echo "$(DEMO_ENV) còn change-me"; exit 1; }
+	@test -s $(DEMO_DIR)/ticks.parquet || { echo "Thiếu $(DEMO_DIR) — make demo-snapshot"; exit 1; }
+	@for db in $(SEED_DBS); do test -s $(SEED_DIR)/$$db.archive.gz || \
+	  { echo "Thiếu $(SEED_DIR)/$$db.archive.gz — make mongo-dump (hoặc make data-pull)"; exit 1; }; done
+
+demo-init: demo-check stop-main ## (1 lần) nạp Mongo + lake demo từ snapshot, train + predict lên MLflow demo
+	$(DEMO) --profile store --profile lake --profile ml up -d --build --wait mongo namenode datanode mlflow
+	@for db in $(SEED_DBS); do \
+	  $(DEMO) --profile store exec -T mongo mongorestore --uri="$(MONGO_URI_DOCKER)" --gzip --archive --drop --quiet \
+	    < $(SEED_DIR)/$$db.archive.gz || exit 1; done
+	$(DEMO) --profile all --profile jobs run --rm --no-deps --build demo-data python -m vnstock_batch.demo restore --src /demo
+	$(DEMO) --profile all --profile jobs run --rm --no-deps --build ml-train
+	$(DEMO) --profile all --profile jobs run --rm --no-deps ml-predict python -m vnstock_ml.predict --no-kafka
+
+demo-up: demo-check stop-main ## Bật demo: Kafka, streaming, cảnh báo, API, Streamlit, MLflow + phát lại phiên đã chụp
+	$(DEMO) --profile bus up -d --wait kafka
+	COMPOSE_PROJECT_NAME=vnstock-demo $(MAKE) -s topics
+	$(DEMO) $(call profile_flags,$(DEMO_PROFILES)) up -d --build
+	@echo "App http://localhost:$${APP_PORT:-8501} · MLflow http://localhost:$${MLFLOW_PORT:-5000} · make demo-tunnel | demo-share"
+
+demo-tunnel: ## Cloudflare named tunnel (CLOUDFLARE_TUNNEL_TOKEN trong .env.demo) — app/mlflow/ssh theo hostname
+	@grep -qE '^CLOUDFLARE_TUNNEL_TOKEN=.+' $(DEMO_ENV) || { echo "Chưa có CLOUDFLARE_TUNNEL_TOKEN trong $(DEMO_ENV)"; exit 1; }
+	$(DEMO) --profile demo-tunnel up -d tunnel-named
+	@sleep 5; $(DEMO) --profile demo-tunnel logs tunnel-named | grep -E "Registered tunnel connection|ERR" | tail -4
+
+demo-share: ## Không có tên miền: link *.trycloudflare.com chỉ cho Streamlit (DS/DE dùng Tailscale)
+	$(DEMO) --profile store --profile serving --profile share up -d tunnel
+	@sleep 5; $(DEMO) --profile share logs tunnel | grep -o 'https://[a-z0-9-]*\.trycloudflare\.com' | tail -1
+
+demo-down: ## Dừng project demo (giữ volume — demo-up lại không cần init)
+	$(DEMO) --profile all --profile demo --profile demo-tunnel --profile share stop
+
+demo-reset: ## XOÁ volume project demo (Mongo/HDFS/MLflow demo) — rồi demo-init lại
+	$(DEMO) --profile all --profile jobs --profile demo --profile demo-tunnel --profile share down -v
+
+demo-ps: ## Trạng thái project demo
+	$(DEMO) --profile all --profile demo --profile demo-tunnel --profile share ps
+
+demo-logs: ## Log 1 service demo: make demo-logs S=tick-replay
+	$(DEMO) --profile all --profile demo --profile demo-tunnel logs -f --tail 100 $(S)
+
+demo-mem: ## RAM project demo
+	@$(MAKE) -s mem PROJECT=vnstock-demo
 
 ##@ Dữ liệu & ML
 .PHONY: data-pull data-push airflow-password

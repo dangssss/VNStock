@@ -71,6 +71,19 @@ make load-mode                                    # nạp dữ liệu lớn: ch�
 
 Bảng RAM đầy đủ: [quy ước làm việc §2](docs/team/working-agreement.md#2-docker).
 
+### Demo / staging: 1 server, 3 người
+
+Project riêng `vnstock-demo` (secret `.env.demo`, volume riêng), phát lại một phiên đã chụp để demo cả ngoài giờ;
+Client vào Streamlit, DS vào MLflow (có đăng nhập), DE SSH. Truy cập qua Cloudflare tunnel + Access (~2,9 GB RAM).
+
+```bash
+make demo-snapshot && make mongo-dump              # 1 lần, trên stack có dữ liệu
+cp .env.demo.example .env.demo                    # đổi mọi change-me
+make demo-init && make demo-up && make demo-tunnel
+```
+
+Runbook và kịch bản 15 phút: [demo-staging](docs/team/demo-staging.md).
+
 ### Chạy toàn bộ stack `vnstock` (team server ≥ 12 GB)
 
 ```bash
@@ -101,4 +114,4 @@ Chi tiết: [onboarding](docs/team/onboarding.md) · [quy ước làm việc](do
 ## Trạng thái
 
 v2 (30/11/2026): mọi module trong [MIGRATION.md](MIGRATION.md) đã port (ingestion, batch, speed, serving, Kibana, đo tải);
-`pipelines/ml` (S4) chưa có model. Code PoC v1 ở branch `archive/v1-poc` (tag `v0.1-poc`).
+`pipelines/ml` có model dự báo biến động 5 phiên (walk-forward, MLflow `@champion`); còn thiếu DAG predict hằng ngày và trang Dự báo. Code PoC v1 ở branch `archive/v1-poc` (tag `v0.1-poc`).

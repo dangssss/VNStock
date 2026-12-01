@@ -4,7 +4,7 @@
 # Service nào in "chưa migrate" rồi thoát mã 2 → module đó chưa port từ archive/v1-poc (xem MIGRATION.md).
 x-py: &py
   restart: unless-stopped
-  env_file: [{path: .env, required: false}]
+  env_file: [{path: .env, required: false}, {path: "${VNSTOCK_ENV_OVERLAY:-.env}", required: false}]
   environment: &py-env
     VNSTOCK_ENV: ${VNSTOCK_ENV:-dev}
     MONGO_URI: mongodb://${MONGO_ROOT_USER:-root}:${MONGO_ROOT_PASSWORD}@mongo:27017/?authSource=admin

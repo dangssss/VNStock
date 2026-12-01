@@ -148,7 +148,7 @@ contract(gold): add value_vnd to bars_1d (minor 1.1.0)
 
 ## 5. Nhịp làm việc
 
-- Sprint 1 tuần, planning thứ Hai, demo + retro thứ Sáu (demo bằng `make share`).
+- Sprint 1 tuần, planning thứ Hai, demo + retro thứ Sáu (demo bằng `make demo-up` + `make demo-tunnel`, xem [demo-staging](demo-staging.md)).
 - Standup async trên Slack `#vnstock-dev` trước 9:00: hôm qua / hôm nay / vướng gì.
 - Kênh: `#vnstock-dev` (thảo luận), `#stock-ops` (cảnh báo tự động, sự cố), `#stock-alerts` (sản phẩm).
 - Sự cố trong giờ giao dịch (S1): owner module xử lý, backup thay nếu owner vắng > 30 phút; ghi postmortem ngắn trong issue.

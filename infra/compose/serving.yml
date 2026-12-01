@@ -1,7 +1,7 @@
 # Serving layer: FastAPI + Streamlit (profile serving, chỉ cần Mongo). Alert Notifier: profile speed (cần Kafka).
 x-py: &py
   restart: unless-stopped
-  env_file: [{path: .env, required: false}]
+  env_file: [{path: .env, required: false}, {path: "${VNSTOCK_ENV_OVERLAY:-.env}", required: false}]   # demo: .env.demo đè secret (make demo-*)
   environment: &py-env
     VNSTOCK_ENV: ${VNSTOCK_ENV:-dev}
     MONGO_URI: mongodb://${MONGO_ROOT_USER:-root}:${MONGO_ROOT_PASSWORD}@mongo:27017/?authSource=admin
