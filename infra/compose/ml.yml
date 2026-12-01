@@ -27,19 +27,29 @@ services:
     depends_on:
       postgres: {condition: service_healthy, required: false}   # chỉ khi backend Postgres
 
+  ml-train:                       # walk-forward + registry (job) — chạy: make job J=ml-train
+    <<: &ml-job
+      build:
+        context: .
+        dockerfile: infra/docker/python-service.Dockerfile
+        args: {PACKAGE: vnstock-ml, EXTRAS: train}
+      image: vnstock/ml:dev
+      profiles: [jobs]
+      env_file: [{path: .env, required: false}]
+      environment:
+        VNSTOCK_ENV: ${VNSTOCK_ENV:-dev}
+        MLFLOW_TRACKING_URI: http://mlflow:5000
+        MONGO_URI: mongodb://${MONGO_ROOT_USER:-root}:${MONGO_ROOT_PASSWORD}@mongo:27017/?authSource=admin
+        GIT_COMMIT: ${GIT_COMMIT:-unknown}
+      deploy:
+        resources: {limits: {memory: 2g}}
+    command: ["python", "-m", "vnstock_ml.train"]
+
   ml-predict:                     # batch prediction (job) — chạy: make job J=ml-predict
-    build:
-      context: .
-      dockerfile: infra/docker/python-service.Dockerfile
-      args: {PACKAGE: vnstock-ml, EXTRAS: train}
-    image: vnstock/ml:dev
-    profiles: [jobs]
+    <<: *ml-job
     command: ["python", "-m", "vnstock_ml.predict"]
-    environment:
-      VNSTOCK_ENV: ${VNSTOCK_ENV:-dev}
-      MLFLOW_TRACKING_URI: http://mlflow:5000
     deploy:
-      resources: {limits: {memory: 2g}}
+      resources: {limits: {memory: 1g}}
 
 volumes:
   mlflow-artifacts:

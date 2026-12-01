@@ -5,6 +5,7 @@ description = "ML — feature, train (MLflow tracking + registry), batch predict
 requires-python = ">=3.12,<3.13"
 dependencies = [
   "vnstock-common",
+  "vnstock-batch",                # delta-rs helpers (lake.py), Kafka producer JSON
   "pandas>=2.2",
   "pyarrow>=18",
 ]
@@ -12,12 +13,12 @@ dependencies = [
 [project.optional-dependencies]
 train = [
   "mlflow>=3.18",
-  "scikit-learn>=1.6",
-  "lightgbm>=4.5",
+  "scikit-learn>=1.6",            # HistGradientBoosting: không cần libgomp hệ thống như lightgbm
 ]
 
 [tool.uv.sources]
 vnstock-common = { workspace = true }
+vnstock-batch = { workspace = true }
 
 [build-system]
 requires = ["hatchling"]

@@ -6,11 +6,20 @@ ML — feature, train (MLflow tracking + registry), batch prediction → ml.pred
 
 ## Module
 
-| Module | Làm gì | Output (contract) | Port từ `archive/v1-poc` |
-|---|---|---|---|
-| `features` | Feature từ gold.bars_1d, gold.sector_volatility (đọc Parquet export) | feature tables (DVC) | `(mới)` |
-| `train` | ml-trainer: train + log MLflow, đăng ký model, gán alias @champion khi đạt tiêu chí | MLflow model vnstock-volatility | `(mới)` |
-| `predict` | ml-prediction: nạp models:/vnstock-volatility@champion → score → ml.predictions.v1 | gold.price_predictions | `(mới)` |
+| Module | Làm gì | Output (contract) |
+|---|---|---|
+| `features` | Biến động 5/20/60 phiên, đà giá 5/20, biên độ, khối lượng tương đối, thanh khoản từ `gold.bars_1d` (Delta qua delta-rs, hoặc `--parquet`). Nhãn = biến động thực hiện `horizon_days` phiên tới. | Parquet (`--out`, rồi `dvc add`) |
+| `train` | Walk-forward 6 × 21 phiên (khoảng trống = horizon), baseline naive `vol_20` so với `HistGradientBoostingRegressor`; log 2 run lên MLflow, đăng ký `vnstock-volatility`, gán `@champion` khi thắng naive và champion cũ | MLflow model `vnstock-volatility` |
+| `predict` | Nạp `models:/vnstock-volatility@champion` → score ngày giao dịch cuối | `gold.price_predictions` (Delta) + `serving_batch.predictions` + `ml.predictions.v1` |
+
+```bash
+make job J=ml-train        # cần profile ml (MLflow) + lake (HDFS có gold.bars_1d)
+make job J=ml-predict      # → GET /api/v1/predictions
+uv run python -m vnstock_ml.train --parquet data/ml/bars_1d.parquet --no-register   # thử trên máy DS
+```
+
+Tham số: `configs/env/base.yaml → ml.training` (years, folds, fold_days, min_value_vnd).
+Mỗi run gắn tag `data_version` (`delta:<uri>@v<N>` hoặc `parquet:<sha256>`) và `git_commit`.
 
 ## Quy ước
 

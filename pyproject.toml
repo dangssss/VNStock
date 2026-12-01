@@ -26,6 +26,8 @@ dev = [
   "jupyterlab>=4.3",
   "duckdb>=1.3",
   "mongomock>=4.3",     # Mongo giả cho test services/api
+  "scikit-learn>=1.6",  # test pipelines/ml (walk-forward) — extra `train` của vnstock-ml không cài trong CI
+  "mlflow>=3.18",       # test pipelines/ml end-to-end trên tracking store SQLite tạm
 ]
 
 # ── Lint/format: một chuẩn cho cả repo ───────────────────────────────

@@ -39,7 +39,7 @@ Nguyên tắc khi port: **đổi chỗ + chuẩn hoá, chưa đổi hành vi** (
 | `pipeline/tools/kibana_setup.py` | `infra/kibana/kibana_setup.py` + `vnstock.ndjson` | DE-1 | S3 | data view `vnstock-tick-*` (`time`), `vnstock-news` (`published_at`); 3 dashboard: Thị trường (tick), Tin tức, Vận hành; deadletter giờ ở Kafka → notifier, không ở ES | ☑ |
 | `ops/load_sampler.py`, `load_report.py` | `infra/scripts/load/` | DE-1 | S3 | lag theo consumer group v2, 3 DB Mongo, index `vnstock-*`, cổng từ `.env` (biến môi trường ghi đè) | ☑ |
 | `tests/test_*.py` | `tests/` cạnh package tương ứng | owner module | theo module | | ☐ |
-| — (mới) | `pipelines/ml/*`, `gold.sector_volatility`, `gold.price_predictions` | DS-1, DS-2 | S3–S4 | | ☐ |
+| — (mới) | `pipelines/ml/*`, `gold.sector_volatility`, `gold.price_predictions` | DS-1, DS-2 | S3–S4 | features/train (walk-forward, MLflow registry, `@champion`)/predict (Delta + Mongo + `ml.predictions.v1`); còn thiếu: DAG chạy predict hằng ngày, trang Dự báo | ◐ |
 | `hadoop/*` | `infra/docker/hadoop/` | DE-1 | — | đã port | ☑ |
 | `ops/mongo-backup.sh` | `infra/scripts/mongo-backup.sh` | DE-1 | — | đã port, backup DB `app` | ☑ |
 | `docker-compose.yml`, `*/Dockerfile`, `requirements.txt` | `infra/compose/*`, `infra/docker/*`, `pyproject.toml` | DE-1 | — | đã dựng lại | ☑ |

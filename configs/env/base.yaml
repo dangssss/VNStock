@@ -157,6 +157,12 @@ batch:
 
 ml:
   tracking_uri: http://mlflow:5000
+  experiment: vnstock-volatility
+  training:                       # vnstock_ml.train — walk-forward (working-agreement §4 DS)
+    years: 4                      # cửa sổ dữ liệu
+    folds: 6                      # số cửa sổ test liên tiếp
+    fold_days: 21                 # phiên mỗi cửa sổ (~1 tháng)
+    min_value_vnd: 1000000000     # bỏ mã có GTGD TB 20 phiên < 1 tỷ (biến động 0 giả tạo)
   registry:
     volatility_model: vnstock-volatility
     champion_alias: champion
