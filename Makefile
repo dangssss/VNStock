@@ -80,8 +80,9 @@ topics: ## Tạo Kafka topic theo contracts/topics.yaml
 	uv run python infra/scripts/create_topics.py
 
 ##@ Vận hành stack vnstock
-.PHONY: init kibana spark-job batch-job backfill-v1 smoke
+.PHONY: init kibana spark-job batch-job backfill-v1 smoke mem check-compose
 NETWORK ?= vnstock_default
+JOB_MEM ?= 2g
 SPARK_ENTRY := /opt/venv/lib/python3.12/site-packages/vnstock_batch/jobs/__main__.py
 MONGO_URI_DOCKER = mongodb://$${MONGO_ROOT_USER:-root}:$$(grep '^MONGO_ROOT_PASSWORD=' .env | cut -d= -f2-)@mongo:27017/?authSource=admin
 
@@ -91,8 +92,8 @@ kibana: ## Data view + dashboard Kibana (cần profile search đang chạy)
 	uv run python infra/kibana/kibana_setup.py --kibana http://localhost:$${KIBANA_PORT:-5601}
 
 spark-job: ## Job Spark 1 lần như Airflow: make spark-job J=bars ARGS="--since 2000-01-01"
-	docker run --rm --network $(NETWORK) --env-file .env -e VNSTOCK_ENV=$${VNSTOCK_ENV:-dev} -e MONGO_URI="$(MONGO_URI_DOCKER)" \
-	  vnstock/spark:dev spark-submit --master spark://spark-master:7077 $(SPARK_ENTRY) $(J) $(ARGS)
+	docker run --rm --memory $(JOB_MEM) --network $(NETWORK) --env-file .env -e VNSTOCK_ENV=$${VNSTOCK_ENV:-dev} -e MONGO_URI="$(MONGO_URI_DOCKER)" \
+	  vnstock/spark:dev spark-submit --master spark://spark-master:7077 --driver-memory 1g $(SPARK_ENTRY) $(J) $(ARGS)
 
 batch-job: ## Job Python 1 lần (không JVM): make batch-job J=corp_events
 	$(COMPOSE) --profile all run --rm --no-deps news-processor python -m vnstock_batch.jobs $(J) $(ARGS)
@@ -104,6 +105,15 @@ backfill-v1: ## Phát lại master v1 (bản copy hdfs dfs -get): make backfill-
 smoke: ## Kiểm nhanh stack đang chạy: API health + xếp hạng
 	@curl -fs localhost:$${API_PORT:-8000}/api/v1/health | python3 -m json.tool
 	@curl -fs -H "X-API-Key: $$(grep '^API_KEY=' .env | cut -d= -f2-)" "localhost:$${API_PORT:-8000}/api/v1/rankings/gainers?limit=3" | python3 -m json.tool | head -30
+
+mem: ## RAM: VM Docker (tổng/còn trống) + từng container vnstock, lớn nhất trước
+	@docker run --rm --entrypoint free $${MONGO_IMAGE:-mongo:9.0.8} -m | awk 'NR<=2{print "VM Docker (MB)  " $$0}'
+	@ids=$$(docker ps -q --filter label=com.docker.compose.project=vnstock); \
+	  if [ -n "$$ids" ]; then docker stats --no-stream --format '{{.MemUsage}}\t{{.Name}}' $$ids | sort -h -r; \
+	  else echo "(không có container vnstock nào đang chạy)"; fi
+
+check-compose: ## Mọi service có giới hạn RAM + profile (CI chạy lệnh này)
+	@docker compose --env-file .env.example --profile all --profile jobs --profile share config --format json | python3 infra/scripts/check_compose.py
 
 ##@ Dữ liệu & ML
 .PHONY: data-pull data-push airflow-password

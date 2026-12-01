@@ -5,6 +5,8 @@ x-py: &py
   environment: &py-env
     VNSTOCK_ENV: ${VNSTOCK_ENV:-dev}
     MONGO_URI: mongodb://${MONGO_ROOT_USER:-root}:${MONGO_ROOT_PASSWORD}@mongo:27017/?authSource=admin
+  deploy:
+    resources: {limits: {memory: 512m}}
 
 services:
   api:

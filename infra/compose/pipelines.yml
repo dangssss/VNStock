@@ -10,6 +10,8 @@ x-py: &py
   stop_grace_period: 30s
   depends_on:
     kafka: {condition: service_healthy}
+  deploy:
+    resources: {limits: {memory: 512m}}   # VM Docker 8 GB: OOM chỉ kill đúng service, không kill ES/Kafka
 
 x-build-ingestion: &build-ingestion
   context: .
@@ -36,6 +38,8 @@ services:
     image: vnstock/ingestion:dev
     profiles: [ingest, all]
     command: ["python", "-m", "vnstock_ingestion.rest_ingest"]
+    deploy:
+      resources: {limits: {memory: 1g}}   # history: ~1 triệu nến/lần
     depends_on:
       kafka: {condition: service_healthy}
       producer-dnse: {condition: service_started}   # dùng chung image vnstock/ingestion do producer-dnse build
@@ -46,6 +50,8 @@ services:
     image: vnstock/crawler:dev
     profiles: [ingest, all]
     shm_size: 512m
+    deploy:
+      resources: {limits: {memory: 1536m}}   # Chromium
 
   sector-loader:                    # job hằng tuần (Playwright) — make job J=sector-loader
     <<: *py
@@ -55,6 +61,8 @@ services:
     restart: "no"
     shm_size: 512m
     command: ["python", "-m", "vnstock_ingestion.sector_loader"]
+    deploy:
+      resources: {limits: {memory: 1536m}}   # Chromium
 
   # ── Speed layer (Spark Structured Streaming) ───────────────────────
   spark-streaming:
@@ -66,13 +74,15 @@ services:
       <<: *py-env
     # 1 core + 512 MB: app streaming chạy suốt, chừa phần còn lại của worker (2 core, 1,5 GB) cho job batch
     command: ["spark-submit", "--master", "spark://spark-master:7077",
-              "--conf", "spark.driver.host=spark-streaming",
+              "--conf", "spark.driver.host=spark-streaming", "--driver-memory", "${SPARK_STREAMING_MEMORY:-768m}",
               "--conf", "spark.cores.max=1", "--conf", "spark.executor.memory=512m",
               "/opt/venv/lib/python3.12/site-packages/vnstock_speed/streaming/__main__.py"]
     depends_on:
       kafka: {condition: service_healthy}
       spark-master: {condition: service_started}
       namenode: {condition: service_healthy}
+    deploy:
+      resources: {limits: {memory: 1536m}}   # driver JVM + Python worker (foreachBatch)
 
   alert-engine:                     # ADR-0010: luật contract + app.watchlists → alerts.fired.v1 + app.alerts
     <<: *py
@@ -91,6 +101,8 @@ services:
     image: vnstock/batch:dev
     profiles: [batch, all]
     command: ["python", "-m", "vnstock_batch.sinks", "hdfs"]
+    deploy:
+      resources: {limits: {memory: 1g}}   # flush 50k dòng (≤ 200 partition/commit)
     depends_on:
       kafka: {condition: service_healthy}
       namenode: {condition: service_healthy}

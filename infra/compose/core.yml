@@ -61,7 +61,7 @@ services:
     environment:
       - discovery.type=single-node
       - xpack.security.enabled=false        # chỉ bind 127.0.0.1
-      - ES_JAVA_OPTS=${ES_JAVA_OPTS:--Xms1g -Xmx1g}
+      - ES_JAVA_OPTS=${ES_JAVA_OPTS:--Xms512m -Xmx512m}   # team server: -Xms1g -Xmx1g + ES_MEM_LIMIT=2g
     ulimits:
       memlock: {soft: -1, hard: -1}
     ports:
@@ -73,6 +73,8 @@ services:
       interval: 10s
       timeout: 5s
       retries: 30
+    deploy:
+      resources: {limits: {memory: "${ES_MEM_LIMIT:-1g}"}}
 
   kibana:
     image: kibana:${ES_VERSION:-8.19.25}
@@ -84,6 +86,8 @@ services:
       - "127.0.0.1:${KIBANA_PORT:-5601}:5601"
     depends_on:
       elasticsearch: {condition: service_healthy}
+    deploy:
+      resources: {limits: {memory: 1g}}
 
   postgres:                       # metadata Airflow + MLflow
     image: ${POSTGRES_IMAGE:-postgres:17}

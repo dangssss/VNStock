@@ -46,6 +46,8 @@ jobs:
             docker compose --env-file .env.example "${args[@]}" config --quiet
             echo "::endgroup::"
           done
+      - name: Every service has a memory limit and a profile
+        run: make check-compose
 
   images:
     name: build images

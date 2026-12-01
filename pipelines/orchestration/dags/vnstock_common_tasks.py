@@ -56,6 +56,7 @@ def _docker(task_id: str, image: str, command: list[str], **kw) -> DockerOperato
         environment=_env(),
         auto_remove="success",
         mount_tmp_dir=False,
+        mem_limit=os.getenv("VNSTOCK_TASK_MEM", "2g"),  # VM Docker 8 GB: a job never takes the whole VM
         **kw,
     )
 

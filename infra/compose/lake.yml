@@ -6,6 +6,7 @@ x-spark: &spark
   profiles: [lake, all]
   environment:
     VNSTOCK_ENV: ${VNSTOCK_ENV:-dev}
+    SPARK_DAEMON_MEMORY: 256m       # JVM của master/worker (mặc định 1 GB); executor có giới hạn riêng
 
 services:
   namenode:
@@ -21,6 +22,8 @@ services:
       - "127.0.0.1:${HDFS_UI_PORT:-9870}:9870"
     volumes:
       - hdfs-nn:/data
+    deploy:
+      resources: {limits: {memory: 768m}}
     healthcheck:
       test: ["CMD-SHELL", "bash -c '</dev/tcp/localhost/9870' && hdfs dfsadmin -safemode get | grep -q OFF"]
       interval: 15s
@@ -41,6 +44,8 @@ services:
       - hdfs-dn:/data
     depends_on:
       namenode: {condition: service_started}
+    deploy:
+      resources: {limits: {memory: 640m}}
 
   spark-master:
     <<: *spark
@@ -48,6 +53,8 @@ services:
     command: ["spark-class", "org.apache.spark.deploy.master.Master", "--host", "spark-master"]
     ports:
       - "127.0.0.1:${SPARK_UI_PORT:-8080}:8080"
+    deploy:
+      resources: {limits: {memory: 512m}}
 
   spark-worker:
     <<: *spark
@@ -57,6 +64,8 @@ services:
     depends_on:
       spark-master: {condition: service_started}
       namenode: {condition: service_healthy}
+    deploy:
+      resources: {limits: {memory: 2g}}   # 1,5 GB executor + daemon
 
 volumes:
   hdfs-nn:
