@@ -1,9 +1,11 @@
-# Core: Kafka + MongoDB luôn chạy (không gắn profile). ES/Kibana, Postgres bật theo profile.
+# Core theo profile: bus (Kafka), store (Mongo), search (ES/Kibana), orchestration (Postgres cho Airflow).
+# Không service nào tự bật cho mọi role — DA/DS không cần Kafka (Makefile: preset theo role).
 # Mọi đường dẫn tương đối tính từ GỐC repo (docker-compose.yml include với project_directory: .)
 services:
   kafka:
     image: ${KAFKA_IMAGE:-apache/kafka:4.3.1}
     hostname: kafka                                   # tự phân giải kafka:9093 qua /etc/hosts, không qua DNS Docker
+    profiles: [bus, all]
     restart: unless-stopped
     ports:
       - "127.0.0.1:${KAFKA_PORT:-9094}:9094"
@@ -37,6 +39,7 @@ services:
 
   mongo:
     image: ${MONGO_IMAGE:-mongo:9.0.8}
+    profiles: [store, all]
     restart: unless-stopped
     command: ["mongod", "--wiredTigerCacheSizeGB", "0.5"]
     environment:
@@ -89,9 +92,9 @@ services:
     deploy:
       resources: {limits: {memory: 1g}}
 
-  postgres:                       # metadata Airflow + MLflow
+  postgres:                       # metadata Airflow (+ MLflow trên team server: MLFLOW_BACKEND_URI)
     image: ${POSTGRES_IMAGE:-postgres:17}
-    profiles: [orchestration, ml, all]
+    profiles: [orchestration, all]
     restart: unless-stopped
     environment:
       POSTGRES_USER: ${POSTGRES_USER:-vnstock}

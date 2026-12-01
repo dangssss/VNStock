@@ -1,4 +1,5 @@
-# MLflow tracking + Model Registry (backend Postgres, artifact trên volume). Profile: ml
+# MLflow tracking + Model Registry. Profile: ml. Backend: SQLite trên volume (laptop, ~0,3 GB);
+# team server đặt MLFLOW_BACKEND_URI=postgresql://… và bật cùng profile orchestration (Postgres).
 services:
   mlflow:
     image: ${MLFLOW_IMAGE:-ghcr.io/mlflow/mlflow:v3.18.0}
@@ -7,14 +8,16 @@ services:
     entrypoint: ["sh", "-c"]
     command:
       - >-
-        pip install --quiet psycopg2-binary &&
-        mlflow server --host 0.0.0.0 --port 5000
-        --backend-store-uri "postgresql://$${PG_USER}:$${PG_PASSWORD}@postgres:5432/mlflow"
+        case "$${BACKEND}" in postgresql*) pip install --quiet psycopg2-binary ;; esac &&
+        mlflow server --host 0.0.0.0 --port 5000 --workers "$${WORKERS}"
+        --backend-store-uri "$${BACKEND}"
         --artifacts-destination /mlartifacts --serve-artifacts
         --allowed-hosts "localhost:*,127.0.0.1:*,mlflow:*"
     environment:
-      PG_USER: ${POSTGRES_USER:-vnstock}
-      PG_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
+      BACKEND: ${MLFLOW_BACKEND_URI:-sqlite:////mlartifacts/mlflow.db}
+      WORKERS: ${MLFLOW_WORKERS:-1}        # mặc định uvicorn 4 worker ~200 MB mỗi cái: vượt limit trên laptop
+      # job server-side của MLflow 3 (GenAI judge/optimize — không dùng): 4 tiến trình huey ~650 MB
+      MLFLOW_SERVER_ENABLE_JOB_EXECUTION: ${MLFLOW_SERVER_ENABLE_JOB_EXECUTION:-false}
     ports:
       - "127.0.0.1:${MLFLOW_PORT:-5000}:5000"
     volumes:
@@ -22,7 +25,7 @@ services:
     deploy:
       resources: {limits: {memory: 768m}}
     depends_on:
-      postgres: {condition: service_healthy}
+      postgres: {condition: service_healthy, required: false}   # chỉ khi backend Postgres
 
   ml-predict:                     # batch prediction (job) — chạy: make job J=ml-predict
     build:

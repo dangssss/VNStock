@@ -1,9 +1,10 @@
-# Lake: HDFS (bảng Delta Lake) + Spark standalone. Profile: lake
+# Lake: HDFS (bảng Delta Lake), profile lake. Spark standalone (master + worker, ~1,2 GB): profile spark-cluster —
+# chỉ team server; laptop chạy Spark local mode trong chính container job/streaming (SPARK_MASTER=local[2]).
 x-spark: &spark
   build: {context: ., dockerfile: infra/docker/spark.Dockerfile}
   image: vnstock/spark:dev
   restart: unless-stopped
-  profiles: [lake, all]
+  profiles: [spark-cluster, all]
   environment:
     VNSTOCK_ENV: ${VNSTOCK_ENV:-dev}
     SPARK_DAEMON_MEMORY: 256m       # JVM của master/worker (mặc định 1 GB); executor có giới hạn riêng
@@ -63,7 +64,7 @@ services:
               "--cores", "2", "--memory", "1536m"]
     depends_on:
       spark-master: {condition: service_started}
-      namenode: {condition: service_healthy}
+      namenode: {condition: service_healthy, required: false}
     deploy:
       resources: {limits: {memory: 2g}}   # 1,5 GB executor + daemon
 

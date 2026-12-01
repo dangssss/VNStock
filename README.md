@@ -53,14 +53,29 @@ Dữ liệu lấy từ DNSE (WebSocket, REST, Senses).
 make setup            # uv + Python 3.12 + workspace + pre-commit; tạo .env
 make check            # lint + validate contracts + test
 make help             # mọi lệnh
-make up-<role>        # de-ingest | de-lake | de-speed | da | ds | all
+make up-<role>        # da · da-kibana · ds · de-ingest · de-lake · de-airflow · de-speed · load · all
+make mem              # RAM VM Docker + từng container
 ```
 
-### Chạy toàn bộ stack `vnstock` (Docker Compose project `vnstock`)
+### Laptop 8 GB: chạy theo role
+
+`make up-<role>` dừng các service vnstock ngoài role rồi bật role đó. Ví dụ: DA ~0,6 GB, DS ~0,4 GB,
+DE realtime ~1,9 GB (đo thật). Spark chạy local mode trong container job/streaming.
+
+```bash
+make data-pull && make up-da && make seed-da      # DA: Mongo + API + Streamlit, dữ liệu từ bản dump của team server
+make up-ds                                        # DS: MLflow (SQLite); dữ liệu Parquet qua DVC
+make up-de-speed                                  # DE realtime: Kafka, HDFS, Spark streaming local, cảnh báo, API, app
+make load-mode                                    # nạp dữ liệu lớn: chỉ Kafka, Mongo, HDFS, sink
+```
+
+Bảng RAM đầy đủ: [quy ước làm việc §2](docs/team/working-agreement.md#2-docker).
+
+### Chạy toàn bộ stack `vnstock` (team server ≥ 12 GB)
 
 ```bash
 make build                                        # build mọi image vnstock/* (10 image)
-make up-all                                       # ~9 GB RAM; máy 8 GB: bật theo role (up-de-lake, up-de-speed, up-da…)
+make up-all                                       # ~9 GB RAM; .env: SPARK_MASTER=spark://spark-master:7077 (xem .env.example)
 make init                                         # topic Kafka theo contracts/topics.yaml
 make kibana                                       # dashboard Kibana (profile search)
 make spark-job J=sectors                          # bảng ngành → silver.sector_map (sau khi sector-loader chạy)
@@ -74,8 +89,8 @@ make smoke                                        # API health + xếp hạng
 | API (OpenAPI `/docs`) | http://localhost:8000/docs (`X-API-Key: API_KEY`) |
 | Kibana · Airflow · Spark · HDFS | :5601 · :8088 · :8080 · `HDFS_UI_PORT` |
 
-Nạp dữ liệu lớn lần đầu (lịch sử nến `rest_ingest history` ~3,5 triệu nến, `make backfill-v1`) trên máy 8 GB:
-tạm dừng Kibana, Elasticsearch và Spark streaming. Khi VM Docker hết RAM, kernel kill container lớn nhất (exit 137).
+Nạp dữ liệu lớn lần đầu (lịch sử nến `rest_ingest history` ~3,5 triệu nến, `make backfill-v1`): chạy `make load-mode`
+trước, để ES, Kibana và Spark streaming không tranh RAM với Kafka và sink.
 
 Lịch batch (Airflow: `vnstock_batch_daily`, `_intraday`, `vnstock_sectors_weekly`, `vnstock_quality_daily`,
 `vnstock_lake_maintenance`) đọc từ `configs/env/*.yaml → batch.schedules`. Dữ liệu v1: `make backfill-v1 DIR=…`.

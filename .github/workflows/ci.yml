@@ -38,12 +38,14 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
-      - name: Validate every role profile
+      - name: Validate every role preset (make roles) + job/ops combinations
         run: |
-          for p in "" "ingest" "lake batch search orchestration" "lake speed serving" "search serving" "lake ml" "all" "jobs lake ml" "ops share serving"; do
+          { make -s roles; echo "jobs: all jobs"; echo "ops: store serving ops share"; echo "core: bus store"; } |
+          while IFS=: read -r role p; do
             args=(); for x in $p; do args+=(--profile "$x"); done
-            echo "::group::profiles: ${p:-core}"
-            docker compose --env-file .env.example "${args[@]}" config --quiet
+            echo "::group::$role: $p"
+            docker compose --env-file .env.example "${args[@]}" config --quiet </dev/null
+            docker compose --env-file .env.example "${args[@]}" config --services </dev/null
             echo "::endgroup::"
           done
       - name: Every service has a memory limit and a profile

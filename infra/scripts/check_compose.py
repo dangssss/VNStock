@@ -12,7 +12,7 @@ from __future__ import annotations
 import json
 import sys
 
-ALWAYS_ON = {"kafka", "mongo"}  # services allowed without a profile
+ALWAYS_ON: set[str] = set()  # every role picks what it starts
 
 
 def problems(config: dict) -> list[str]:

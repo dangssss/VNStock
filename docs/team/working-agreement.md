@@ -48,23 +48,37 @@ contract(gold): add value_vnd to bars_1d (minor 1.1.0)
 
 ## 2. Docker
 
-- **Không** chạy `docker compose up` trần. Dùng preset theo role:
+- **Không** chạy `docker compose up` trần. Dùng preset theo role. Mục tiêu: VM Docker 8 GB, chạy song song được với
+  một project khác. `make up-<role>` **dừng các service vnstock ngoài role** rồi bật role đó. Muốn cộng thêm profile:
+  `make up PROFILES="…"`. Xem RAM: `make mem`.
 
-  | Lệnh | Bật | RAM ước lượng |
-  |---|---|---|
-  | `make up-core` | Kafka, Mongo | ~1,5 GB |
-  | `make up-de-ingest` | + producer, rest-ingest, crawler, ES/Kibana | ~4 GB |
-  | `make up-de-lake` | + HDFS, Spark, sinks, news-processor, ES/Kibana, Postgres, Airflow | ~7 GB |
-  | `make up-de-speed` | + HDFS, Spark, streaming, API, app, notifier | ~5,5 GB |
-  | `make up-da` | + ES/Kibana, API, app, notifier | ~3,5 GB |
-  | `make up-ds` | + HDFS, Spark, Postgres, MLflow | ~4,5 GB |
-  | `make up-all` | toàn bộ — **chỉ team server** | ~9 GB |
+  | Lệnh | Role | Bật | RAM đo (1/12/2026) |
+  |---|---|---|---|
+  | `make up-da` | DA | Mongo, API, Streamlit | ~0,6 GB |
+  | `make up-da-kibana` | DA làm dashboard | + Kafka, ES (heap 512 MB), Kibana, es-sink | ~2,5 GB (ước) |
+  | `make up-ds` | DS | MLflow (SQLite) | ~0,4 GB |
+  | `make up-de-ingest` | DE ingestion | Kafka, Mongo, HDFS, producer, rest-ingest, crawler, hdfs-sink, news-processor | ~2–3 GB |
+  | `make up-de-lake` / `make load-mode` | DE batch, nạp dữ liệu lớn | Kafka, Mongo, HDFS, hdfs-sink, news-processor | ~1,4 GB (+2 GB khi chạy job Spark) |
+  | `make up-de-airflow` | DE kiểm DAG | Mongo, HDFS, Airflow, Postgres | ~2,5 GB (ước; +2 GB/task) |
+  | `make up-de-speed` | DE realtime | Kafka, Mongo, HDFS, Spark streaming (local), alert-engine, notifier, API, Streamlit | ~1,9 GB |
+  | `make up-all` | **chỉ team server** (≥ 12 GB) | toàn bộ + Spark standalone (profile `spark-cluster`) | ~9 GB |
+
+- Laptop chạy **Spark local mode** (`SPARK_MASTER=local[2]`) ngay trong container job/streaming: không có master
+  và worker (~1,2 GB). Job Spark chạy trong container `--memory 2g` (`JOB_MEM`), heap 1 GB (`JOB_DRIVER_MEM`).
+  Ví dụ: `bars` toàn bộ lịch sử (3,5 triệu nến) mất 161 giây. Team server đặt `SPARK_MASTER=spark://spark-master:7077`
+  (xem `.env.example`).
+- Dữ liệu cho role không tự chạy pipeline:
+  - **DA:** team server chạy `make mongo-dump` → `data/seed/{serving_batch,app}.archive.gz`, rồi `dvc add` và
+    `make data-push`. DA chạy `make data-pull && make up-da && make seed-da`.
+  - **DS:** dùng Parquet export của gold qua DVC.
+- Mọi service có giới hạn RAM (`make check-compose`, CI kiểm). Khi VM hết RAM, OOM chỉ kill đúng service gây ra,
+  không kill ES hay Kafka.
 
 - Mọi cổng bind `127.0.0.1`. Chỉ Streamlit được mở LAN (`APP_BIND=0.0.0.0`) khi demo.
 - Image dự án: `vnstock/<package>:dev` build từ `infra/docker/*.Dockerfile`. Service Python mới **dùng lại**
   `python-service.Dockerfile` với `PACKAGE=<tên>` — không viết Dockerfile riêng trừ khi cần hệ thống khác (Java, Chromium).
 - Image bên thứ ba: pin version trong `.env.example`; nâng version = PR riêng (`infra/…`) có ghi chú kiểm thử.
-- Service mới phải có: profile, `restart`, healthcheck (nếu phục vụ người khác), giới hạn RAM nếu > 512 MB.
+- Service mới phải có: profile, `restart`, healthcheck (nếu phục vụ người khác), giới hạn RAM (`deploy.resources.limits.memory`).
 - Secret chỉ qua `.env` (mỗi người một bản, không chia sẻ qua chat). DNSE key: mỗi DE dùng key riêng.
 - Volume là dữ liệu cá nhân của máy; dữ liệu chung đi qua team server hoặc DVC.
 

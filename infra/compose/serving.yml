@@ -1,4 +1,4 @@
-# Serving layer + output: FastAPI, Streamlit, Alert Notifier. Profile: serving
+# Serving layer: FastAPI + Streamlit (profile serving, chỉ cần Mongo). Alert Notifier: profile speed (cần Kafka).
 x-py: &py
   restart: unless-stopped
   env_file: [{path: .env, required: false}]
@@ -53,7 +53,7 @@ services:
       dockerfile: infra/docker/python-service.Dockerfile
       args: {PACKAGE: vnstock-notifier}
     image: vnstock/notifier:dev
-    profiles: [serving, all]
+    profiles: [speed, all]
     command: ["python", "-m", "vnstock_notifier"]
     depends_on:
       kafka: {condition: service_healthy}

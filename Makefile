@@ -4,13 +4,21 @@ SHELL := /bin/bash
 COMPOSE := docker compose
 PROFILES ?=
 
-# Mỗi role chỉ bật phần mình cần (RAM laptop 8 GB). Kafka + Mongo luôn chạy.
-ROLE_de-ingest := ingest search
-ROLE_de-lake   := lake batch search orchestration
-ROLE_de-speed  := lake speed serving
-ROLE_da        := search serving
-ROLE_ds        := lake ml
-ROLE_all       := all
+# Preset theo role cho VM Docker 8 GB (đo thật, docs/team/working-agreement.md §2). `make up-<role>` DỪNG các
+# service vnstock ngoài role rồi bật role đó; muốn cộng thêm: make up PROFILES="…".
+# Profile: bus=Kafka · store=Mongo · lake=HDFS · spark-cluster=Spark standalone (team server) · ingest · batch
+#          speed (streaming, alert-engine, notifier) · serving (API, Streamlit) · search (ES, Kibana, es-sink)
+#          orchestration (Airflow + Postgres) · ml (MLflow)
+ROLE_de-ingest  := bus store lake ingest batch
+ROLE_de-lake    := bus store lake batch
+ROLE_de-airflow := store lake orchestration
+ROLE_de-speed   := bus store lake speed serving
+ROLE_da         := store serving
+ROLE_da-kibana  := bus store serving search
+ROLE_ds         := ml
+ROLE_load       := bus store lake batch
+ROLE_all        := all
+ROLES := de-ingest de-lake de-airflow de-speed da da-kibana ds load all
 
 define profile_flags
 $(foreach p,$(1),--profile $(p))
@@ -47,12 +55,22 @@ catalog: ## Sinh lại docs/02-data-layer/data-catalog.md từ contracts/
 check: lint contracts test ## Mọi thứ CI chạy — chạy trước khi push
 
 ##@ Docker theo role
-.PHONY: up-core up-de-ingest up-de-lake up-de-speed up-da up-ds up-all up down ps logs build job share topics
+.PHONY: up-core $(addprefix up-,$(ROLES)) load-mode roles up down ps logs build job share topics
 up-core: ## Chỉ Kafka + Mongo
-	$(COMPOSE) up -d
+	$(COMPOSE) --profile bus --profile store up -d
 
-up-de-ingest up-de-lake up-de-speed up-da up-ds up-all: up-%:
+$(addprefix up-,$(ROLES)): up-%:
+	@keep="$$($(COMPOSE) $(call profile_flags,$(ROLE_$*)) config --services)"; \
+	  stop="$$($(COMPOSE) --profile all config --services | grep -vxF "$$keep" || true)"; \
+	  running="$$($(COMPOSE) --profile all ps --services 2>/dev/null)"; \
+	  stop="$$(printf '%s\n' $$stop | grep -xF "$$running" || true)"; \
+	  if [ -n "$$stop" ]; then echo "→ dừng service ngoài role $*:" $$stop; $(COMPOSE) --profile all stop $$stop; fi
 	$(COMPOSE) $(call profile_flags,$(ROLE_$*)) up -d --build
+
+load-mode: up-load ## Nạp dữ liệu lớn (history, backfill-v1): chỉ Kafka, Mongo, HDFS, sink — dừng ES/Kibana/streaming/serving
+
+roles: ## In profile của từng preset (CI kiểm từng preset bằng lệnh này)
+	@$(foreach r,$(ROLES),echo "$(r): $(ROLE_$(r))";)
 
 up: ## Profile tuỳ chọn: make up PROFILES="lake ml"
 	$(COMPOSE) $(call profile_flags,$(PROFILES)) up -d --build
@@ -70,19 +88,24 @@ build: ## Build lại image: make build S=api
 	$(COMPOSE) --profile all --profile jobs build $(S)
 
 job: ## Chạy job 1 lần: make job J=sector-loader | ml-predict
-	$(COMPOSE) --profile jobs --profile lake --profile ml run --rm $(J)
+	$(COMPOSE) --profile all --profile jobs run --rm $(J)
 
 share: ## Mở link HTTPS demo cho team (Cloudflare quick tunnel)
-	$(COMPOSE) --profile serving --profile share up -d tunnel
+	$(COMPOSE) --profile store --profile serving --profile share up -d tunnel
 	@sleep 5; $(COMPOSE) --profile share logs tunnel | grep -o 'https://[a-z0-9-]*\.trycloudflare\.com' | tail -1
 
 topics: ## Tạo Kafka topic theo contracts/topics.yaml
 	uv run python infra/scripts/create_topics.py
 
 ##@ Vận hành stack vnstock
-.PHONY: init kibana spark-job batch-job backfill-v1 smoke mem check-compose
+.PHONY: init kibana spark-job batch-job backfill-v1 smoke mem check-compose mongo-dump seed-da
 NETWORK ?= vnstock_default
 JOB_MEM ?= 2g
+# local mode: heap JVM + Python worker (ghi Mongo) phải vừa JOB_MEM — bars toàn lịch sử (3,5 triệu nến): 161 s
+JOB_DRIVER_MEM ?= 1g
+# Spark local trong container job (laptop); team server đặt SPARK_MASTER=spark://spark-master:7077 trong .env
+SPARK_MASTER_DOCKER = $$(m=$$(grep -s '^SPARK_MASTER=' .env | cut -d= -f2-); echo "$${m:-local[2]}")
+SEED_DIR ?= data/seed
 SPARK_ENTRY := /opt/venv/lib/python3.12/site-packages/vnstock_batch/jobs/__main__.py
 MONGO_URI_DOCKER = mongodb://$${MONGO_ROOT_USER:-root}:$$(grep '^MONGO_ROOT_PASSWORD=' .env | cut -d= -f2-)@mongo:27017/?authSource=admin
 
@@ -93,13 +116,13 @@ kibana: ## Data view + dashboard Kibana (cần profile search đang chạy)
 
 spark-job: ## Job Spark 1 lần như Airflow: make spark-job J=bars ARGS="--since 2000-01-01"
 	docker run --rm --memory $(JOB_MEM) --network $(NETWORK) --env-file .env -e VNSTOCK_ENV=$${VNSTOCK_ENV:-dev} -e MONGO_URI="$(MONGO_URI_DOCKER)" \
-	  vnstock/spark:dev spark-submit --master spark://spark-master:7077 --driver-memory 1g $(SPARK_ENTRY) $(J) $(ARGS)
+	  vnstock/spark:dev spark-submit --master "$(SPARK_MASTER_DOCKER)" --driver-memory $(JOB_DRIVER_MEM) $(SPARK_ENTRY) $(J) $(ARGS)
 
 batch-job: ## Job Python 1 lần (không JVM): make batch-job J=corp_events
 	$(COMPOSE) --profile all run --rm --no-deps news-processor python -m vnstock_batch.jobs $(J) $(ARGS)
 
 backfill-v1: ## Phát lại master v1 (bản copy hdfs dfs -get): make backfill-v1 DIR=/duong/dan/master
-	$(COMPOSE) --profile ingest run --rm --no-deps -v $(DIR):/v1master:ro rest-ingest \
+	$(COMPOSE) --profile all run --rm --no-deps -v $(DIR):/v1master:ro rest-ingest \
 	  python -m vnstock_ingestion.backfill_v1 --dir /v1master tick quote index foreign expected session news
 
 smoke: ## Kiểm nhanh stack đang chạy: API health + xếp hạng
@@ -111,6 +134,22 @@ mem: ## RAM: VM Docker (tổng/còn trống) + từng container vnstock, lớn n
 	@ids=$$(docker ps -q --filter label=com.docker.compose.project=vnstock); \
 	  if [ -n "$$ids" ]; then docker stats --no-stream --format '{{.MemUsage}}\t{{.Name}}' $$ids | sort -h -r; \
 	  else echo "(không có container vnstock nào đang chạy)"; fi
+
+SEED_DBS := serving_batch app    # không admin (hash mật khẩu), không ops/serving_rt
+
+mongo-dump: ## (máy có dữ liệu, vd team server) $(SEED_DBS) → $(SEED_DIR)/<db>.archive.gz (rồi dvc add + make data-push)
+	@mkdir -p $(SEED_DIR)
+	@for db in $(SEED_DBS); do \
+	  $(COMPOSE) --profile store exec -T mongo mongodump --uri="$(MONGO_URI_DOCKER)" --db=$$db --gzip --archive \
+	    > $(SEED_DIR)/$$db.archive.gz.part && mv $(SEED_DIR)/$$db.archive.gz.part $(SEED_DIR)/$$db.archive.gz || exit 1; \
+	done; ls -lh $(SEED_DIR)
+
+seed-da: ## (DA) Nạp $(SEED_DBS) từ $(SEED_DIR) vào Mongo local (--drop collection trùng tên): make data-pull && make seed-da
+	@for db in $(SEED_DBS); do \
+	  test -s $(SEED_DIR)/$$db.archive.gz || { echo "Thiếu $(SEED_DIR)/$$db.archive.gz — make data-pull (hoặc make mongo-dump trên máy có dữ liệu)"; exit 1; }; \
+	  $(COMPOSE) --profile store exec -T mongo mongorestore --uri="$(MONGO_URI_DOCKER)" --gzip --archive --drop \
+	    < $(SEED_DIR)/$$db.archive.gz || exit 1; \
+	done
 
 check-compose: ## Mọi service có giới hạn RAM + profile (CI chạy lệnh này)
 	@docker compose --env-file .env.example --profile all --profile jobs --profile share config --format json | python3 infra/scripts/check_compose.py
@@ -131,6 +170,5 @@ help:
 	@awk 'BEGIN {FS = ":.*##"; printf "\nUsage: make \033[36m<target>\033[0m\n"} \
 	  /^[a-zA-Z0-9_%-]+:.*?##/ { printf "  \033[36m%-16s\033[0m %s\n", $$1, $$2 } \
 	  /^##@/ { printf "\n\033[1m%s\033[0m\n", substr($$0, 5) }' $(MAKEFILE_LIST)
-	@printf "\n\033[1mRole presets\033[0m (make up-<role>)\n"
-	@printf "  %-16s %s\n" up-de-ingest "$(ROLE_de-ingest)" up-de-lake "$(ROLE_de-lake)" up-de-speed "$(ROLE_de-speed)" \
-	  up-da "$(ROLE_da)" up-ds "$(ROLE_ds)" up-all "$(ROLE_all)"
+	@printf "\n\033[1mRole presets\033[0m (make up-<role>: dừng service ngoài role rồi bật role)\n"
+	@$(foreach r,$(ROLES),printf "  %-16s %s\n" up-$(r) "$(ROLE_$(r))";)

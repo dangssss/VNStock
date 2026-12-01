@@ -1,5 +1,6 @@
 # Pipeline services theo lớp Lambda (HLD v2). Mỗi service = 1 module `python -m vnstock_<pkg>.<module>`.
-# Profiles: ingest | speed | batch | jobs (chạy 1 lần qua `make job J=<service>`) | all
+# Profiles: ingest | speed | batch | search (es-sink) | jobs (chạy 1 lần qua `make job J=<service>`) | all
+# Mọi service ở đây cần profile bus (Kafka) + store (Mongo) — preset trong Makefile đã gồm.
 # Service nào in "chưa migrate" rồi thoát mã 2 → module đó chưa port từ archive/v1-poc (xem MIGRATION.md).
 x-py: &py
   restart: unless-stopped
@@ -72,14 +73,15 @@ services:
     restart: unless-stopped
     environment:
       <<: *py-env
-    # 1 core + 512 MB: app streaming chạy suốt, chừa phần còn lại của worker (2 core, 1,5 GB) cho job batch
-    command: ["spark-submit", "--master", "spark://spark-master:7077",
+    # laptop: Spark local trong container này (SPARK_MASTER=local[2]); team server: spark://spark-master:7077
+    # (1 core + 512 MB executor, chừa phần còn lại của worker cho job batch)
+    command: ["spark-submit", "--master", "${SPARK_MASTER:-local[2]}",
               "--conf", "spark.driver.host=spark-streaming", "--driver-memory", "${SPARK_STREAMING_MEMORY:-768m}",
               "--conf", "spark.cores.max=1", "--conf", "spark.executor.memory=512m",
               "/opt/venv/lib/python3.12/site-packages/vnstock_speed/streaming/__main__.py"]
     depends_on:
       kafka: {condition: service_healthy}
-      spark-master: {condition: service_started}
+      spark-master: {condition: service_started, required: false}   # chỉ khi spark-cluster
       namenode: {condition: service_healthy}
     deploy:
       resources: {limits: {memory: 1536m}}   # driver JVM + Python worker (foreachBatch)
@@ -111,12 +113,11 @@ services:
     <<: *py
     build: *build-batch
     image: vnstock/batch:dev
-    profiles: [batch, all]
+    profiles: [search, all]                # đi cùng Elasticsearch
     command: ["python", "-m", "vnstock_batch.sinks", "es"]
     depends_on:
       kafka: {condition: service_healthy}
       elasticsearch: {condition: service_healthy}
-      hdfs-sink: {condition: service_started}
 
   news-processor:
     <<: *py

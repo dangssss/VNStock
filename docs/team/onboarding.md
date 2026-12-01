@@ -16,11 +16,14 @@
 
 | Role | Lệnh | Mở |
 |---|---|---|
-| DE-ingest | `make up-de-ingest && make topics` | Kibana http://localhost:5601 |
-| DE-lake | `make up-de-lake && make topics` | HDFS http://localhost:9870 · Spark :8080 · Airflow :8088 (`make airflow-password`) |
+| DE-ingest | `make up-de-ingest && make topics` | HDFS `HDFS_UI_PORT` · `make mem` |
+| DE-lake | `make up-de-lake && make topics` · job: `make spark-job J=…` (Spark local) | HDFS `HDFS_UI_PORT` |
+| DE (DAG) | `make up-de-airflow` | Airflow :8088 (`make airflow-password`) |
 | DE-speed | `make up-de-speed && make topics` | API http://localhost:8000/docs · App :8501 |
-| DA | `make up-da` · `make data-pull` | App :8501 · Kibana :5601 · `uv run jupyter lab` |
+| DA | `make data-pull && make up-da && make seed-da` (dashboard: `make up-da-kibana`) | App :8501 · Kibana :5601 · `uv run jupyter lab` |
 | DS | `make up-ds` · `make data-pull` | MLflow http://localhost:5000 · `uv run jupyter lab` |
+
+Mỗi `make up-<role>` dừng service vnstock ngoài role đó (VM Docker 8 GB). RAM từng preset: [quy ước làm việc §2](working-agreement.md#2-docker).
 
 ## 3. Đọc theo thứ tự
 
