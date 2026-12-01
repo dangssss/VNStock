@@ -5,8 +5,8 @@ Port from: archive/v1-poc → (mới)
 
 Đánh giá **walk-forward theo thời gian** (working-agreement §4): ``folds`` cửa sổ test liên tiếp, mỗi cửa sổ
 ``fold_days`` phiên; model của fold k chỉ học các phiên mà nhãn (H phiên sau) kết thúc *trước* cửa sổ test.
-So với baseline naive (biến động 20 phiên vừa qua). Model mới thành @champion khi MAE trung bình thấp hơn cả
-naive lẫn champion hiện tại.
+So với baseline naive (biến động 20 phiên vừa qua). Model là *ứng viên* khi MAE trung bình thấp hơn cả naive lẫn
+champion hiện tại; đổi @champion đang có cần PR + ``--promote`` (ADR-0008).
 """
 
 from __future__ import annotations

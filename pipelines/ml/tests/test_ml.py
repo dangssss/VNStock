@@ -123,6 +123,16 @@ def test_train_registers_champion_then_predict_scores_it(tmp_path, monkeypatch):
     assert train_main(["--parquet", str(pq), "--years", "2"]) == 0
     from mlflow.tracking import MlflowClient
 
-    runs = MlflowClient().search_runs([MlflowClient().get_experiment_by_name("vnstock-volatility").experiment_id])
+    c = MlflowClient()
+    runs = c.search_runs([c.get_experiment_by_name("vnstock-volatility").experiment_id])
     assert {r.info.run_name for r in runs} == {"naive-vol20", "hgb"}
-    assert predict_main(["--parquet", str(pq), "--no-kafka", "--no-lake"]) in (0,)
+    assert str(c.get_model_version_by_alias("vnstock-volatility", "champion").version) == "1"  # chưa có → tự gán
+    assert predict_main(["--parquet", str(pq), "--no-kafka", "--no-lake"]) == 0
+
+    # champion đang có kém hơn: lần train sau chỉ là ứng viên, đổi alias cần --promote (ADR-0008)
+    c.log_metric(c.get_model_version("vnstock-volatility", "1").run_id, "mae", 1.0)
+    assert train_main(["--parquet", str(pq), "--years", "2"]) == 0
+    assert str(c.get_model_version_by_alias("vnstock-volatility", "champion").version) == "1"
+    assert c.get_model_version("vnstock-volatility", "2").tags["candidate"] == "true"
+    assert train_main(["--parquet", str(pq), "--years", "2", "--promote"]) == 0
+    assert str(c.get_model_version_by_alias("vnstock-volatility", "champion").version) == "3"

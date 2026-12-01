@@ -1,8 +1,10 @@
-"""Entry point: ``python -m vnstock_ml.train [--years 4] [--parquet bars.parquet] [--no-register]``.
+"""Entry point: ``python -m vnstock_ml.train [--years 4] [--parquet bars.parquet] [--no-register | --promote]``.
 
 Log lên MLflow (``ml.tracking_uri`` hoặc ``MLFLOW_TRACKING_URI``) 2 run cùng experiment để DS so sánh trên UI:
 ``naive-vol20`` (baseline) và ``hgb`` (model). Run ``hgb`` fit lại trên toàn bộ dữ liệu có nhãn rồi đăng ký vào
-registry; alias @champion chỉ chuyển khi ``is_better``. MLflow có basic-auth → MLFLOW_TRACKING_USERNAME/PASSWORD.
+registry (tag ``candidate=true`` khi ``is_better``). Alias @champion: tự gán khi registry **chưa có** champion;
+đổi champion đang có cần ``--promote`` sau khi PR được duyệt (ADR-0008, working-agreement §4).
+MLflow có basic-auth → MLFLOW_TRACKING_USERNAME/PASSWORD.
 """
 
 from __future__ import annotations
@@ -27,7 +29,9 @@ def main(argv: list[str] | None = None) -> int:
     p = argparse.ArgumentParser(prog="vnstock_ml.train", description=__doc__.split("\n")[0])
     p.add_argument("--years", type=float, help="số năm dữ liệu (mặc định ml.training.years)")
     p.add_argument("--parquet", type=Path, help="đọc bars từ Parquet (bản DVC) thay vì lake")
-    p.add_argument("--no-register", action="store_true", help="chỉ đánh giá + log, không đăng ký model")
+    g = p.add_mutually_exclusive_group()
+    g.add_argument("--no-register", action="store_true", help="chỉ đánh giá + log, không đăng ký model")
+    g.add_argument("--promote", action="store_true", help="đổi @champion nếu tốt hơn (sau khi PR được duyệt)")
     args = p.parse_args(argv)
 
     import mlflow
@@ -119,9 +123,12 @@ def main(argv: list[str] | None = None) -> int:
         champ, champ_mae = None, None
     client.set_model_version_tag(name, version, "mae", f"{mae:.6f}")
     client.set_model_version_tag(name, version, "data_version", data_version)
-    promote = is_better(mae, float(naive["mae"].mean()), champ_mae)
+    better = is_better(mae, float(naive["mae"].mean()), champ_mae)
+    client.set_model_version_tag(name, version, "candidate", str(better).lower())
+    promote = better and (champ is None or args.promote)
     if promote:
         client.set_registered_model_alias(name, alias, version)
+    outcome = f"@{alias}" if promote else ("ứng viên — đổi champion qua PR rồi --promote" if better else "không đạt")
     log.info(
         "%s v%s (run %s): mae=%.5f naive=%.5f champion=%s → %s",
         name,
@@ -130,7 +137,7 @@ def main(argv: list[str] | None = None) -> int:
         mae,
         naive["mae"].mean(),
         f"v{champ.version} mae={champ_mae}" if champ else "—",
-        f"@{alias}" if promote else "giữ champion cũ",
+        outcome,
     )
     return 0
 
