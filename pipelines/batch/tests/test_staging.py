@@ -11,7 +11,7 @@ import pyarrow.parquet as pq
 import pytest
 from deltalake import DeltaTable, write_deltalake
 
-from vnstock_batch import demo
+from vnstock_batch import staging as demo
 from vnstock_common.contracts import load_registry
 
 REG = load_registry()
@@ -93,7 +93,7 @@ def test_shift_moves_time_to_now_and_makes_event_ids_unique_per_lap():
     later = demo.Event(T0 + timedelta(seconds=50), e.dataset, {**e.record, "time": T0 + timedelta(seconds=50)})
     r = demo.shift(later, T0, start, speed=5, lap=2)
     assert r["time"] == (start + timedelta(seconds=10)).isoformat()
-    assert r["trade_date"] == "2026-12-01" and r["event_id"] == "b~demo2"
+    assert r["trade_date"] == "2026-12-01" and r["event_id"] == "b~replay2"
     assert r["ingest_time"] == r["time"]
 
 
@@ -113,10 +113,9 @@ def test_paced_waits_original_gaps_divided_by_speed():
     assert waits == [1.0, 2.0] and [k for _, k, _ in out] == ["FPT"] * 3
 
 
-def test_replay_refuses_outside_the_demo_project(tmp_path, monkeypatch):
-    monkeypatch.delenv("VNSTOCK_DEMO", raising=False)
-    with pytest.raises(SystemExit, match="VNSTOCK_DEMO"):
-        demo.replay({}, REG, tmp_path, speed=1, from_time=None, loop=False)
+def test_replay_refuses_outside_staging(tmp_path):
+    with pytest.raises(SystemExit, match="VNSTOCK_ENV=staging"):
+        demo.replay({"env": "dev"}, REG, tmp_path, speed=1, from_time=None, loop=False)
 
 
 def test_snapshot_files_are_plain_parquet(tmp_path):

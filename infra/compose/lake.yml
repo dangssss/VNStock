@@ -1,8 +1,8 @@
 # Lake: HDFS (bảng Delta Lake), profile lake. Spark standalone (master + worker, ~1,2 GB): profile spark-cluster —
-# chỉ team server; laptop chạy Spark local mode trong chính container job/streaming (SPARK_MASTER=local[2]).
+# chỉ prod; laptop chạy Spark local mode trong chính container job/streaming (SPARK_MASTER=local[2]).
 x-spark: &spark
   build: {context: ., dockerfile: infra/docker/spark.Dockerfile}
-  image: vnstock/spark:dev
+  image: vnstock/spark:${VNSTOCK_IMAGE_TAG:-dev}
   restart: unless-stopped
   profiles: [spark-cluster, all]
   environment:
@@ -12,7 +12,7 @@ x-spark: &spark
 services:
   namenode:
     build: {context: infra/docker/hadoop}
-    image: vnstock/hadoop:dev
+    image: vnstock/hadoop:${VNSTOCK_IMAGE_TAG:-dev}
     hostname: namenode
     profiles: [lake, all]
     command: ["namenode"]
@@ -34,7 +34,7 @@ services:
 
   datanode:
     build: {context: infra/docker/hadoop}
-    image: vnstock/hadoop:dev
+    image: vnstock/hadoop:${VNSTOCK_IMAGE_TAG:-dev}
     hostname: datanode
     profiles: [lake, all]
     command: ["datanode"]

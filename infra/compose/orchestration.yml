@@ -18,7 +18,7 @@ services:
       VNSTOCK_DOCKER_NETWORK: ${COMPOSE_PROJECT_NAME:-vnstock}_default
       MONGO_URI: mongodb://${MONGO_ROOT_USER:-root}:${MONGO_ROOT_PASSWORD}@mongo:27017/?authSource=admin
       PYTHONPATH: /opt/airflow/dags                   # vnstock_common_tasks.py (helper dùng chung)
-      SPARK_MASTER: ${SPARK_MASTER:-local[2]}         # team server: spark://spark-master:7077
+      SPARK_MASTER: ${SPARK_MASTER:-local[2]}         # prod: spark://spark-master:7077
     ports:
       - "127.0.0.1:${AIRFLOW_PORT:-8088}:8080"
     volumes:

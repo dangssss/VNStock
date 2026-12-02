@@ -1,12 +1,12 @@
-"""Môi trường demo/staging (docs/team/demo-staging.md): chụp snapshot lake → Parquet, nạp lại, phát lại tick.
+"""Môi trường staging (docs/team/staging.md): chụp snapshot lake → Parquet, nạp lại, phát lại tick.
 
-    python -m vnstock_batch.demo snapshot --out data/demo [--years 4] [--tick-date 2026-11-26]   # trên lake thật
-    python -m vnstock_batch.demo restore --src data/demo                                         # vào lake demo
-    python -m vnstock_batch.demo replay --src data/demo [--speed 5] [--from-time 09:15] [--loop]
+    python -m vnstock_batch.staging snapshot --out data/staging [--years 4] [--tick-date 2026-11-26]   # trên lake thật
+    python -m vnstock_batch.staging restore --src data/staging                                         # vào lake demo
+    python -m vnstock_batch.staging replay --src data/staging [--speed 5] [--from-time 09:15] [--loop]
 
 ``replay`` gửi tick/index của một phiên cũ vào Kafka như đang diễn ra *bây giờ* (dời ``time``/``trade_date`` về
-hôm nay, ``event_id`` thêm hậu tố lượt phát). Chỉ chạy trên project demo (``make demo-*``): tick giả không bao
-giờ được vào lake thật — ``replay`` từ chối chạy khi ``VNSTOCK_DEMO`` khác ``1``.
+hôm nay, ``event_id`` thêm hậu tố lượt phát). Chỉ chạy khi ``VNSTOCK_ENV=staging`` (``make stg-*``): tick giả
+không bao giờ vào lake dev/prod.
 """
 
 from __future__ import annotations
@@ -27,12 +27,12 @@ import pyarrow as pa
 import pyarrow.compute as pc
 import pyarrow.parquet as pq
 
-log = logging.getLogger("vnstock_batch.demo")
+log = logging.getLogger("vnstock_batch.staging")
 VN = ZoneInfo("Asia/Ho_Chi_Minh")
-PRODUCER = "pipelines/batch/demo"
+PRODUCER = "pipelines/batch/staging"
 EXTRA = "_extra"
 
-# file Parquet ↔ dataset; ``restore`` ghi lại các bảng lake mà stack demo cần (streaming: sector_map; ML: bars_1d)
+# file Parquet ↔ dataset; ``restore`` ghi lại các bảng lake mà staging cần (streaming: sector_map; ML: bars_1d)
 LAKE_TABLES = {"bars_1d": "gold.bars_1d", "sector_map": "silver.sector_map"}
 STREAMS = {"ticks": ("bronze.dnse_tick", "time"), "index": ("bronze.dnse_index", "transactTime")}
 
@@ -100,7 +100,7 @@ def _distinct(table: pa.Table, key: str) -> pa.Table:
 
 
 def restore(settings: dict, registry: Any, src: Path) -> dict[str, int]:
-    """Ghi đè bars_1d + sector_map vào lake hiện tại (lake demo) theo partition của contract."""
+    """Ghi đè bars_1d + sector_map vào lake hiện tại (lake staging) theo partition của contract."""
     from deltalake import write_deltalake
 
     from vnstock_batch import lake
@@ -175,7 +175,7 @@ def shift(e: Event, origin: datetime, start: datetime, speed: float, lap: int) -
         out[k] = v
     out["trade_date"] = now_like.astimezone(VN).date().isoformat()
     out["ingest_time"] = now_like.isoformat()
-    out["event_id"] = f"{e.record['event_id']}~demo{lap}"
+    out["event_id"] = f"{e.record['event_id']}~replay{lap}"
     return out
 
 
@@ -193,12 +193,12 @@ def paced(events: Iterable[Event], speed: float, lap: int, clock=time.monotonic,
 
 
 def replay(settings: dict, registry: Any, src: Path, speed: float, from_time: str | None, loop: bool) -> int:
-    if os.getenv("VNSTOCK_DEMO") != "1":
-        raise SystemExit("replay chỉ chạy trong project demo (VNSTOCK_DEMO=1) — tick giả không được vào lake thật")
+    if settings.get("env") != "staging":
+        raise SystemExit("replay chỉ chạy với VNSTOCK_ENV=staging — tick giả không được vào lake dev/prod")
     from vnstock_batch.kafka_util import json_producer
     from vnstock_common.kafka_io import ContractRouter
 
-    producer = json_producer(settings, "demo-replay")
+    producer = json_producer(settings, "staging-replay")
     router = ContractRouter(producer, PRODUCER, registry)
     log.info("replay %s, x%s, từ %s", src, speed, from_time or "đầu phiên")
     lap, sent = 0, 0
@@ -221,17 +221,17 @@ def main(argv: list[str] | None = None) -> int:
     from vnstock_common.logs import setup_logging
     from vnstock_common.settings import load_settings
 
-    p = argparse.ArgumentParser(prog="vnstock_batch.demo", description=__doc__.split("\n")[0])
+    p = argparse.ArgumentParser(prog="vnstock_batch.staging", description=__doc__.split("\n")[0])
     p.add_argument("cmd", choices=["snapshot", "restore", "replay"])
-    p.add_argument("--out", "--src", dest="dir", type=Path, default=Path("/demo"))
+    p.add_argument("--out", "--src", dest="dir", type=Path, default=Path("/snapshot"))
     p.add_argument("--years", type=float, default=4)
     p.add_argument("--tick-date", type=date.fromisoformat)
-    p.add_argument("--speed", type=float, default=float(os.getenv("DEMO_REPLAY_SPEED", "5")))
-    p.add_argument("--from-time", default=os.getenv("DEMO_REPLAY_FROM", "09:15"))
+    p.add_argument("--speed", type=float, default=float(os.getenv("REPLAY_SPEED", "5")))
+    p.add_argument("--from-time", default=os.getenv("REPLAY_FROM", "09:15"))
     p.add_argument("--loop", action="store_true")
     args = p.parse_args(argv)
     settings, registry = load_settings(), load_registry()
-    setup_logging(settings, "vnstock_batch.demo")
+    setup_logging(settings, "vnstock_batch.staging")
     if args.cmd == "snapshot":
         result: Any = snapshot(settings, registry, args.dir, args.years, args.tick_date)
     elif args.cmd == "restore":

@@ -64,7 +64,7 @@ services:
     environment:
       - discovery.type=single-node
       - xpack.security.enabled=false        # chỉ bind 127.0.0.1
-      - ES_JAVA_OPTS=${ES_JAVA_OPTS:--Xms512m -Xmx512m}   # team server: -Xms1g -Xmx1g + ES_MEM_LIMIT=2g
+      - ES_JAVA_OPTS=${ES_JAVA_OPTS:--Xms512m -Xmx512m}   # prod: -Xms1g -Xmx1g + ES_MEM_LIMIT=2g
     ulimits:
       memlock: {soft: -1, hard: -1}
     ports:
@@ -92,7 +92,7 @@ services:
     deploy:
       resources: {limits: {memory: 1g}}
 
-  postgres:                       # metadata Airflow (+ MLflow trên team server: MLFLOW_BACKEND_URI)
+  postgres:                       # metadata Airflow (+ MLflow trên prod: MLFLOW_BACKEND_URI)
     image: ${POSTGRES_IMAGE:-postgres:17}
     profiles: [orchestration, all]
     restart: unless-stopped

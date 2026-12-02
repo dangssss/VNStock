@@ -1,7 +1,7 @@
 # Serving layer: FastAPI + Streamlit (profile serving, chỉ cần Mongo). Alert Notifier: profile speed (cần Kafka).
 x-py: &py
   restart: unless-stopped
-  env_file: [{path: .env, required: false}, {path: "${VNSTOCK_ENV_OVERLAY:-.env}", required: false}]   # demo: .env.demo đè secret (make demo-*)
+  env_file: [{path: .env, required: false}, {path: "${VNSTOCK_ENV_OVERLAY:-.env}", required: false}]   # staging: .env.staging đè secret
   environment: &py-env
     VNSTOCK_ENV: ${VNSTOCK_ENV:-dev}
     MONGO_URI: mongodb://${MONGO_ROOT_USER:-root}:${MONGO_ROOT_PASSWORD}@mongo:27017/?authSource=admin
@@ -15,7 +15,7 @@ services:
       context: .
       dockerfile: infra/docker/python-service.Dockerfile
       args: {PACKAGE: vnstock-api}
-    image: vnstock/api:dev
+    image: vnstock/api:${VNSTOCK_IMAGE_TAG:-dev}
     profiles: [serving, all]
     command: ["uvicorn", "vnstock_api.main:app", "--host", "0.0.0.0", "--port", "8000"]
     ports:
@@ -34,7 +34,7 @@ services:
       context: .
       dockerfile: infra/docker/python-service.Dockerfile
       args: {PACKAGE: vnstock-app}
-    image: vnstock/app:dev
+    image: vnstock/app:${VNSTOCK_IMAGE_TAG:-dev}
     profiles: [serving, all]
     command: ["streamlit", "run", "/opt/venv/lib/python3.12/site-packages/vnstock_app/streamlit_app.py",
               "--server.port", "8501", "--server.address", "0.0.0.0", "--browser.gatherUsageStats", "false"]
@@ -52,7 +52,7 @@ services:
       context: .
       dockerfile: infra/docker/python-service.Dockerfile
       args: {PACKAGE: vnstock-notifier}
-    image: vnstock/notifier:dev
+    image: vnstock/notifier:${VNSTOCK_IMAGE_TAG:-dev}
     profiles: [speed, all]
     command: ["python", "-m", "vnstock_notifier"]
     depends_on:

@@ -1,37 +1,36 @@
-# Demo / staging (docs/team/demo-staging.md). Chạy qua `make demo-*` trên project RIÊNG `vnstock-demo`
-# (volume riêng, secret riêng .env.demo) — không đụng dữ liệu của project `vnstock`.
-x-demo-batch: &demo-batch
+# Staging (docs/team/staging.md): project RIÊNG `vnstock-staging`, chạy qua `make stg-*` từ worktree nhánh `staging`.
+# Volume riêng, secret riêng .env.staging (VNSTOCK_ENV=staging) — không đụng dữ liệu của project `vnstock` (dev).
+x-staging-batch: &staging-batch
   build:
     context: .
     dockerfile: infra/docker/python-service.Dockerfile
     args: {PACKAGE: vnstock-batch}
-  image: vnstock/batch:dev
+  image: vnstock/batch:${VNSTOCK_IMAGE_TAG:-dev}
   env_file: [{path: .env, required: false}, {path: "${VNSTOCK_ENV_OVERLAY:-.env}", required: false}]
   volumes:
-    - ./data/demo:/demo
+    - ./data/staging:/snapshot
 
 services:
-  demo-data:                      # job: snapshot (project vnstock → data/demo) / restore (data/demo → lake demo)
-    <<: *demo-batch
+  staging-data:                   # job: snapshot (project vnstock → data/staging) / restore (→ lake staging)
+    <<: *staging-batch
     profiles: [jobs]
-    command: ["python", "-m", "vnstock_batch.demo", "snapshot"]
+    command: ["python", "-m", "vnstock_batch.staging", "snapshot"]
     environment:
       VNSTOCK_ENV: ${VNSTOCK_ENV:-dev}
     deploy:
       resources: {limits: {memory: 2g}}
 
-  tick-replay:                    # phát lại 1 phiên tick/index đã chụp như đang diễn ra (chỉ project demo)
-    <<: *demo-batch
-    profiles: [demo]
+  tick-replay:                    # phát lại 1 phiên tick/index đã chụp như đang diễn ra (chỉ VNSTOCK_ENV=staging)
+    <<: *staging-batch
+    profiles: [staging]
     restart: unless-stopped
-    command: ["python", "-m", "vnstock_batch.demo", "replay", "--loop"]
+    command: ["python", "-m", "vnstock_batch.staging", "replay", "--loop"]
     environment:
       VNSTOCK_ENV: ${VNSTOCK_ENV:-dev}
-      VNSTOCK_DEMO: ${VNSTOCK_DEMO:-0}            # .env.demo đặt 1; project vnstock → replay từ chối chạy
-      DEMO_REPLAY_SPEED: ${DEMO_REPLAY_SPEED:-5}
-      DEMO_REPLAY_FROM: ${DEMO_REPLAY_FROM:-09:15}
+      REPLAY_SPEED: ${REPLAY_SPEED:-5}
+      REPLAY_FROM: ${REPLAY_FROM:-09:15}
     volumes:
-      - ./data/demo:/demo:ro
+      - ./data/staging:/snapshot:ro
     deploy:
       resources: {limits: {memory: 512m}}   # đọc file theo lô: ~300 MB với phiên 270k sự kiện
     depends_on:
@@ -39,7 +38,7 @@ services:
 
   tunnel-quick:                   # chưa có tên miền: link *.trycloudflare.com công khai, CHỈ trỏ tới Streamlit
     image: ${CLOUDFLARED_IMAGE:-cloudflare/cloudflared:2026.11.2}
-    profiles: [demo-share]
+    profiles: [staging-share]
     restart: unless-stopped
     command: ["tunnel", "--no-autoupdate", "--url", "http://app:8501"]
     depends_on:
@@ -49,7 +48,7 @@ services:
 
   tunnel-named:                   # Cloudflare named tunnel: hostname → service cấu hình trên dashboard Zero Trust
     image: ${CLOUDFLARED_IMAGE:-cloudflare/cloudflared:2026.11.2}
-    profiles: [demo-tunnel]
+    profiles: [staging-tunnel]
     restart: unless-stopped
     command: ["tunnel", "--no-autoupdate", "run"]
     environment:

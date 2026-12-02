@@ -11,4 +11,4 @@ include:
   - {path: infra/compose/pipelines.yml, project_directory: .}
   - {path: infra/compose/serving.yml, project_directory: .}
   - {path: infra/compose/ops.yml, project_directory: .}
-  - {path: infra/compose/demo.yml, project_directory: .}
+  - {path: infra/compose/staging.yml, project_directory: .}

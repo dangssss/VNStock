@@ -7,8 +7,9 @@ Khác với `contracts/` (dữ liệu **là gì**, ai sở hữu, ai dùng), `co
 configs/
 ├── env/
 │   ├── base.yaml     # mặc định cho mọi môi trường
-│   ├── dev.yaml      # laptop thành viên (make up-<role>)
-│   └── team.yaml     # máy chủ chung của team
+│   ├── dev.yaml      # laptop thành viên (make up-<role>, .env)
+│   ├── staging.yaml  # bản demo (nhánh staging, make stg-*, .env.staging)
+│   └── prod.yaml     # máy chủ chung của team (make up-all)
 ├── spark/spark-defaults.conf   # mount vào Spark master/worker/submit
 └── logging.yaml
 ```

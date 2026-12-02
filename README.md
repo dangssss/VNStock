@@ -62,7 +62,7 @@ make mem              # RAM VM Docker + từng container
 DE realtime ~1,9 GB (đo thật). Spark chạy local mode trong container job/streaming.
 
 ```bash
-make data-pull && make up-da && make seed-da      # DA: Mongo + API + Streamlit, dữ liệu từ bản dump của team server
+make data-pull && make up-da && make seed-da      # DA: Mongo + API + Streamlit, dữ liệu từ bản dump của máy chủ prod
 make up-ds                                        # DS: MLflow (SQLite); dữ liệu Parquet qua DVC
 make up-de-speed                                  # DE realtime: Kafka, HDFS, Spark streaming local, cảnh báo, API, app
 make load-mode                                    # nạp dữ liệu lớn: chỉ Kafka, Mongo, HDFS, sink
@@ -70,20 +70,23 @@ make load-mode                                    # nạp dữ liệu lớn: ch�
 
 Bảng RAM đầy đủ: [quy ước làm việc §2](docs/team/working-agreement.md#2-docker).
 
-### Demo / staging: 1 server, 3 người
+### Staging: demo đồ án (1 server, 3 người)
 
-Project riêng `vnstock-demo` (secret `.env.demo`, volume riêng), phát lại một phiên đã chụp để demo cả ngoài giờ;
-Client vào Streamlit, DS vào MLflow (có đăng nhập), DE SSH. Truy cập qua Tailscale (hoặc Cloudflare tunnel + Access khi có tên miền), ~2,9 GB RAM.
+Nhánh `staging` chạy trong worktree riêng, project `vnstock-staging` (secret `.env.staging`, volume và image riêng),
+phát lại một phiên đã chụp để demo cả ngoài giờ. Client vào Streamlit, DS vào MLflow (có đăng nhập), DE SSH; truy
+cập qua Tailscale (~2,9 GB RAM).
 
 ```bash
-make demo-snapshot && make mongo-dump              # 1 lần, trên stack có dữ liệu
-cp .env.demo.example .env.demo                    # đổi mọi change-me
-make demo-init && make demo-up && make demo-tailscale   # chưa có tên miền; có thì make demo-tunnel
+make stg-release && make stg-worktree              # (thư mục dev) staging = main, worktree ../<repo>-staging
+make stg-snapshot && make mongo-dump               # (thư mục dev, 1 lần) dữ liệu cho staging
+cp .env.staging.example .env.staging               # đổi mọi change-me
+cd ../<repo>-staging && make stg-init && make stg-up && make stg-tailscale
 ```
 
-Runbook và kịch bản 15 phút: [demo-staging](docs/team/demo-staging.md).
+Runbook và kịch bản 15 phút: [staging](docs/team/staging.md). Ba môi trường dev / staging / prod:
+[quy ước làm việc §1](docs/team/working-agreement.md#1-version-control-git--dvc--mlflow).
 
-### Chạy toàn bộ stack `vnstock` (team server ≥ 12 GB)
+### Prod: toàn bộ stack (máy chủ chung ≥ 12 GB)
 
 ```bash
 make build                                        # build mọi image vnstock/* (10 image)

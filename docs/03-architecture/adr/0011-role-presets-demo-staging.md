@@ -1,6 +1,6 @@
 # ADR-0011: Preset theo role cho VM 8 GB, demo/staging là project riêng, MLflow SQLite + champion qua PR
 
-- **Trạng thái:** accepted (bổ sung ADR-0007, ADR-0008)
+- **Trạng thái:** accepted (bổ sung ADR-0007, ADR-0008) · tên `demo` → `staging` theo ADR-0012
 - **Ngày:** 2026-12-01
 - **Người đề xuất / duyệt:** data-engineering / cả team
 

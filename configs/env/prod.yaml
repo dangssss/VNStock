@@ -1,4 +1,4 @@
-# Máy chủ dùng chung của team (chạy đủ stack 24/7 trong giờ GD, đo tải, demo).
+# Prod: máy chủ dùng chung của team (đủ stack 24/7 trong giờ GD, make up-all), chạy từ nhánh main.
 # Thành viên kết nối từ xa qua tunnel/VPN — KHÔNG mở cổng ra Internet.
 market:
   baskets: [VN30, VN100]

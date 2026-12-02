@@ -1,5 +1,5 @@
 # MLflow tracking + Model Registry. Profile: ml. Backend: SQLite trên volume (laptop, ~0,3 GB);
-# team server đặt MLFLOW_BACKEND_URI=postgresql://… và bật cùng profile orchestration (Postgres).
+# prod đặt MLFLOW_BACKEND_URI=postgresql://… và bật cùng profile orchestration (Postgres).
 services:
   mlflow:
     image: ${MLFLOW_IMAGE:-ghcr.io/mlflow/mlflow:v3.18.0}
@@ -24,7 +24,7 @@ services:
       WORKERS: ${MLFLOW_WORKERS:-1}        # mặc định uvicorn 4 worker ~200 MB mỗi cái: vượt limit trên laptop
       # job server-side của MLflow 3 (GenAI judge/optimize — không dùng): 4 tiến trình huey ~650 MB
       MLFLOW_SERVER_ENABLE_JOB_EXECUTION: ${MLFLOW_SERVER_ENABLE_JOB_EXECUTION:-false}
-      # đăng nhập (basic-auth) khi có mật khẩu — demo/team server; mật khẩu admin chỉ áp dụng lúc tạo basic_auth.db
+      # đăng nhập (basic-auth) khi có mật khẩu — staging/prod; mật khẩu admin chỉ áp dụng lúc tạo basic_auth.db
       ADMIN_USER: ${MLFLOW_ADMIN_USER:-admin}
       ADMIN_PASSWORD: ${MLFLOW_ADMIN_PASSWORD:-}
       MLFLOW_FLASK_SERVER_SECRET_KEY: ${MLFLOW_SECRET_KEY:-}   # CSRF của basic-auth (bắt buộc khi bật đăng nhập)
@@ -44,7 +44,7 @@ services:
         context: .
         dockerfile: infra/docker/python-service.Dockerfile
         args: {PACKAGE: vnstock-ml, EXTRAS: train}
-      image: vnstock/ml:dev
+      image: vnstock/ml:${VNSTOCK_IMAGE_TAG:-dev}
       profiles: [jobs]
       env_file: [{path: .env, required: false}, {path: "${VNSTOCK_ENV_OVERLAY:-.env}", required: false}]
       environment:

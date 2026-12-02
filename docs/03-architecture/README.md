@@ -42,7 +42,7 @@ Quyết định công nghệ và lý do: [ADR](adr/).
 | Điều phối | Apache Airflow | 3.4.0 | ADR-0004 |
 | Serving DB | MongoDB | 9.0.8 | ADR-0006 |
 | Tìm kiếm / ops | Elasticsearch + Kibana | 8.19.25 | |
-| Metadata DB | PostgreSQL | 17 | Airflow (+ MLflow trên team server; laptop/demo: SQLite — ADR-0011) |
+| Metadata DB | PostgreSQL | 17 | Airflow (+ MLflow trên prod; dev/staging: SQLite — ADR-0011) |
 | ML | MLflow (tracking + registry), DVC | 3.18.0 / 3.x | ADR-0008 |
 | API / UI | FastAPI, Streamlit | ≥ 0.115 / ≥ 1.40 | |
 | CI | GitHub Actions, pre-commit, ruff | — | ADR-0007 |
@@ -61,9 +61,9 @@ Quyết định công nghệ và lý do: [ADR](adr/).
 
 | Hạng mục | Cách đáp ứng |
 |---|---|
-| Độ trễ giá ≤ 3 s p95 | Streaming trigger 5 s trên team server, view rt trong Mongo |
+| Độ trễ giá ≤ 3 s p95 | Streaming trigger 5 s trên prod, view rt trong Mongo |
 | At-least-once, không trùng | commit offset sau khi ghi; khoá `event_id` = SHA1 nội dung; Delta `MERGE` |
 | Tự phục hồi | `restart: unless-stopped`, producer backoff 1→60 s, checkpoint streaming |
-| Bảo mật | Mọi cổng bind `127.0.0.1` (trừ Streamlit khi demo); secret chỉ trong `.env`; API key header |
+| Bảo mật | Mọi cổng bind `127.0.0.1` (staging ra ngoài qua Tailscale); secret chỉ trong `.env`/`.env.staging`; API key header |
 | Quan sát | Log JSON → Kibana; DQ runs; Airflow UI; Slack #stock-ops |
 | Tài nguyên | Profile theo role, `deploy.resources.limits` cho service nặng |

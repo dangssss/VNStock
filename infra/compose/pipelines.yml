@@ -28,14 +28,14 @@ services:
   producer-dnse:
     <<: *py
     build: *build-ingestion
-    image: vnstock/ingestion:dev
+    image: vnstock/ingestion:${VNSTOCK_IMAGE_TAG:-dev}
     profiles: [ingest, all]
     command: ["python", "-m", "vnstock_ingestion.producer_dnse"]
 
   rest-ingest:
     <<: *py
     build: *build-ingestion
-    image: vnstock/ingestion:dev
+    image: vnstock/ingestion:${VNSTOCK_IMAGE_TAG:-dev}
     profiles: [ingest, all]
     command: ["python", "-m", "vnstock_ingestion.rest_ingest"]
     deploy:
@@ -47,7 +47,7 @@ services:
   news-crawler:
     <<: *py
     build: {context: ., dockerfile: infra/docker/crawler.Dockerfile}
-    image: vnstock/crawler:dev
+    image: vnstock/crawler:${VNSTOCK_IMAGE_TAG:-dev}
     profiles: [ingest, all]
     shm_size: 512m
     deploy:
@@ -56,7 +56,7 @@ services:
   sector-loader:                    # job hằng tuần (Playwright) — make job J=sector-loader
     <<: *py
     build: {context: ., dockerfile: infra/docker/crawler.Dockerfile}
-    image: vnstock/crawler:dev
+    image: vnstock/crawler:${VNSTOCK_IMAGE_TAG:-dev}
     profiles: [jobs]
     restart: "no"
     shm_size: 512m
@@ -67,12 +67,12 @@ services:
   # ── Speed layer (Spark Structured Streaming) ───────────────────────
   spark-streaming:
     build: {context: ., dockerfile: infra/docker/spark.Dockerfile}
-    image: vnstock/spark:dev
+    image: vnstock/spark:${VNSTOCK_IMAGE_TAG:-dev}
     profiles: [speed, all]
     restart: unless-stopped
     environment:
       <<: *py-env
-    # laptop: Spark local trong container này (SPARK_MASTER=local[2]); team server: spark://spark-master:7077
+    # laptop: Spark local trong container này (SPARK_MASTER=local[2]); prod: spark://spark-master:7077
     # (1 core + 512 MB executor, chừa phần còn lại của worker cho job batch)
     command: ["spark-submit", "--master", "${SPARK_MASTER:-local[2]}",
               "--conf", "spark.driver.host=spark-streaming", "--driver-memory", "${SPARK_STREAMING_MEMORY:-768m}",
@@ -88,7 +88,7 @@ services:
   alert-engine:                     # ADR-0010: luật contract + app.watchlists → alerts.fired.v1 + app.alerts
     <<: *py
     build: {context: ., dockerfile: infra/docker/python-service.Dockerfile, args: {PACKAGE: vnstock-speed}}
-    image: vnstock/speed:dev
+    image: vnstock/speed:${VNSTOCK_IMAGE_TAG:-dev}
     profiles: [speed, all]
     command: ["python", "-m", "vnstock_speed.alerts"]
     depends_on:
@@ -99,7 +99,7 @@ services:
   hdfs-sink:
     <<: *py
     build: *build-batch
-    image: vnstock/batch:dev
+    image: vnstock/batch:${VNSTOCK_IMAGE_TAG:-dev}
     profiles: [batch, all]
     command: ["python", "-m", "vnstock_batch.sinks", "hdfs"]
     deploy:
@@ -111,7 +111,7 @@ services:
   es-sink:
     <<: *py
     build: *build-batch
-    image: vnstock/batch:dev
+    image: vnstock/batch:${VNSTOCK_IMAGE_TAG:-dev}
     profiles: [search, all]                # đi cùng Elasticsearch
     command: ["python", "-m", "vnstock_batch.sinks", "es"]
     depends_on:
@@ -121,7 +121,7 @@ services:
   news-processor:
     <<: *py
     build: *build-batch
-    image: vnstock/batch:dev
+    image: vnstock/batch:${VNSTOCK_IMAGE_TAG:-dev}
     profiles: [batch, all]
     command: ["python", "-m", "vnstock_batch.enrichment"]
     depends_on:

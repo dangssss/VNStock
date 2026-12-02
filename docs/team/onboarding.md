@@ -24,7 +24,7 @@
 | DS | `make up-ds` · `make data-pull` | MLflow http://localhost:5000 · `uv run jupyter lab` |
 
 Mỗi `make up-<role>` dừng service vnstock ngoài role đó (VM Docker 8 GB). RAM từng preset: [quy ước làm việc §2](working-agreement.md#2-docker).
-Demo cho người ngoài (1 server, 3 thiết bị): [demo-staging](demo-staging.md).
+Môi trường dev / staging / prod và nhánh: [quy ước làm việc §1](working-agreement.md#1-version-control-git--dvc--mlflow). Demo đồ án (1 server, 3 thiết bị): [staging](staging.md).
 
 ## 3. Đọc theo thứ tự
 

@@ -17,7 +17,7 @@ Chọn **một**:
 uv run --with "dvc[gdrive]" dvc remote add -d team gdrive://<folder-id>
 uv run --with "dvc[gdrive]" dvc remote modify team gdrive_acknowledge_abuse true
 
-# B. MinIO/S3 trên team server
+# B. MinIO/S3 trên máy chủ prod
 uv run --with "dvc[s3]" dvc remote add -d team s3://vnstock-dvc
 uv run --with "dvc[s3]" dvc remote modify team endpointurl http://<team-server>:9000
 ```
