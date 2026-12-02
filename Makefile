@@ -147,7 +147,7 @@ seed-da: ## (DA) Nạp $(SEED_DBS) từ $(SEED_DIR) vào Mongo local (--drop col
 	done
 
 check-compose: ## Mọi service có giới hạn RAM + profile (CI chạy lệnh này)
-	@docker compose --env-file .env.example --profile all --profile jobs --profile staging --profile staging-tunnel --profile staging-share config --format json | python3 infra/scripts/check_compose.py
+	@docker compose --env-file .env.example --profile all --profile jobs --profile staging --profile staging-tunnel config --format json | python3 infra/scripts/check_compose.py
 
 ##@ Staging (docs/runbook/staging-demo.md) — nhánh staging, worktree riêng, project vnstock-staging, secret .env.staging
 STG_ENV ?= .env.staging
@@ -155,10 +155,10 @@ STG_DIR := data/staging
 STG_PROJECT := vnstock-staging
 STG := $(COMPOSE) -p $(STG_PROJECT) --env-file .env --env-file $(STG_ENV)
 STG_PROFILES ?= bus store lake speed serving ml staging
-STG_ALL := --profile all --profile staging --profile staging-tunnel --profile staging-share
+STG_ALL := --profile all --profile staging --profile staging-tunnel
 STG_WT ?= $(abspath $(CURDIR)/../$(notdir $(CURDIR))-staging)
-.PHONY: stop-main stop-stg stg-worktree stg-release stg-snapshot stg-check stg-init stg-up stg-tailscale stg-tailscale-off \
-        stg-tunnel stg-share stg-down stg-reset stg-ps stg-logs stg-mem
+.PHONY: stop-main stop-stg stg-worktree stg-release stg-snapshot stg-check stg-init stg-up stg-tunnel stg-tunnel-off \
+        stg-down stg-reset stg-ps stg-logs stg-mem
 
 stop-main:
 	@ids=$$(docker ps -q --filter label=com.docker.compose.project=vnstock); \
@@ -212,31 +212,16 @@ stg-up: stg-check stop-main ## Bật staging: Kafka, streaming, cảnh báo, API
 	$(STG) --profile bus up -d --wait kafka
 	COMPOSE_PROJECT_NAME=$(STG_PROJECT) $(MAKE) -s topics
 	$(STG) $(call profile_flags,$(STG_PROFILES)) up -d --build
-	@echo "App http://localhost:$${APP_PORT:-8501} · MLflow http://localhost:$${MLFLOW_PORT:-5000} · make stg-tailscale"
+	@echo "App http://localhost:$${APP_PORT:-8501} · MLflow http://localhost:$${MLFLOW_PORT:-5000} · make stg-tunnel"
 
-TAILSCALE ?= $(shell command -v tailscale 2>/dev/null || echo /Applications/Tailscale.app/Contents/MacOS/Tailscale)
-
-stg-tailscale: ## Streamlit (https://<máy>.<tailnet>.ts.net) + MLflow (:5000) chỉ cho máy trong tailnet
-	@test -x "$(TAILSCALE)" || { echo "Chưa cài Tailscale (https://tailscale.com/download) hoặc đặt TAILSCALE=<đường dẫn CLI>"; exit 1; }
-	@$(TAILSCALE) status >/dev/null || { echo "Tailscale chưa đăng nhập/kết nối — mở app Tailscale"; exit 1; }
-	$(TAILSCALE) serve --bg --https=443 http://127.0.0.1:$${APP_PORT:-8501}
-	$(TAILSCALE) serve --bg --https=5000 http://127.0.0.1:$${MLFLOW_PORT:-5000}
-	@$(TAILSCALE) serve status
-	@host=$$($(TAILSCALE) status --json | python3 -c 'import json,sys; print(json.load(sys.stdin)["Self"]["DNSName"].rstrip("."))'); \
-	  grep -q "^MLFLOW_ALLOWED_HOSTS=.*$$host" $(STG_ENV) || \
-	  echo "→ đặt MLFLOW_ALLOWED_HOSTS=$$host:* trong $(STG_ENV) rồi make stg-up (MLflow chặn Host lạ)"
-
-stg-tailscale-off: ## Gỡ mọi cấu hình tailscale serve (sau buổi demo)
-	$(TAILSCALE) serve reset
-
-stg-tunnel: ## Có tên miền: Cloudflare named tunnel (CLOUDFLARE_TUNNEL_TOKEN trong .env.staging)
-	@grep -qE '^CLOUDFLARE_TUNNEL_TOKEN=.+' $(STG_ENV) || { echo "Chưa có CLOUDFLARE_TUNNEL_TOKEN trong $(STG_ENV)"; exit 1; }
+stg-tunnel: ## Mở đường vào qua Cloudflare tunnel (hostname + Access cấu hình trên dashboard Zero Trust)
+	@grep -qE '^CLOUDFLARE_TUNNEL_TOKEN=.+' $(STG_ENV) || { echo "Chưa có CLOUDFLARE_TUNNEL_TOKEN trong $(STG_ENV) — docs/runbook/staging-access.md"; exit 1; }
 	$(STG) --profile staging-tunnel up -d tunnel-named
-	@sleep 5; $(STG) --profile staging-tunnel logs tunnel-named | grep -E "Registered tunnel connection|ERR" | tail -4
+	@for i in $$(seq 1 20); do $(STG) --profile staging-tunnel logs tunnel-named 2>&1 | grep -q 'Registered tunnel connection' && break; sleep 2; done
+	@$(STG) --profile staging-tunnel logs tunnel-named 2>&1 | python3 infra/scripts/tunnel_routes.py $(STG_ENV)
 
-stg-share: ## Người xem ngoài tailnet: link *.trycloudflare.com CÔNG KHAI, chỉ cho Streamlit
-	$(STG) --profile store --profile serving --profile staging-share up -d tunnel-quick
-	@sleep 5; $(STG) --profile staging-share logs tunnel-quick | grep -o 'https://[a-z0-9-]*\.trycloudflare\.com' | tail -1
+stg-tunnel-off: ## Đóng đường vào (dừng connector; hostname báo lỗi cho tới khi stg-tunnel lại)
+	$(STG) --profile staging-tunnel stop tunnel-named
 
 stg-down: ## Dừng staging (giữ volume — stg-up lại không cần init)
 	$(STG) $(STG_ALL) stop

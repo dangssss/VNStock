@@ -14,7 +14,7 @@ infra/
 │   │                      # hdfs-sink, news-processor [batch] · es-sink [search] · sector-loader [jobs]
 │   ├── serving.yml        # api, app [serving] · notifier [speed]
 │   ├── ops.yml            # mongo-backup [ops]
-│   └── staging.yml        # tick-replay [staging] · tunnel-named [staging-tunnel] · tunnel-quick [staging-share] · staging-data [jobs]
+│   └── staging.yml        # tick-replay [staging] · tunnel-named [staging-tunnel] · staging-data [jobs]
 ├── docker/
 │   ├── python-service.Dockerfile   # 1 image cho mọi service Python (build-arg PACKAGE, EXTRAS)
 │   ├── spark.Dockerfile            # Spark 4.2 + Delta 4.4 + vnstock-batch/speed
@@ -24,6 +24,7 @@ infra/
 ├── postgres/init/                  # tạo DB airflow, mlflow (prod)
 └── scripts/
     ├── create_topics.py            # make topics — tạo topic từ contracts/topics.yaml
+    ├── tunnel_routes.py            # make stg-tunnel — đọc log cloudflared, in hostname đang mở
     ├── check_compose.py            # make check-compose (CI) — mọi service có giới hạn RAM + profile
     ├── mongo-backup.sh             # mongodump DB app mỗi ngày 02:00
     └── load/                       # đo tải (sampler + báo cáo)
@@ -48,7 +49,7 @@ Mỗi service thuộc ít nhất một profile, và mọi profile tầng đều 
 | `serving` | api, app |
 | `ops` | mongo-backup |
 | `jobs` | sector-loader, ml-train, ml-predict, staging-data — chạy 1 lần: `make job J=<service>` |
-| `staging` · `staging-tunnel` · `staging-share` | chỉ project `vnstock-staging` — [runbook demo](../docs/runbook/staging-demo.md) |
+| `staging` · `staging-tunnel` | chỉ project `vnstock-staging`: tick-replay · Cloudflare tunnel — [runbook demo](../docs/runbook/staging-demo.md) |
 
 ## Mạng & cổng
 

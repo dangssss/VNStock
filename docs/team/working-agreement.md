@@ -62,7 +62,7 @@ contract(gold): add value_vnd to bars_1d (minor 1.1.0)
 - Laptop chạy Spark ở local mode trong container job/streaming. Prod chạy Spark standalone.
 - Mọi service có giới hạn RAM (`make check-compose`, CI kiểm). Khi VM hết RAM, OOM chỉ kill đúng service gây ra,
   không kill ES hay Kafka.
-- Mọi cổng bind `127.0.0.1`. Ra ngoài máy chỉ qua staging (`make stg-tailscale` hoặc `make stg-tunnel`; secret riêng
+- Mọi cổng bind `127.0.0.1`. Ra ngoài máy chỉ qua staging, bằng Cloudflare tunnel + Access (`make stg-tunnel`; token trong
   `.env.staging`), xem [runbook truy cập](../runbook/staging-access.md). Không mở cổng ra Internet.
 - Image dự án: `vnstock/<package>:<env>` (`VNSTOCK_IMAGE_TAG`: dev, staging, prod) build từ `infra/docker/*.Dockerfile`. Service Python mới **dùng lại**
   `python-service.Dockerfile` với `PACKAGE=<tên>` — không viết Dockerfile riêng trừ khi cần hệ thống khác (Java, Chromium).

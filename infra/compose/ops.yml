@@ -1,4 +1,4 @@
-# Vận hành: backup Mongo (profile ops). Chia sẻ ra ngoài: infra/compose/staging.yml (make stg-tailscale | stg-tunnel | stg-share).
+# Vận hành: backup Mongo (profile ops). Chia sẻ ra ngoài: chỉ staging qua Cloudflare tunnel (make stg-tunnel, infra/compose/staging.yml).
 services:
   mongo-backup:                   # mongodump DB `app` (watchlist, luật, danh mục) mỗi ngày 02:00, giữ 7 bản
     image: ${MONGO_IMAGE:-mongo:9.0.8}

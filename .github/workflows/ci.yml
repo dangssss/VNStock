@@ -40,7 +40,7 @@ jobs:
       - uses: actions/checkout@v5
       - name: Validate every role preset (make roles) + job/ops combinations
         run: |
-          { make -s roles; echo "jobs: all jobs"; echo "ops: store serving ops"; echo "core: bus store"; echo "staging: bus store lake speed serving ml staging staging-tunnel staging-share"; } |
+          { make -s roles; echo "jobs: all jobs"; echo "ops: store serving ops"; echo "core: bus store"; echo "staging: bus store lake speed serving ml staging staging-tunnel"; } |
           while IFS=: read -r role p; do
             args=(); for x in $p; do args+=(--profile "$x"); done
             echo "::group::$role: $p"

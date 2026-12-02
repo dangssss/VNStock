@@ -11,9 +11,9 @@ Khái niệm môi trường và nhánh: [guide môi trường](../guide/environm
 | Khi nào | Việc | Ở đâu |
 |---|---|---|
 | 1 lần | Bước 1–2: snapshot dữ liệu, `.env.staging` | thư mục dev |
-| 1 lần | Mời 3 người vào tailnet, bật SSH | [truy cập](staging-access.md) |
+| 1 lần | Route hostname + Access cho 3 email trên Cloudflare, bật SSH | [truy cập](staging-access.md) |
 | Ngày trước | Bước 0: `make stg-release`, rồi bước 3 chạy thử trọn kịch bản | worktree |
-| 30 phút trước | `make stg-up`, `make stg-tailscale`, `make stg-ps` | worktree |
+| 30 phút trước | `make stg-up`, `make stg-tunnel`, `make stg-ps`; mở thử 2 hostname bằng 4G | worktree |
 | Dự phòng | Ảnh chụp màn hình từng bước của kịch bản | |
 
 ## 0. Đưa code lên staging (thư mục dev)
@@ -45,7 +45,7 @@ cp .env.staging.example .env.staging   # đổi mọi change-me, không dùng l�
 ```bash
 make stg-init       # lần đầu (~2 phút): nạp Mongo + lake staging, train + predict → MLflow có run và @champion
 make stg-up         # Kafka + topic, streaming, cảnh báo, API, Streamlit, MLflow, tick-replay (~3 phút)
-make stg-tailscale  # mở Streamlit và MLflow vào tailnet (xem runbook truy cập)
+make stg-tunnel     # mở app.<domain>, mlflow.<domain>, ssh.<domain> qua Cloudflare tunnel (runbook truy cập)
 make stg-ps && make stg-mem
 ```
 
@@ -64,7 +64,7 @@ Trong lúc demo **không** chạy job Spark (cần thêm ~2 GB) và không chạ
 | Phút | Ai | Làm gì | Điểm nhấn |
 |---|---|---|---|
 | 0–2 | Người dẫn | Sơ đồ 1 server, 3 role ([truy cập](staging-access.md)) | Lambda: speed + batch + serving |
-| 2–6 | DE | `ssh <user-demo>@<máy-chủ>` → `make stg-ps`, `make stg-mem`, `make stg-logs S=tick-replay`, `make stg-logs S=spark-streaming` | Tick → Kafka → streaming từng micro-batch; mọi container có giới hạn RAM |
+| 2–6 | DE | `ssh mac-demo` (qua `ssh.<domain>`) → `make stg-ps`, `make stg-mem`, `make stg-logs S=tick-replay`, `make stg-logs S=spark-streaming` | Tick → Kafka → streaming từng micro-batch; mọi container có giới hạn RAM |
 | 6–10 | Client | Đăng nhập, xem Thị trường, mã FPT, thêm watchlist, tạo cảnh báo giá sát giá hiện tại | Số liệu cập nhật vài giây một lần; cảnh báo bật trong app |
 | 10–13 | DS | MLflow: experiment `vnstock-volatility` → so sánh `naive-vol20` và `hgb` (`mae`, `fold_mae`) → Models → `@champion` | Walk-forward, baseline, model có version, tag `data_version` |
 | 13–15 | DE (tuỳ chọn) | `docker kill vnstock-staging-alert-engine-1` → `make stg-ps` | Tự khởi động lại (`restart: unless-stopped`) |
@@ -75,9 +75,9 @@ Lỗi khác: [troubleshooting](troubleshooting.md).
 ## 5. Sau buổi demo
 
 ```bash
-make stg-tailscale-off   # đóng đường vào tailnet
+make stg-tunnel-off      # đóng đường vào Cloudflare
 make stg-down            # dừng, giữ volume (lần sau không cần stg-init)
 make stg-reset           # (tuỳ chọn) xoá volume staging: Mongo/HDFS/MLflow
 ```
 
-Sau đó gỡ quyền truy cập theo [runbook truy cập](staging-access.md#thu-hồi-sau-buổi-demo).
+Sau đó gỡ quyền truy cập theo [runbook truy cập](staging-access.md#3-thu-hồi-sau-buổi-demo).

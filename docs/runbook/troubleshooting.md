@@ -23,7 +23,11 @@ Tra theo triệu chứng. Khi gặp lỗi mới đã có cách sửa, thêm mộ
 
 | Triệu chứng | Nguyên nhân | Cách sửa |
 |---|---|---|
-| MLflow trả 403 khi vào qua tailnet hoặc tên miền | Hostname lạ chưa được cho phép | Đặt `MLFLOW_ALLOWED_HOSTS` trong `.env.staging` (`make stg-tailscale` in ra giá trị) rồi `make stg-up` |
+| MLflow trả 403 khi vào qua `mlflow.<domain>` | Hostname lạ chưa được cho phép | Đặt `MLFLOW_ALLOWED_HOSTS=mlflow.<domain>` trong `.env.staging` (`make stg-tunnel` in ra giá trị) rồi `make stg-up` |
+| `make stg-tunnel` báo tunnel chưa kết nối | Token sai, hết hạn, hoặc mạng chặn kết nối ra 443 | Chép lại token của tunnel `vnstock` vào `CLOUDFLARE_TUNNEL_TOKEN`; xem `make stg-logs S=tunnel-named` |
+| `make stg-tunnel` báo chưa có hostname nào | Tunnel chưa có route | Thêm Public hostname trên dashboard ([truy cập](staging-access.md) bước 1.2) |
+| Hostname báo lỗi 502 hoặc 1033 | Connector không chạy (1033), hoặc staging chưa bật / service sai (502) | `make stg-up` rồi `make stg-tunnel`; service phải là `http://app:8501`, `http://mlflow:5000` |
+| Mở hostname không hỏi đăng nhập Access | Chưa có Access application cho hostname đó | Tạo ngay ([truy cập](staging-access.md) bước 1.3); trong lúc chờ thì `make stg-tunnel-off` |
 | MLflow lỗi khi bật đăng nhập | Thiếu khoá CSRF | Đặt `MLFLOW_SECRET_KEY` (chuỗi ngẫu nhiên) trong `.env.staging` |
 | Đổi `MLFLOW_ADMIN_PASSWORD` không có tác dụng | Mật khẩu chỉ được ghi khi tạo volume MLflow lần đầu | `make stg-reset` rồi `make stg-init` |
 | Container staging vẫn dùng secret của `.env` | Thiếu overlay | `.env.staging` phải có `VNSTOCK_ENV_OVERLAY=.env.staging` |

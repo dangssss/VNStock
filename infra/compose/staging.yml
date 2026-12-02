@@ -36,17 +36,8 @@ services:
     depends_on:
       kafka: {condition: service_healthy}
 
-  tunnel-quick:                   # chưa có tên miền: link *.trycloudflare.com công khai, CHỈ trỏ tới Streamlit
-    image: ${CLOUDFLARED_IMAGE:-cloudflare/cloudflared:2026.11.2}
-    profiles: [staging-share]
-    restart: unless-stopped
-    command: ["tunnel", "--no-autoupdate", "--url", "http://app:8501"]
-    depends_on:
-      app: {condition: service_started}
-    deploy:
-      resources: {limits: {memory: 128m}}
-
-  tunnel-named:                   # Cloudflare named tunnel: hostname → service cấu hình trên dashboard Zero Trust
+  tunnel-named:                   # Cloudflare tunnel `vnstock`: hostname → service + Access cấu hình trên dashboard
+                                  # Zero Trust (docs/runbook/staging-access.md). Chỉ kết nối ra (443), không mở cổng.
     image: ${CLOUDFLARED_IMAGE:-cloudflare/cloudflared:2026.11.2}
     profiles: [staging-tunnel]
     restart: unless-stopped

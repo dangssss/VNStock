@@ -1,61 +1,82 @@
 # Runbook: cho 3 người vào máy demo
 
-Mọi cổng Docker chỉ bind `127.0.0.1`. Đường vào từ thiết bị khác đi qua **Tailscale** (mặc định, không cần tên miền).
-Nếu sau này có tên miền trên Cloudflare, dùng phương án B.
+Mọi cổng Docker chỉ bind `127.0.0.1`. Đường vào từ thiết bị khác đi qua **Cloudflare tunnel `vnstock`**:
 
-| Người | Vào bằng (Tailscale) | Đăng nhập | Xem gì |
+- Container `tunnel-named` (cloudflared) chỉ kết nối **ra** Cloudflare qua cổng 443. Máy chủ không mở cổng nào, và cũng không
+  cần IP tĩnh hay cấu hình router.
+- Mỗi hostname được bảo vệ bằng **Cloudflare Access**: chỉ email có trong danh sách mới qua được, đăng nhập bằng mã OTP
+  gửi về email.
+- Người xem chỉ cần trình duyệt. Riêng DE cần thêm `cloudflared` nếu SSH bằng terminal.
+
+| Người | Vào bằng | Đăng nhập | Xem gì |
 |---|---|---|---|
-| Client | `https://<máy-chủ>.<tailnet>.ts.net` | tài khoản Tailscale + `APP_PASSWORD` | Thị trường, mã, watchlist, cảnh báo |
-| DS | `https://<máy-chủ>.<tailnet>.ts.net:5000` | tài khoản Tailscale + `MLFLOW_ADMIN_USER`/`PASSWORD` | Run, MAE từng fold, registry `@champion` |
-| DE | `ssh <user-demo>@<máy-chủ>` | tài khoản Tailscale + SSH key | `make stg-ps`, `stg-mem`, `stg-logs S=…` |
+| Client | `https://app.<domain>` | Access (OTP email) + `APP_PASSWORD` | Thị trường, mã, watchlist, cảnh báo |
+| DS | `https://mlflow.<domain>` | Access (OTP email) + `MLFLOW_ADMIN_USER`/`PASSWORD` | Run, MAE từng fold, registry `@champion` |
+| DE | `ssh mac-demo` (qua `ssh.<domain>`) | Access (OTP email) + SSH key | `make stg-ps`, `stg-mem`, `stg-logs S=…` |
 
 ```
- Client ─┐  DS ─┐  DE ─┐     tailnet (WireGuard, mã hoá đầu-cuối; máy chủ được *share* cho từng người)
+ Client ─┐  DS ─┐  DE ─┐        Internet (HTTPS)
          ▼      ▼      ▼
-       :443   :5000   :22  ──► tailscale serve (proxy → 127.0.0.1) ──► app:8501 · mlflow:5000 · Remote Login
+  app.<domain>  mlflow.<domain>  ssh.<domain>   ── Cloudflare Access: chỉ email được mời (OTP)
+         └──────────┬───────────────┘
+            Cloudflare tunnel `vnstock`  (connector chỉ kết nối ra, không mở cổng)
+                    ▼
+  Máy chủ: tunnel-named ──► app:8501 · mlflow:5000 · host.docker.internal:22 (Remote Login)
 ```
 
-## A. Tailscale (mặc định)
+## 1. Cấu hình một lần trên dashboard Zero Trust
 
-Cài đặt và đăng nhập là việc của chủ máy và từng người tham gia, vì cần tài khoản riêng và quyền admin.
+Tunnel `vnstock` (ID `0b6ad807-80ce-41a1-b319-e335a9cc5949`) đã được tạo. Tunnel chạy bằng token, nên các route và
+policy nằm trên dashboard, không nằm trong repo. Cần một tên miền đã thêm vào Cloudflare (ghi là `<domain>`).
 
-1. **Máy chủ:**
-   - Cài [Tailscale](https://tailscale.com/download) rồi đăng nhập.
-   - Trong admin console, mục DNS, bật *MagicDNS* và *HTTPS Certificates*. Có hai mục này thì mới có địa chỉ `https://<máy-chủ>.<tailnet>.ts.net`.
-2. **Ba người tham gia:**
-   - Mỗi người cài Tailscale và đăng nhập bằng tài khoản của mình.
-   - Chủ máy vào admin console → Machines → máy chủ → *Share…* rồi mời từng email.
-   - Người được mời chỉ thấy đúng máy chủ, không thấy các máy khác trong tailnet.
-3. **MLflow nhận hostname tailnet:** trong `.env.staging` đặt `MLFLOW_ALLOWED_HOSTS=<máy-chủ>.<tailnet>.ts.net:*`.
-   `make stg-tailscale` in ra đúng giá trị này. Nếu không đặt, MLflow trả 403.
-4. **SSH cho DE:**
-   - Trên máy chủ bật macOS *System Settings → General → Sharing → Remote Login*, chỉ cho phép một user demo.
-   - Thêm public key của DE vào `~/.ssh/authorized_keys` của user đó.
-5. Sau `make stg-up`, chạy `make stg-tailscale`. Lệnh này proxy Streamlit (:443) và MLflow (:5000) vào tailnet.
-
-**Client không cài được Tailscale** (ví dụ dùng máy công ty): chạy `make stg-share` để lấy link `*.trycloudflare.com`.
-Link này công khai, chỉ có `APP_PASSWORD` bảo vệ và chỉ trỏ tới Streamlit. Không mở MLflow bằng quick tunnel.
-
-## B. Cloudflare named tunnel + Access (khi có tên miền)
-
-1. Vào Zero Trust → Networks → Tunnels → *Create a tunnel* (cloudflared), rồi chép token vào `CLOUDFLARE_TUNNEL_TOKEN`.
-2. Thêm các **Public hostname** vào tunnel:
+1. **Token:** vào Networks → Tunnels → `vnstock`, chép chuỗi sau `--token` vào `CLOUDFLARE_TUNNEL_TOKEN` trong `.env.staging`.
+   Token là bí mật: ai có token đều chạy được connector của tunnel. Không commit, không gửi qua chat.
+2. **Route hostname:** trong tunnel `vnstock`, mục *Public hostname* (dashboard mới gọi là *Published application routes*),
+   thêm ba route. Service là tên container trong network của project staging, không phải `localhost`:
 
    | Hostname | Service |
    |---|---|
    | `app.<domain>` | `http://app:8501` |
-   | `mlflow.<domain>` | `http://mlflow:5000` (đặt `MLFLOW_ALLOWED_HOSTS=mlflow.<domain>`) |
+   | `mlflow.<domain>` | `http://mlflow:5000` |
    | `ssh.<domain>` | `ssh://host.docker.internal:22` |
 
-3. Vào Zero Trust → Access → Applications. Mỗi hostname có một policy *Allow* đúng email người dùng, đăng nhập bằng One-time PIN.
-4. SSH cho DE:
-   - Bật Remote Login như ở mục A.
-   - Trên máy DE, thêm vào `~/.ssh/config`: `Host mac-demo` / `HostName ssh.<domain>` / `ProxyCommand cloudflared access ssh --hostname %h`.
-5. Sau `make stg-up`, chạy `make stg-tunnel`.
+3. **Access:** vào Access → Applications → *Add an application* → *Self-hosted*. Tạo một application cho mỗi hostname ở
+   bước 2 (hoặc một application gồm cả ba). Policy là *Allow* với *Emails* = đúng email của 3 người, cách đăng nhập
+   *One-time PIN*. Thiếu bước này thì hostname mở công khai cho bất kỳ ai.
+4. **MLflow nhận hostname:** trong `.env.staging` đặt `MLFLOW_ALLOWED_HOSTS=mlflow.<domain>`. Không đặt thì MLflow trả 403.
+5. **SSH cho DE:**
+   - Trên máy chủ bật macOS *System Settings → General → Sharing → Remote Login*, chỉ cho phép một user demo.
+   - Thêm public key của DE vào `~/.ssh/authorized_keys` của user đó.
+   - Trên máy DE, cài [cloudflared](https://developers.cloudflare.com/cloudflare-one/connections/connect-networks/downloads/)
+     rồi thêm vào `~/.ssh/config`:
 
-## Thu hồi sau buổi demo
+     ```
+     Host mac-demo
+       HostName ssh.<domain>
+       User <user-demo>
+       ProxyCommand cloudflared access ssh --hostname %h
+     ```
 
-1. Chạy `make stg-tailscale-off`. Nếu dùng phương án B: xoá Access policy hoặc tắt tunnel.
-2. Gỡ *Share* máy chủ cho người ngoài team.
-3. Tắt *Remote Login*.
+## 2. Mở và đóng đường vào (trong worktree staging)
+
+```bash
+make stg-up        # bật staging trước, vì tunnel trỏ tới app và mlflow
+make stg-tunnel    # bật connector; in trạng thái kết nối và các hostname đang mở
+make stg-tunnel-off   # sau buổi demo: dừng connector, các hostname báo lỗi cho tới lần stg-tunnel sau
+```
+
+`make stg-tunnel` đọc cấu hình mà Cloudflare gửi về connector. Lệnh in từng hostname kèm service, và nhắc đặt
+`MLFLOW_ALLOWED_HOSTS` nếu thiếu. Nếu báo "chưa có hostname nào" thì làm lại bước 1.2.
+
+Kiểm tra từ một máy ngoài mạng (ví dụ điện thoại dùng 4G):
+- Mở `https://app.<domain>`: phải hiện trang đăng nhập Cloudflare Access trước, rồi tới trang đăng nhập Streamlit.
+- Mở `https://mlflow.<domain>`: sau bước Access, MLflow hỏi user và mật khẩu.
+
+## 3. Thu hồi sau buổi demo
+
+1. Chạy `make stg-tunnel-off`. `make stg-down` cũng dừng connector.
+2. Gỡ email người ngoài team khỏi policy Access.
+3. Tắt *Remote Login* trên máy chủ.
 4. Đổi mật khẩu trong `.env.staging` nếu đã chia sẻ chúng. Riêng `MLFLOW_ADMIN_PASSWORD` chỉ có hiệu lực sau `make stg-reset`.
+5. Nếu token tunnel bị lộ, đổi token của tunnel `vnstock` trên dashboard (hoặc xoá tunnel và tạo lại với cùng các route),
+   rồi cập nhật `.env.staging`.
