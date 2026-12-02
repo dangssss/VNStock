@@ -36,4 +36,4 @@
 - Đổi tên: `.env.demo` → `.env.staging`, `make demo-*` → `make stg-*`, `configs/env/team.yaml` → `prod.yaml`,
   `infra/compose/demo.yml` → `staging.yml`, `vnstock_batch.demo` → `vnstock_batch.staging`. Volume project
   `vnstock-demo` cũ không dùng nữa; `make stg-init` tạo lại dữ liệu staging (~2 phút).
-- Quy ước chi tiết: working-agreement §1 (bảng môi trường & nhánh) và [docs/team/staging.md](../../team/staging.md).
+- Quy ước chi tiết: [guide môi trường](../../guide/environments.md) và [runbook demo](../../runbook/staging-demo.md).

@@ -1,4 +1,4 @@
-# Staging (docs/team/staging.md): project RIÊNG `vnstock-staging`, chạy qua `make stg-*` từ worktree nhánh `staging`.
+# Staging (docs/runbook/staging-demo.md): project RIÊNG `vnstock-staging`, chạy qua `make stg-*` từ worktree nhánh `staging`.
 # Volume riêng, secret riêng .env.staging (VNSTOCK_ENV=staging) — không đụng dữ liệu của project `vnstock` (dev).
 x-staging-batch: &staging-batch
   build:

@@ -1,6 +1,6 @@
 # VNStock — điểm vào Docker Compose. Định nghĩa thật nằm ở infra/compose/*.yml.
 # Đừng gọi `docker compose up` trần: dùng Makefile theo role (make up-de-ingest, up-da, up-ds…) để chỉ bật
-# đúng phần cần — cả stack cần ~8 GB RAM. Xem docs/team/working-agreement.md §2.
+# đúng phần cần — cả stack cần ~8 GB RAM. Xem docs/guide/dev-roles.md.
 name: vnstock
 
 include:

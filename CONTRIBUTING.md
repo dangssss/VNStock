@@ -13,4 +13,4 @@ Bản đầy đủ: [docs/team/working-agreement.md](docs/team/working-agreement
 9. **Streamlit chỉ gọi API; API chỉ đọc kho serving; DA/DS đọc Parquet export** — không đi tắt qua tầng khác.
 10. **Đổi kiến trúc → ADR** trong `docs/03-architecture/adr/`.
 
-Bắt đầu: [docs/team/onboarding.md](docs/team/onboarding.md).
+Bắt đầu: [docs/guide/onboarding.md](docs/guide/onboarding.md).

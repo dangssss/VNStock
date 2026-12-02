@@ -32,7 +32,7 @@ infra/
 ## Profiles
 
 Mỗi service thuộc ít nhất một profile, và mọi profile tầng đều có thêm `all`. Makefile gom profile theo role:
-`make roles` in bảng, RAM đo thật ở [working-agreement §2](../docs/team/working-agreement.md#2-docker).
+`make roles` in bảng, lệnh và RAM ở [chạy theo role](../docs/guide/dev-roles.md).
 
 | Profile | Service |
 |---|---|
@@ -48,7 +48,7 @@ Mỗi service thuộc ít nhất một profile, và mọi profile tầng đều 
 | `serving` | api, app |
 | `ops` | mongo-backup |
 | `jobs` | sector-loader, ml-train, ml-predict, staging-data — chạy 1 lần: `make job J=<service>` |
-| `staging` · `staging-tunnel` · `staging-share` | chỉ project `vnstock-staging` — [staging](../docs/team/staging.md) |
+| `staging` · `staging-tunnel` · `staging-share` | chỉ project `vnstock-staging` — [runbook demo](../docs/runbook/staging-demo.md) |
 
 ## Mạng & cổng
 
@@ -64,5 +64,4 @@ project kia.
 - HDFS dùng image tự build vì `apache/hadoop` chỉ có amd64.
 - Airflow dùng DockerOperator (mount `docker.sock`) để chạy job bằng image dự án (`vnstock/spark:dev`,
   `vnstock/batch:dev`), job giới hạn `VNSTOCK_TASK_MEM` (mặc định 2g).
-- Prod: `.env` đặt `VNSTOCK_ENV=prod`, `VNSTOCK_IMAGE_TAG=prod`, `SPARK_MASTER=spark://spark-master:7077`, ES 1g (xem `.env.example`),
-  chạy `make up-all`; truy cập từ xa qua tunnel/VPN, không mở cổng ra Internet.
+- Prod: cấu hình `.env` và các bước dựng ở [runbook prod](../docs/runbook/prod.md).

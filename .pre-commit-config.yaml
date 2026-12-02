@@ -40,7 +40,7 @@ repos:
         entry: .env files must not be committed
         language: fail
         files: (^|/)\.env(\..+)?$
-        exclude: \.env\.example$
+        exclude: \.env(\.[^/]+)?\.example$
       - id: nbstripout
         name: strip notebook outputs
         entry: uv run nbstripout

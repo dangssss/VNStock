@@ -24,21 +24,13 @@
 - Rebase lên `main` trước khi xin review; merge bằng **squash merge** (1 PR = 1 commit trên `main`).
 - Lịch sử chỉ đọc: tag `v0.1-poc` (PoC v1, branch `archive/v1-poc`), tag `v1.0-migration` (bản đồ migrate v1 → v2).
 
-**Môi trường & nhánh** (ADR-0012) — 3 phiên bản làm việc, mỗi bản tách hẳn config, secret, dữ liệu, image:
+**Môi trường & nhánh** (ADR-0012): dev, staging và prod tách hẳn config, secret, dữ liệu và image. Chi tiết ở
+[guide môi trường](../guide/environments.md).
 
-| | dev | staging | prod |
-|---|---|---|---|
-| Dùng cho | từng thành viên code + chạy role | demo đồ án theo [runbook](staging.md) | máy chủ chung 24/7 |
-| Code | `main` + nhánh feature | nhánh **`staging`** (worktree `../<repo>-staging`) | `main` |
-| `VNSTOCK_ENV` · config | `dev` · `configs/env/dev.yaml` | `staging` · `staging.yaml` | `prod` · `prod.yaml` |
-| Secret | `.env` | `.env` + `.env.staging` (đè) | `.env` của máy chủ |
-| Compose project · lệnh | `vnstock` · `make up-<role>` | `vnstock-staging` · `make stg-*` | `vnstock` · `make up-all` |
-| Image | `vnstock/*:dev` | `vnstock/*:staging` | `vnstock/*:prod` (`VNSTOCK_IMAGE_TAG`) |
-| Dữ liệu | dữ liệu thật của máy | snapshot `data/staging` + tick-replay | dữ liệu thật |
-
-- `staging` **không nhận commit/PR trực tiếp**: chỉ fast-forward tới `main` đã qua CI bằng `make stg-release`
-  (không force push; tag `demo-YYYYMMDD` khi chốt bản bảo vệ đồ án). Sửa lỗi phát hiện lúc demo = PR vào `main` → release lại.
-- Không có nhánh `prod`: prod chạy từ `main`; khi cần đóng băng, dùng tag `vMAJOR.MINOR.PATCH`.
+- `staging` **không nhận commit hay PR trực tiếp**. Nhánh chỉ fast-forward tới `main` đã qua CI, bằng `make stg-release`
+  (không force push). Khi chốt bản bảo vệ đồ án thì gắn tag `demo-YYYYMMDD`. Lỗi phát hiện lúc demo được sửa bằng PR vào
+  `main`, rồi release lại.
+- Không có nhánh `prod`: prod chạy từ `main`. Khi cần đóng băng, dùng tag `vMAJOR.MINOR.PATCH`.
 
 **Commit — Conventional Commits**
 
@@ -64,41 +56,15 @@ contract(gold): add value_vnd to bars_1d (minor 1.1.0)
 
 ## 2. Docker
 
-- **Không** chạy `docker compose up` trần. Dùng preset theo role. Mục tiêu: VM Docker 8 GB, chạy song song được với
-  một project khác. `make up-<role>` **dừng các service vnstock ngoài role** rồi bật role đó. Muốn cộng thêm profile:
-  `make up PROFILES="…"`. Xem RAM: `make mem`.
-
-  | Lệnh | Role | Bật | RAM đo (1/12/2026) |
-  |---|---|---|---|
-  | `make up-da` | DA | Mongo, API, Streamlit | ~0,6 GB |
-  | `make up-da-kibana` | DA làm dashboard | + Kafka, ES (heap 512 MB), Kibana, es-sink | ~2,4 GB, đỉnh 2,65 GB¹ |
-  | `make up-ds` | DS | MLflow (SQLite) | ~0,4 GB |
-  | `make up-de-ingest` | DE ingestion | Kafka, Mongo, HDFS, producer, rest-ingest, crawler, hdfs-sink, news-processor | ~2,3 GB, đỉnh 2,5 GB² |
-  | `make up-de-lake` / `make load-mode` | DE batch, nạp dữ liệu lớn | Kafka, Mongo, HDFS, hdfs-sink, news-processor | ~1,4 GB (+2 GB khi chạy job Spark) |
-  | `make up-de-airflow` | DE kiểm DAG | Mongo, HDFS, Airflow, Postgres | ~2,5 GB (ước; +2 GB/task) |
-  | `make up-de-speed` | DE realtime | Kafka, Mongo, HDFS, Spark streaming (local), alert-engine, notifier, API, Streamlit | ~1,9 GB |
-  | `make up-all` | **chỉ prod** (máy chủ chung ≥ 12 GB) | toàn bộ + Spark standalone (profile `spark-cluster`) | ~9 GB |
-
-  ¹ 10 phút, 3 người xem song song (~28k truy vấn aggregation trên 475k tick): ES chạm limit 1 GB (đỉnh 1022 MB),
-  Kibana 822 MB, Kafka 641 MB — không restart. Thêm người xem hoặc index lớn hơn → `ES_MEM_LIMIT=1536m`.
-  ² 10 phút ngoài giờ: rest-ingest snapshot, crawler trọn một vòng (151 bài), hdfs-sink ghi bars 50k/lô — không
-  restart. Đỉnh từng service: Kafka 590, crawler 429, hdfs-sink 382, news-processor 380, namenode 370 MB.
-  Trong giờ giao dịch producer nhận thêm tick realtime (dưới 100 MB).
-
-- Laptop chạy **Spark local mode** (`SPARK_MASTER=local[2]`) ngay trong container job/streaming: không có master
-  và worker (~1,2 GB). Job Spark chạy trong container `--memory 2g` (`JOB_MEM`), heap 1 GB (`JOB_DRIVER_MEM`).
-  Ví dụ: `bars` toàn bộ lịch sử (3,5 triệu nến) mất 161 giây. Prod đặt `SPARK_MASTER=spark://spark-master:7077`
-  (xem `.env.example`).
-- Dữ liệu cho role không tự chạy pipeline:
-  - **DA:** máy chủ prod chạy `make mongo-dump` → `data/seed/{serving_batch,app}.archive.gz`, rồi `dvc add` và
-    `make data-push`. DA chạy `make data-pull && make up-da && make seed-da`.
-  - **DS:** dùng Parquet export của gold qua DVC.
+- **Không** chạy `docker compose up` trần. Dùng preset theo role (`make up-<role>`); preset dừng các service vnstock
+  ngoài role rồi bật role đó. Mục tiêu là VM Docker 8 GB chạy song song được với một project khác. Lệnh, RAM và dữ liệu
+  cho từng role: [chạy theo role](../guide/dev-roles.md). `make up-all` chỉ chạy trên prod.
+- Laptop chạy Spark ở local mode trong container job/streaming. Prod chạy Spark standalone.
 - Mọi service có giới hạn RAM (`make check-compose`, CI kiểm). Khi VM hết RAM, OOM chỉ kill đúng service gây ra,
   không kill ES hay Kafka.
-
 - Mọi cổng bind `127.0.0.1`. Ra ngoài máy chỉ qua staging (`make stg-tailscale` hoặc `make stg-tunnel`; secret riêng
-  `.env.staging`) — xem [staging](staging.md). Không mở cổng ra Internet.
-- Image dự án: `vnstock/<package>:dev` build từ `infra/docker/*.Dockerfile`. Service Python mới **dùng lại**
+  `.env.staging`), xem [runbook truy cập](../runbook/staging-access.md). Không mở cổng ra Internet.
+- Image dự án: `vnstock/<package>:<env>` (`VNSTOCK_IMAGE_TAG`: dev, staging, prod) build từ `infra/docker/*.Dockerfile`. Service Python mới **dùng lại**
   `python-service.Dockerfile` với `PACKAGE=<tên>` — không viết Dockerfile riêng trừ khi cần hệ thống khác (Java, Chromium).
 - Image bên thứ ba: pin version trong `.env.example`; nâng version = PR riêng (`infra/…`) có ghi chú kiểm thử.
 - Service mới phải có: profile, `restart`, healthcheck (nếu phục vụ người khác), giới hạn RAM (`deploy.resources.limits.memory`).
@@ -165,7 +131,7 @@ contract(gold): add value_vnd to bars_1d (minor 1.1.0)
 
 ## 5. Nhịp làm việc
 
-- Sprint 1 tuần, planning thứ Hai, demo + retro thứ Sáu (demo bằng nhánh `staging`: `make stg-up` + `make stg-tailscale`, xem [staging](staging.md)).
+- Sprint 1 tuần, planning thứ Hai, demo + retro thứ Sáu (demo bằng nhánh `staging`, xem [runbook demo](../runbook/staging-demo.md)).
 - Standup async trên Slack `#vnstock-dev` trước 9:00: hôm qua / hôm nay / vướng gì.
 - Kênh: `#vnstock-dev` (thảo luận), `#stock-ops` (cảnh báo tự động, sự cố), `#stock-alerts` (sản phẩm).
 - Sự cố trong giờ giao dịch (S1): owner module xử lý, backup thay nếu owner vắng > 30 phút; ghi postmortem ngắn trong issue.

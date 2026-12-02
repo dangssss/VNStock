@@ -36,4 +36,4 @@
 - `docker compose up` trần không bật gì; mọi hướng dẫn đi qua Makefile.
 - Hai project dùng chung cổng host nên không chạy cùng lúc (Makefile tự dừng project kia).
 - Đổi mật khẩu admin MLflow demo phải `make demo-reset`, vì mật khẩu chỉ áp dụng khi tạo `basic_auth.db`.
-- Runbook: [docs/team/demo-staging.md](../../team/demo-staging.md); RAM: working-agreement §2.
+- Runbook: [runbook demo](../../runbook/staging-demo.md) (đổi tên theo ADR-0012); RAM: [log](../../log/2026-12-01-ram-presets.md).

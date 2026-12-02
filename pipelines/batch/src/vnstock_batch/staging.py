@@ -1,4 +1,4 @@
-"""Môi trường staging (docs/team/staging.md): chụp snapshot lake → Parquet, nạp lại, phát lại tick.
+"""Môi trường staging (docs/runbook/staging-demo.md): chụp snapshot lake → Parquet, nạp lại, phát lại tick.
 
     python -m vnstock_batch.staging snapshot --out data/staging [--years 4] [--tick-date 2026-11-26]   # trên lake thật
     python -m vnstock_batch.staging restore --src data/staging                                         # vào lake demo

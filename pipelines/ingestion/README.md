@@ -37,7 +37,7 @@ uv run python -m vnstock_ingestion.rest_ingest                     # service: l�
 
 Trạng thái vận hành (hạn mức OHLC/ngày, mã đã có lịch sử, `ingest_runs` kèm offset Kafka) ở Mongo DB `ops`;
 không có `MONGO_URI` thì dùng bộ nhớ tạm (không lưu). Cấu hình: `configs/env/base.yaml → rest_ingest.*`.
-Lưu ý: trong phiên (quan sát 30/11/2026 lúc 11:05) API 1D của DNSE chưa trả nến của ngày đang giao dịch, trong khi 1H/1m có. Chưa kiểm sau 15:05 — snapshot chốt phiên cần xác nhận có nến hôm nay.
+Hành vi API DNSE đã quan sát (nến 1D trong phiên…): [log 2026-11-30](../../docs/log/2026-11-30-dnse-observations.md).
 
 ### news_crawler (Playwright — chạy trong image `vnstock/crawler`)
 

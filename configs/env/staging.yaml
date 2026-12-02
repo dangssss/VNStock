@@ -1,5 +1,5 @@
 # Staging: bản demo đồ án chạy từ nhánh `staging` (worktree riêng), project `vnstock-staging`, secret `.env.staging`.
-# Giống prod về cách ghi log; khác prod: dữ liệu là snapshot + tick-replay (docs/team/staging.md), chạy trên laptop.
+# Giống prod về cách ghi log; khác prod: dữ liệu là snapshot + tick-replay (docs/runbook/staging-demo.md), chạy trên laptop.
 kafka:
   consumer:
     max_poll_records: 200        # laptop 8 GB như dev

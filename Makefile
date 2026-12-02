@@ -5,7 +5,7 @@ COMPOSE := docker compose
 PROFILES ?=
 PROJECT ?= vnstock
 
-# Preset theo role cho VM Docker 8 GB (đo thật, docs/team/working-agreement.md §2). `make up-<role>` DỪNG các
+# Preset theo role cho VM Docker 8 GB (đo thật: docs/guide/dev-roles.md). `make up-<role>` DỪNG các
 # service vnstock ngoài role rồi bật role đó; muốn cộng thêm: make up PROFILES="…".
 # Profile: bus=Kafka · store=Mongo · lake=HDFS · spark-cluster=Spark standalone (prod) · ingest · batch
 #          speed (streaming, alert-engine, notifier) · serving (API, Streamlit) · search (ES, Kibana, es-sink)
@@ -149,7 +149,7 @@ seed-da: ## (DA) Nạp $(SEED_DBS) từ $(SEED_DIR) vào Mongo local (--drop col
 check-compose: ## Mọi service có giới hạn RAM + profile (CI chạy lệnh này)
 	@docker compose --env-file .env.example --profile all --profile jobs --profile staging --profile staging-tunnel --profile staging-share config --format json | python3 infra/scripts/check_compose.py
 
-##@ Staging (docs/team/staging.md) — nhánh staging, worktree riêng, project vnstock-staging, secret .env.staging
+##@ Staging (docs/runbook/staging-demo.md) — nhánh staging, worktree riêng, project vnstock-staging, secret .env.staging
 STG_ENV ?= .env.staging
 STG_DIR := data/staging
 STG_PROJECT := vnstock-staging
