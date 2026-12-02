@@ -9,9 +9,8 @@ Page structure (v1 checked 26/11/2026, re-checked 30/11/2026):
 - /senses/co-phieu-{SYM}/ket-qua-kinh-doanh: "BCTC …" articles; the article has a summary + 5-period tables.
 
 Bronze keeps one OBSERVATION per page block. Merging observations, summing same-day tranches, the ``complete``
-flag and price-adjustment factors are silver work (pipelines/batch, ported from v1 corp_events.py later).
+flag and price-adjustment factors are silver work (pipelines/batch/jobs/corp.py).
 Only extracted numbers/dates are kept — never the article text (ADR-0009).
-Ported from archive/v1-poc:pipeline/corp_events.py (parsers unchanged, same regexes).
 """
 
 from __future__ import annotations

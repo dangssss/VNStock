@@ -4,7 +4,7 @@
     python infra/scripts/load/load_sampler.py --until 15:05 [--interval 30] [--out runs/load-YYYYmmdd.jsonl]
     python infra/scripts/load/load_report.py runs/load-YYYYmmdd.jsonl          # summary per session phase
 
-Port of archive/v1-poc:ops/load_sampler.py for the v2 stack:
+Samples:
 - docker stats: CPU %, RAM per container
 - Kafka: end offset per topic (→ msg/s) and lag per consumer group (hdfs-sink, es-sink, news-processor,
   alert-engine, alert-notifier, …), probed from a batch container on the internal listener

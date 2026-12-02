@@ -1,4 +1,4 @@
-"""Kafka → Elasticsearch (replaces archive/v1-poc:pipeline/consumer_es.py).
+"""Kafka → Elasticsearch.
 
 Which topics and where, all from contracts: a topic whose ``consumers`` list ``pipelines/batch/sinks/es_sink`` goes to
 its dataset's ``serving`` entry with ``system: elasticsearch``:

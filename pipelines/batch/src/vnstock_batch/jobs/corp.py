@@ -1,7 +1,5 @@
 """Silver corporate events and business results (PRD-05).
 
-Port of the merge half of archive/v1-poc:pipeline/corp_events.py.
-
 Bronze holds every observation the crawler made (``bronze.corp_events``: one row per list item / upcoming block /
 detail page per crawl; ``bronze.business_results``: one row per article and parser version). Silver is recomputed from
 ALL of them (Lambda), so it is a pure function of bronze:

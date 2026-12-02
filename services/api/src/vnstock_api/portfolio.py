@@ -1,7 +1,5 @@
 """Danh mục đầu tư (PRD-06 PF-05, PF-06; PRD-02 DB-32; T-206). Thuần logic → test được.
 
-Port nguyên từ archive/v1-poc:pipeline/portfolio.py (dữ liệu app.portfolios của v1 giữ nguyên đơn vị).
-
 Đơn vị: giá & giá vốn = nghìn đồng / cổ phiếu (như bảng giá DNSE); giá trị = đồng.
 Ngoài phạm vi (P2): điều chỉnh giá vốn sau chia cổ tức bằng cổ phiếu / quyền mua (EV).
 """

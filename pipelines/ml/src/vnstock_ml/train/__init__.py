@@ -1,7 +1,6 @@
 """ml-trainer: train + log MLflow, đăng ký model, gán alias @champion khi đạt tiêu chí.
 
 Outputs : MLflow model vnstock-volatility
-Port from: archive/v1-poc → (mới)
 
 Đánh giá **walk-forward theo thời gian** (working-agreement §4): ``folds`` cửa sổ test liên tiếp, mỗi cửa sổ
 ``fold_days`` phiên; model của fold k chỉ học các phiên mà nhãn (H phiên sau) kết thúc *trước* cửa sổ test.

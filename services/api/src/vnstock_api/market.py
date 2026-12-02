@@ -1,5 +1,5 @@
-# ruff: noqa: E501 — row dictionaries kept on one line each, as in v1
-"""Market, symbols, health, predictions — port of archive/v1-poc:app/api/main.py on the v2 serving views.
+# ruff: noqa: E501 — row dictionaries kept on one line each
+"""Market, symbols, health, predictions on the serving views.
 
 Merge (LA-01): for each symbol the batch view (serving_batch.market_snapshot, Spark every few minutes, whole market)
 is replaced by the speed view (serving_rt.rt_symbols, Spark Structured Streaming) when the latter is from the current

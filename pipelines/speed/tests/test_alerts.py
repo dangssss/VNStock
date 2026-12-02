@@ -1,4 +1,4 @@
-"""Alert rules + engine (port of archive/v1-poc:tests/test_alerts.py on v2 records) + service with fakes."""
+"""Alert rules + engine + service with fakes."""
 
 from __future__ import annotations
 

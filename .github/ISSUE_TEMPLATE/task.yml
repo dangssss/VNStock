@@ -30,8 +30,3 @@ body:
         - [ ] Contract liên quan đã active
         - [ ] Docs module cập nhật
         - [ ] Demo được bằng `make up-<role>`
-  - type: input
-    id: migrate
-    attributes:
-      label: Port từ archive/v1-poc (nếu có)
-      placeholder: pipeline/producer_dnse.py

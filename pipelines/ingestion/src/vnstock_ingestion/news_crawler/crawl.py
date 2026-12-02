@@ -14,8 +14,6 @@ corp.events.v1, business results → corp.results.v1.
   only (ADR-0009). Articles without a period are recorded as failures and retried next run.
 - schedule: news/top every ``busy_interval_minutes`` 8–18h on trading days, ``idle_interval_minutes`` otherwise;
   events + results once a day after ``corp_run_at`` (or when the last run is older than ``corp_catchup_hours``).
-
-Ported from archive/v1-poc:pipeline/crawler.py.
 """
 
 from __future__ import annotations

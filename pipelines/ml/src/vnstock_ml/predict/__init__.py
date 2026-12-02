@@ -1,7 +1,6 @@
 """ml-prediction: nạp models:/vnstock-volatility@champion → score → ml.predictions.v1.
 
 Outputs : gold.price_predictions
-Port from: archive/v1-poc → (mới)
 
 Một lần chạy: feature của ngày giao dịch cuối cùng → score → bản ghi theo contract gold.price_predictions, ghi
 (idempotent theo primary key) vào Delta, Mongo ``serving_batch.predictions`` và topic ``ml.predictions.v1``.

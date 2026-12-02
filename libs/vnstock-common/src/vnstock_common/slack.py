@@ -7,8 +7,6 @@
 - channel "alerts" → #stock-alerts, "ops" → #stock-ops; webhook URLs come from env vars named in
   configs (alerts.slack.*_webhook_env), default SLACK_WEBHOOK_ALERTS / SLACK_WEBHOOK_OPS.
 - HTTP 429: wait Retry-After then retry (max 3). Other errors raise SlackError. Webhook URLs are never logged.
-
-Ported from archive/v1-poc:pipeline/slack_notify.py.
 """
 
 from __future__ import annotations

@@ -1,4 +1,4 @@
-"""Notifier: v1 behaviour (archive/v1-poc:tests/test_alerts.py, T-204) on gold.alerts_fired records + deadletters."""
+"""Notifier on gold.alerts_fired records + deadletters (T-204)."""
 
 from __future__ import annotations
 

@@ -4,7 +4,7 @@
     python infra/kibana/kibana_setup.py --kibana http://localhost:5601      # create / overwrite (fixed ids)
     python infra/kibana/kibana_setup.py --ndjson infra/kibana/vnstock.ndjson  # regenerate the committed export
 
-Port of archive/v1-poc:pipeline/tools/kibana_setup.py. Indices come from the contracts' elasticsearch serving targets:
+Indices come from the contracts' elasticsearch serving targets:
 ``vnstock-tick-YYYY.MM.DD`` (bronze.dnse_tick, time field ``time``, DNSE units: price thousand VND, volume lots of 10)
 and ``vnstock-news`` (silver.news_tagged, time field ``published_at``). Dead letters are on Kafka in v2 (notifier →
 #stock-ops), not in ES. docs/04: dashboards live here as code + ndjson, never only in the UI.

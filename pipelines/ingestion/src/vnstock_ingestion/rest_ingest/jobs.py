@@ -12,8 +12,6 @@
 Each run writes one ``ops.ingest_runs`` document with the last Kafka offset per partition, so a downstream
 sensor (Airflow) can wait until the sink has committed past it. A daily OHLC request budget is enforced in
 ``ops.api_usage`` (DNSE allows 100 000/day).
-
-Ported from archive/v1-poc:pipeline/jobs.py.
 """
 
 from __future__ import annotations

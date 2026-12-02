@@ -1,4 +1,4 @@
-"""news_crawler: parsing (ported from v1 tests/test_news.py) + crawl logic against a fake browser."""
+"""news_crawler: parsing + crawl logic against a fake browser."""
 
 from __future__ import annotations
 

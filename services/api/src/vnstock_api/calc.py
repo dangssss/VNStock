@@ -1,5 +1,5 @@
-# ruff: noqa: E501 — v1 formulas kept on one line each
-"""Pure calculations for the API — port of archive/v1-poc:pipeline/analytics.py (windows, trending, categories).
+# ruff: noqa: E501 — formulas kept on one line each
+"""Pure calculations for the API (windows, trending, categories).
 
 Windows (PRD-08 §3, Q10): 1h = the last 60 trading minutes (lunch skipped); 24h = the latest session (% vs reference);
 7d = 7 calendar days (% vs the last close before that).

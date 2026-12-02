@@ -30,7 +30,7 @@ RAW = {  # bronze.news_raw as the crawler sends it (real article 35305295, symbo
 }
 
 
-# ── v1 rules (archive/v1-poc:tests/test_news.py) ─────────────────────
+# ── tagging rules ─────────────────────
 def test_symbols_plain_tickers_found():
     assert find_symbols("FPT và HPG dẫn dắt, VNM tăng 2%, TPB giảm", U) == ["FPT", "HPG", "VNM", "TPB"]
 

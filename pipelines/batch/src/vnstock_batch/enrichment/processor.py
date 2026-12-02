@@ -1,6 +1,6 @@
 """news.raw.v1 → tag symbols + topics → news.tagged.v1 and silver.news_tagged (Delta, merge on article_id).
 
-Replaces archive/v1-poc:pipeline/news_processor.py. Kept separate from the crawler so tagging can be re-run when the
+Kept separate from the crawler so tagging can be re-run when the
 rules change: ``retag`` re-reads bronze.news_raw from the lake (Kafka only keeps 7 days).
 
 Universe of listed symbols = latest snapshot of bronze.dnse_instruments in the lake (stocks on HOSE/HNX/UPCoM),

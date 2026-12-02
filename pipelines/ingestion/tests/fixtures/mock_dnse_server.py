@@ -7,7 +7,7 @@ Shapes of f/e/s copied from payloads captured 30/11/2026 (transactTime 'HHMMSSmm
     VNSTOCK__DNSE__WS_URL=ws://localhost:8765 DNSE_API_KEY=test DNSE_API_SECRET=test \\
       VNSTOCK__KAFKA__BOOTSTRAP=127.0.0.1:9094 uv run python -m vnstock_ingestion.producer_dnse
 
-Remember to clean mock data out of the topics/lake afterwards. Ported from archive/v1-poc:pipeline/dev/.
+Remember to clean mock data out of the topics/lake afterwards.
 """
 
 from __future__ import annotations

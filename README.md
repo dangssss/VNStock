@@ -43,8 +43,7 @@ Dữ liệu lấy từ DNSE (WebSocket, REST, Senses).
 ├── notebooks/            # da/, ds/ — khám phá (output bị strip)
 ├── data/                 # dữ liệu DVC (chỉ file .dvc trong Git)
 ├── tests/                # test tích hợp xuyên module
-├── Makefile · docker-compose.yml · pyproject.toml · uv.lock
-└── MIGRATION.md          # bản đồ port code từ archive/v1-poc
+└── Makefile · docker-compose.yml · pyproject.toml · uv.lock
 ```
 
 ## Bắt đầu
@@ -102,16 +101,19 @@ make smoke                                        # API health + xếp hạng
 | API (OpenAPI `/docs`) | http://localhost:8000/docs (`X-API-Key: API_KEY`) |
 | Kibana · Airflow · Spark · HDFS | :5601 · :8088 · :8080 · `HDFS_UI_PORT` |
 
-Nạp dữ liệu lớn lần đầu (lịch sử nến `rest_ingest history` ~3,5 triệu nến, `make backfill-v1`): chạy `make load-mode`
+Nạp dữ liệu lớn lần đầu (lịch sử nến `rest_ingest history`, ~3,5 triệu nến): chạy `make load-mode`
 trước, để ES, Kibana và Spark streaming không tranh RAM với Kafka và sink.
 
 Lịch batch (Airflow: `vnstock_batch_daily`, `_intraday`, `vnstock_sectors_weekly`, `vnstock_quality_daily`,
-`vnstock_lake_maintenance`) đọc từ `configs/env/*.yaml → batch.schedules`. Dữ liệu v1: `make backfill-v1 DIR=…`.
+`vnstock_lake_maintenance`) đọc từ `configs/env/*.yaml → batch.schedules`.
 
 Chi tiết: [onboarding](docs/team/onboarding.md) · [quy ước làm việc](docs/team/working-agreement.md) ·
 [vai trò](docs/team/roles-and-ownership.md) · [contracts](contracts/README.md) · [CONTRIBUTING](CONTRIBUTING.md)
 
 ## Trạng thái
 
-v2 (30/11/2026): mọi module trong [MIGRATION.md](MIGRATION.md) đã port (ingestion, batch, speed, serving, Kibana, đo tải);
-`pipelines/ml` có model dự báo biến động 5 phiên (walk-forward, MLflow `@champion`); còn thiếu DAG predict hằng ngày và trang Dự báo. Code PoC v1 ở branch `archive/v1-poc` (tag `v0.1-poc`).
+Đủ các tầng: ingestion, batch, speed, serving (API + Streamlit + cảnh báo), Kibana, ML (dự báo biến động 5 phiên,
+MLflow `@champion`). Còn thiếu: DAG predict hằng ngày, trang Dự báo trên Streamlit.
+
+Lịch sử (chỉ đọc): tag `v0.1-poc` (PoC v1, branch `archive/v1-poc`) · tag `v1.0-migration` (bản đồ migrate v1 → v2,
+công cụ nạp dữ liệu v1: `git show v1.0-migration:MIGRATION.md`).

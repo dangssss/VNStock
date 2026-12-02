@@ -1,5 +1,5 @@
-# ruff: noqa: E501 — Slack message templates ported verbatim from v1 (Vietnamese text)
-"""Alert notifier (PRD-03 AL-21, AL-32..36) — port of archive/v1-poc:pipeline/notifier.py.
+# ruff: noqa: E501 — Slack message templates (Vietnamese text)
+"""Alert notifier (PRD-03 AL-21, AL-32..36).
 
 ``alerts.fired.v1`` (gold.alerts_fired) → Slack by the record's ``channel`` (#stock-alerts / #stock-ops); delivery status
 in Mongo ``app.alerts`` (the engine inserted the document first). ``ops.deadletter.v1`` → one #stock-ops message per

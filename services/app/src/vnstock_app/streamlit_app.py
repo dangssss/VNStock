@@ -1,7 +1,7 @@
 # ruff: noqa: E501 — HTML snippets kept on one line
 """Streamlit entry point — ``streamlit run services/app/src/vnstock_app/streamlit_app.py``.
 
-Port of archive/v1-poc:app/ui/streamlit_app.py, one module per page in ``views/``. The app talks to the Serving API
+One module per page in ``views/``. The app talks to the Serving API
 only (``API_BASE_URL`` + ``X-API-Key``), never to Mongo/ES. Env: API_BASE_URL, API_KEY, APP_PASSWORD (shared demo
 password; 5 wrong attempts lock the login for 5 minutes across sessions).
 """

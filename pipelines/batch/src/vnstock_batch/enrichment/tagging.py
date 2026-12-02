@@ -1,8 +1,8 @@
 """Symbol tagging (PRD-04 NW-07/08) and keyword topic rules (NW-09, Q6: no LLM). Pure, no I/O.
 
-Ported unchanged from archive/v1-poc:pipeline/news_tagging.py, except that the article body is no longer stored
-(ADR-0009): symbols and topics are found in title + summary (sapo) only. ``TAGGER_VERSION`` goes on every output
-record — bump it whenever a rule changes so silver can tell which rows to recompute.
+The article body is not stored (ADR-0009): symbols and topics are found in title + summary (sapo) only.
+``TAGGER_VERSION`` goes on every output record — bump it whenever a rule changes so silver can tell which rows to
+recompute.
 """
 
 from __future__ import annotations

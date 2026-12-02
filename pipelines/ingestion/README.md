@@ -6,12 +6,12 @@ Ingestion layer — collectors đẩy dữ liệu nguồn vào Kafka (bronze top
 
 ## Module
 
-| Module | Làm gì | Output (contract) | Port từ `archive/v1-poc` |
-|---|---|---|---|
-| `producer_dnse` | DNSE WebSocket → dnse.tick / quote / index / foreign / expected / session `.v1` | bronze.dnse_tick, dnse_quote, dnse_index, dnse_foreign, dnse_expected, dnse_session | `pipeline/producer_dnse.py, dnse_common.py, symbols.py, market_calendar.py` |
-| `rest_ingest` | DNSE REST → dnse.bars.v1 (snapshot 6', lịch sử, backfill) | bronze.dnse_bars | `pipeline/jobs.py, dnse_rest.py` |
-| `news_crawler` | DNSE Senses (Playwright) → news.raw.v1, senses.top_search.v1, corp.events.v1, corp.results.v1 | bronze.news_raw, senses_top_search, corp_events, business_results | `pipeline/crawler.py, corp_events.py` |
-| `sector_loader` | Bảng giá DNSE → silver.sector_map (job tuần) | silver.sector_map | `pipeline/tools/fetch_sectors_dnse.py, data/sectors_dnse.csv` |
+| Module | Làm gì | Output (contract) |
+|---|---|---|
+| `producer_dnse` | DNSE WebSocket → dnse.tick / quote / index / foreign / expected / session `.v1` | bronze.dnse_tick, dnse_quote, dnse_index, dnse_foreign, dnse_expected, dnse_session |
+| `rest_ingest` | DNSE REST → dnse.bars.v1 (snapshot 6', lịch sử, backfill) | bronze.dnse_bars |
+| `news_crawler` | DNSE Senses (Playwright) → news.raw.v1, senses.top_search.v1, corp.events.v1, corp.results.v1 | bronze.news_raw, senses_top_search, corp_events, business_results |
+| `sector_loader` | Bảng giá DNSE → silver.sector_map (job tuần) | silver.sector_map |
 
 ## Chạy producer_dnse
 

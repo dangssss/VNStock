@@ -1,7 +1,6 @@
 """Feature từ gold.bars_1d: biến động lịch sử + đà giá + thanh khoản, nhãn = biến động thực hiện H phiên tới.
 
 Outputs : bảng feature (pandas) cho train/predict; ``--out`` ghi Parquet để ``dvc add``.
-Port from: archive/v1-poc → (mới)
 
 Mọi phép tính theo từng mã, sắp theo ``trade_date``; không dùng dữ liệu tương lai trừ cột nhãn ``target``.
 """

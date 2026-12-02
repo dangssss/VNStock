@@ -12,7 +12,6 @@
 Protocol per docs + official SDK, verified live 25/11/2026: the server confirms *.msgpack channels even when json
 is requested; index and session channels must NOT carry "symbols". foreign/expected_price/session added 30/11/2026
 (payloads captured live; ohlc_closed stays off — same bars as REST).
-Ported from archive/v1-poc:pipeline/producer_dnse.py.
 """
 
 from __future__ import annotations

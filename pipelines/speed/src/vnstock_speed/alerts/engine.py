@@ -1,5 +1,5 @@
-# ruff: noqa: E501 — message templates ported verbatim from v1 (Vietnamese text), kept on one line each
-"""Alert evaluation (PRD-03) — port of archive/v1-poc:pipeline/alerts.py ``Engine``. Pure: no I/O, testable.
+# ruff: noqa: E501 — message templates (Vietnamese text), kept on one line each
+"""Alert evaluation (PRD-03). Pure: no I/O, testable.
 
 Inputs are the v2 records: bronze ticks / foreign / index (DNSE units: price in thousand VND, tick quantity in lots of
 10, foreign money in VND), silver.news_tagged, bronze.business_results, silver.corp_events.

@@ -1,4 +1,4 @@
-# ruff: noqa: E501 — UI helpers ported from v1, one line per formatter
+# ruff: noqa: E501 — UI helpers, one line per formatter
 """Shared UI plumbing for every page: API access (only the Serving API, never Mongo/ES), formatting, colours, panels.
 
 Market money from the API is in VND (``*_vnd``); prices are shown in thousand VND like every Vietnamese price board.

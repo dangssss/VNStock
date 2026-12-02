@@ -1,4 +1,4 @@
-"""Kafka → bronze Delta on HDFS (replaces archive/v1-poc:pipeline/sink_hdfs.py + webhdfs.py).
+"""Kafka → bronze Delta on HDFS.
 
 v1 wrote raw JSON payloads to Parquet files over WebHDFS and relied on Spark to drop duplicates. Now:
 

@@ -4,7 +4,6 @@ Priority (when connections are full, the lowest priority is dropped first):
 watchlist > basket > top_search > top_volume > market.extra_symbols.
 
 Mongo layout (ADR-0006): watchlists in DB ``app``, top lists in DB ``serving_batch``.
-Ported from archive/v1-poc:pipeline/symbols.py.
 """
 
 from __future__ import annotations

@@ -5,8 +5,7 @@
 3. publish only if EVERY sector count matches the page and no symbol is in two sectors; otherwise alert #stock-ops
    and publish nothing, so downstream keeps the previous complete snapshot.
 
-v1 (archive/v1-poc:pipeline/tools/fetch_sectors_dnse.py) wrote data/sectors_dnse.csv by hand and located symbols by
-pixel position; v2 reads the table structure and goes through Kafka like every other source.
+The loader reads the table structure (not pixel positions) and goes through Kafka like every other source.
 """
 
 from __future__ import annotations

@@ -6,12 +6,12 @@ Batch layer — sinks vào lake, enrichment, Spark jobs tính lại view, data q
 
 ## Module
 
-| Module | Làm gì | Output (contract) | Port từ `archive/v1-poc` |
-|---|---|---|---|
-| `sinks` | Kafka → HDFS bronze (Delta) ☑ `hdfs` và → Elasticsearch ☑ `es` | bronze.* (Delta), ES dnse-*/news | `pipeline/sink_hdfs.py, webhdfs.py, consumer_es.py` |
-| `enrichment` | news.raw.v1 → gắn mã + chủ đề → news.tagged.v1 | silver.news_tagged | `pipeline/news_processor.py, news_tagging.py` |
-| `jobs` | Spark batch jobs: bars, market, stats, volatility, compact | gold.bars_1d, gold.market_snapshot, gold.sector_volatility | `batch/views.py, pipeline/analytics.py` |
-| `quality` | Runner đọc contracts/rules/quality/*.yaml, chạy check trên DataFrame | báo cáo DQ → Mongo serving_batch.dq_runs + #stock-ops | `(mới)` |
+| Module | Làm gì | Output (contract) |
+|---|---|---|
+| `sinks` | Kafka → HDFS bronze (Delta) ☑ `hdfs` và → Elasticsearch ☑ `es` | bronze.* (Delta), ES dnse-*/news |
+| `enrichment` | news.raw.v1 → gắn mã + chủ đề → news.tagged.v1 | silver.news_tagged |
+| `jobs` | Spark batch jobs: bars, market, stats, volatility, compact | gold.bars_1d, gold.market_snapshot, gold.sector_volatility |
+| `quality` | Runner đọc contracts/rules/quality/*.yaml, chạy check trên DataFrame | báo cáo DQ → Mongo serving_batch.dq_runs + #stock-ops |
 
 ## Quy ước
 

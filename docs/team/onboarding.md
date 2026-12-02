@@ -32,9 +32,9 @@ Demo cho người ngoài (1 server, 3 thiết bị): [demo-staging](demo-staging
 2. [docs/03-architecture](../03-architecture/) — HLD v2 và ADR.
 3. [contracts/README.md](../../contracts/README.md) + [data-catalog](../02-data-layer/data-catalog.md).
 4. [working-agreement.md](working-agreement.md) — đặc biệt §1 (Git) và §3 (API/contract).
-5. [MIGRATION.md](../../MIGRATION.md) — module mình phụ trách port từ đâu.
+5. README của module mình phụ trách (`pipelines/<module>/README.md`, `services/<svc>/`).
 
 ## 4. PR đầu tiên
 
-Chọn 1 dòng trong MIGRATION.md của module mình → tạo issue *Task* → branch `feat/<module>-port` →
-port + test → `make check` → mở PR (template) → nhờ owner/backup review.
+Nhận 1 issue *Task* của module mình → branch `<type>/<module>-<mô-tả>` → code + test → `make check` →
+mở PR (template) → nhờ owner/backup review.

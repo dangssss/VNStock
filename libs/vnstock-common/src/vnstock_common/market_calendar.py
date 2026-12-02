@@ -3,7 +3,7 @@
 HOSE/HNX: ATO 9:00–9:15, continuous 9:15–11:30, lunch 11:30–13:00, continuous 13:00–14:30, ATC 14:30–14:45,
 put-through until 15:00. "Trading time" here = 9:00–11:30 and 13:00–15:00 on working days.
 
-Ported from archive/v1-poc:pipeline/market_calendar.py. The DNSE call is no longer hard-wired: packages that can
+The DNSE call is not hard-wired: packages that can
 reach DNSE register it with :func:`set_fetcher`; without a fetcher the calendar falls back to Mon–Fri.
 """
 

@@ -1,7 +1,7 @@
 """FastAPI entry point — ``uvicorn vnstock_api.main:app``.
 
-Contract: ``contracts/api/openapi.yaml`` (every path here must be declared there — services/api/tests). Port of
-``archive/v1-poc:app/api/main.py`` on the v2 serving views: serving_batch (Spark batch), serving_rt (streaming), app
+Contract: ``contracts/api/openapi.yaml`` (every path here must be declared there — services/api/tests). Serving
+views: serving_batch (Spark batch), serving_rt (streaming), app
 (user data), Elasticsearch vnstock-news. Responses are ``{meta, data}``; market money in VND.
 """
 

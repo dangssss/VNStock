@@ -3,8 +3,6 @@
 Signing follows the official SDK github.com/dnse-tech/openapi-sdk, verified against the live API on 25/11/2026:
 - WebSocket auth: hex(HMAC-SHA256(secret, "{api_key}:{timestamp}:{nonce}"))
 - REST: urlencode(base64(HMAC-SHA256(secret, "(request-target): <method> <path>\\ndate: <RFC1123>\\nnonce: <hex>")))
-
-Ported from archive/v1-poc:pipeline/dnse_common.py and dnse_rest.py.
 """
 
 from __future__ import annotations

@@ -69,7 +69,7 @@ $(addprefix up-,$(ROLES)): up-%:
 	@$(MAKE) -s stop-demo
 	$(COMPOSE) $(call profile_flags,$(ROLE_$*)) up -d --build
 
-load-mode: up-load ## Nạp dữ liệu lớn (history, backfill-v1): chỉ Kafka, Mongo, HDFS, sink — dừng ES/Kibana/streaming/serving
+load-mode: up-load ## Nạp dữ liệu lớn (rest_ingest history): chỉ Kafka, Mongo, HDFS, sink — dừng ES/Kibana/streaming/serving
 
 roles: ## In profile của từng preset (CI kiểm từng preset bằng lệnh này)
 	@$(foreach r,$(ROLES),echo "$(r): $(ROLE_$(r))";)
@@ -96,7 +96,7 @@ topics: ## Tạo Kafka topic theo contracts/topics.yaml
 	uv run python infra/scripts/create_topics.py
 
 ##@ Vận hành stack vnstock
-.PHONY: init kibana spark-job batch-job backfill-v1 smoke mem check-compose mongo-dump seed-da
+.PHONY: init kibana spark-job batch-job smoke mem check-compose mongo-dump seed-da
 NETWORK ?= vnstock_default
 JOB_MEM ?= 2g
 # local mode: heap JVM + Python worker (ghi Mongo) phải vừa JOB_MEM — bars toàn lịch sử (3,5 triệu nến): 161 s
@@ -118,10 +118,6 @@ spark-job: ## Job Spark 1 lần như Airflow: make spark-job J=bars ARGS="--sinc
 
 batch-job: ## Job Python 1 lần (không JVM): make batch-job J=corp_events
 	$(COMPOSE) --profile all run --rm --no-deps news-processor python -m vnstock_batch.jobs $(J) $(ARGS)
-
-backfill-v1: ## Phát lại master v1 (bản copy hdfs dfs -get): make backfill-v1 DIR=/duong/dan/master
-	$(COMPOSE) --profile all run --rm --no-deps -v $(DIR):/v1master:ro rest-ingest \
-	  python -m vnstock_ingestion.backfill_v1 --dir /v1master tick quote index foreign expected session news
 
 smoke: ## Kiểm nhanh stack đang chạy: API health + xếp hạng
 	@curl -fs localhost:$${API_PORT:-8000}/api/v1/health | python3 -m json.tool

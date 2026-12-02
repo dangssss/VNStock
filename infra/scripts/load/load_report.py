@@ -1,5 +1,5 @@
-# ruff: noqa: E501, E731, E741, SIM115, B905, B023 — ported verbatim from v1 (operator report script)
-"""Tổng hợp file đo tải của infra/scripts/load/load_sampler.py (T-505) — port nguyên từ archive/v1-poc:ops/load_report.py.
+# ruff: noqa: E501, E731, E741, SIM115, B905, B023 — operator report script
+"""Tổng hợp file đo tải của infra/scripts/load/load_sampler.py (T-505).
 
     python infra/scripts/load/load_report.py runs/load-20261127.jsonl
 In ra: msg/s theo pha phiên, lag lớn nhất, CPU/RAM đỉnh, tốc độ tăng dung lượng (Mongo/ES/HDFS/ổ đĩa).

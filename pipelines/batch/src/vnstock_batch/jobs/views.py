@@ -1,6 +1,6 @@
 """Batch views (Spark): pure DataFrame transforms + the jobs that read/write them through ``Lake``.
 
-Port of archive/v1-poc:batch/views.py. The Lambda rule is unchanged: a view is a function of ALL raw data, recomputed
+Lambda rule: a view is a function of ALL raw data, recomputed
 (not incremented), and the latest ingest of a bar wins (DNSE adjusts history after ex-dates).
 
     sectors     bronze.dnse_sectors ⋈ bronze.dnse_instruments            → silver.sector_map (+ Mongo sectors)
@@ -10,8 +10,7 @@ Port of archive/v1-poc:batch/views.py. The Lambda rule is unchanged: a view is a
     compact     every Delta table in contracts                            → OPTIMIZE + VACUUM (7 days)
 
 Units: bronze keeps DNSE units (price in thousand VND); gold is in VND / shares (docs/02-data-layer §3).
-v1 jobs not ported as such: ``stats`` (ATH, 20-day volume) and ``daily`` (session summary) are columns of
-gold.market_snapshot; ``refs`` is read directly from bronze; ``bars`` → Mongo export waits for the API port.
+ATH, 20-day volume and the session summary are columns of gold.market_snapshot; ``refs`` is read directly from bronze.
 """
 
 from __future__ import annotations

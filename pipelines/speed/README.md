@@ -6,10 +6,10 @@ Speed layer — Spark Structured Streaming: tick → silver.tick + realtime view
 
 ## Module
 
-| Module | Làm gì | Output (contract) | Port từ `archive/v1-poc` |
-|---|---|---|---|
-| `streaming` | Spark Structured Streaming: dnse.tick.v1 → silver.tick (Delta) + Mongo serving_rt.* | silver.tick | `pipeline/speed_layer.py, consumer_mongo.py` |
-| `alerts` | Đánh giá AlertRuleSet trên luồng tick/news/prediction → alerts.fired.v1 | alerts.fired.v1 (topic) | `pipeline/alert_engine.py, alerts.py` |
+| Module | Làm gì | Output (contract) |
+|---|---|---|
+| `streaming` | Spark Structured Streaming: dnse.tick.v1 → silver.tick (Delta) + Mongo serving_rt.* | silver.tick |
+| `alerts` | Đánh giá AlertRuleSet trên luồng tick/news/prediction → alerts.fired.v1 | alerts.fired.v1 (topic) |
 
 ## Quy ước
 

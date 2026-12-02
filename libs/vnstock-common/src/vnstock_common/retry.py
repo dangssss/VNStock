@@ -3,8 +3,6 @@
 Kafka offsets are committed only after a successful write, so retrying the same batch loses nothing.
 Exceptions listed in ``fatal`` (bad data — retrying will not help) are re-raised at once so the caller can
 dead-letter the record instead of getting stuck on it forever.
-
-Ported from archive/v1-poc:pipeline/retry.py (ops_alert moved to vnstock_common.slack.ops_alert).
 """
 
 from __future__ import annotations

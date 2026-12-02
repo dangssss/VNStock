@@ -22,7 +22,7 @@
   - `feat/ingestion-producer-dnse`, `fix/api-health-timeout`, `contract/gold-bars-1d-add-value`,
     `data/ml-train-2026q4`, `docs/adr-0009-…`, `infra/spark-4.2`, `chore/…`
 - Rebase lên `main` trước khi xin review; merge bằng **squash merge** (1 PR = 1 commit trên `main`).
-- `archive/v1-poc` + tag `v0.1-poc`: chỉ đọc, dùng tham khảo khi migrate (`git show archive/v1-poc:<path>`).
+- Lịch sử chỉ đọc: tag `v0.1-poc` (PoC v1, branch `archive/v1-poc`), tag `v1.0-migration` (bản đồ migrate v1 → v2).
 
 **Commit — Conventional Commits**
 

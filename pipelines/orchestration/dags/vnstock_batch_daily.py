@@ -2,7 +2,7 @@
 
 corp_events runs first because the market job needs ex-date reference prices from it. Writes to gold are checked by
 the dataset's run_on:write quality rules inside the job (a failing error check fails the task, the old data stays).
-Owner: data-engineering (DE-lake). Port from archive/v1-poc:batch/scheduler.py.
+Owner: data-engineering (DE-lake).
 """
 
 from __future__ import annotations

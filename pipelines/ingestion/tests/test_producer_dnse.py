@@ -1,4 +1,4 @@
-"""Unit + in-process end-to-end tests for producer_dnse (ported from archive/v1-poc tests/test_m1.py, test_units.py)."""
+"""Unit + in-process end-to-end tests for producer_dnse."""
 
 from __future__ import annotations
 

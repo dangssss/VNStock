@@ -1,4 +1,4 @@
-# HDFS (namenode / datanode) cho máy ARM64 — port từ archive/v1-poc:hadoop/.
+# HDFS (namenode / datanode) cho máy ARM64.
 # apache/hadoop chỉ phát hành image amd64; jar Hadoop không phụ thuộc kiến trúc nên chép nguyên /opt/hadoop
 # sang JRE arm64 (Hadoop 3.4 chạy Java 11). Thư viện native (libhadoop) không có → Hadoop tự dùng bản Java.
 FROM apache/hadoop:3.4.1 AS dist
