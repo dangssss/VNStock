@@ -29,6 +29,7 @@ make help         # mọi lệnh
 ```
 
 Ngày đầu: [onboarding](docs/guide/onboarding.md). Lệnh và RAM của từng role: [chạy theo role](docs/guide/dev-roles.md).
+Bảng mọi lệnh `make` theo tình huống: [lệnh make](docs/guide/make-commands.md).
 
 ## Môi trường
 

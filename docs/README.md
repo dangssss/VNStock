@@ -16,6 +16,7 @@ Tài liệu được chia theo **việc bạn đang cần làm**. Mỗi loại n
 |---|---|
 | Ngày đầu vào team | [guide/onboarding](guide/onboarding.md) |
 | Bật phần của mình trên laptop 8 GB | [guide/dev-roles](guide/dev-roles.md) |
+| Lệnh `make` nào dùng khi nào | [guide/make-commands](guide/make-commands.md) |
 | dev / staging / prod khác nhau thế nào, nhánh nào | [guide/environments](guide/environments.md) |
 | Chuẩn bị và chạy buổi demo đồ án | [runbook/staging-demo](runbook/staging-demo.md) |
 | Cho 3 người ngoài vào máy demo | [runbook/staging-access](runbook/staging-access.md) |

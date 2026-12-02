@@ -14,7 +14,8 @@
 
 ## 2. Chạy phần của mình
 
-Mỗi role có một lệnh `make up-<role>` vừa với laptop 8 GB: [chạy theo role](dev-roles.md).
+Mỗi role có một lệnh `make up-<role>` vừa với laptop 8 GB: [chạy theo role](dev-roles.md). Mọi lệnh `make` khác:
+[bảng lệnh make](make-commands.md).
 Muốn biết dev, staging và prod khác nhau thế nào, xem [môi trường](environments.md).
 
 ## 3. Đọc theo thứ tự

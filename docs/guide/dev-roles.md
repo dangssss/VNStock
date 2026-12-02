@@ -28,6 +28,8 @@ make job J=sector-loader      # job một lần (profile jobs)
 make help                     # mọi lệnh
 ```
 
+Bảng đầy đủ theo tình huống: [lệnh make](make-commands.md).
+
 ## Spark trên laptop
 
 Laptop chạy Spark ở **local mode** (`SPARK_MASTER=local[2]`) ngay trong container job hoặc streaming, không có master
