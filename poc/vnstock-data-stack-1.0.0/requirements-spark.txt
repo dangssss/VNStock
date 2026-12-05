@@ -1,0 +1,5 @@
+# Spark (speed-stream, Airflow chạy batch_views): Python 3.11
+pyspark==3.5.9
+pymongo==4.20.0
+kafka-python==3.0.13
+tzdata>=2024.1

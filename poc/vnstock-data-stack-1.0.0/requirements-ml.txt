@@ -1,0 +1,6 @@
+# Nhánh ML chạy cục bộ trên máy bạn (ml-trainer, model registry, ml-prediction)
+mlflow==3.18.0
+scikit-learn==1.9.1
+pandas>=2.2
+kafka-python==3.0.13
+tzdata>=2024.1

@@ -1,0 +1,199 @@
+# VNStock data-stack 1.0 theo sơ đồ HLD (Lambda + ML). Chạy lõi realtime:   docker compose up -d --build
+# Thêm batch layer (HDFS, hdfs-sink, Airflow):                              docker compose --profile batch up -d --build
+name: data-stack
+
+x-env: &env
+  MONGO_URI: mongodb://${MONGO_ROOT_USER:-root}:${MONGO_ROOT_PASSWORD:-vnstock123}@mongo:27017/?authSource=admin
+  MONGO_DB: market
+  KAFKA_BOOTSTRAP: kafka:29092
+  CRAWL_DIR: /crawl
+  STATE_DIR: /state
+  LAKE_URI: ${LAKE_URI:-hdfs://namenode:8020/lake}
+  WEBHDFS_URL: http://namenode:9870
+  API_URL: http://ds-api:8000
+
+x-app: &app
+  image: vnstock-app:1.0.0
+  build: {context: ., dockerfile: docker/app.Dockerfile}
+  env_file:
+    - path: .env
+      required: false
+  environment: *env
+  volumes:
+    - ${CRAWL_DATA_DIR:-./crawl-data}:/crawl:ro
+  restart: unless-stopped
+  stop_grace_period: 20s
+
+services:
+  # ---------------- Ingestion: Kafka (KRaft) + producer-dnse + rest-ingest/sector-loader
+  kafka:
+    image: ${KAFKA_IMAGE:-apache/kafka:4.3.2}
+    environment:
+      CLUSTER_ID: vnstock-data-stack-01
+      KAFKA_NODE_ID: 1
+      KAFKA_PROCESS_ROLES: broker,controller
+      KAFKA_LISTENERS: PLAINTEXT://:29092,CONTROLLER://:9093,PLAINTEXT_HOST://:9094
+      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://kafka:29092,PLAINTEXT_HOST://localhost:9094
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: CONTROLLER:PLAINTEXT,PLAINTEXT:PLAINTEXT,PLAINTEXT_HOST:PLAINTEXT
+      KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
+      KAFKA_CONTROLLER_QUORUM_VOTERS: 1@kafka:9093
+      KAFKA_INTER_BROKER_LISTENER_NAME: PLAINTEXT
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 1
+      KAFKA_GROUP_INITIAL_REBALANCE_DELAY_MS: 0
+      KAFKA_AUTO_CREATE_TOPICS_ENABLE: "false"
+      KAFKA_LOG_RETENTION_HOURS: 168
+    volumes: [kafka-data:/var/lib/kafka/data]
+    ports: ["127.0.0.1:9094:9094"]
+    healthcheck:
+      test: ["CMD-SHELL", "/opt/kafka/bin/kafka-broker-api-versions.sh --bootstrap-server localhost:29092 > /dev/null 2>&1"]
+      interval: 10s
+      timeout: 10s
+      retries: 12
+    restart: unless-stopped
+
+  kafka-init:
+    image: ${KAFKA_IMAGE:-apache/kafka:4.3.2}
+    depends_on: {kafka: {condition: service_healthy}}
+    entrypoint: ["/bin/bash", "-c"]
+    command:
+      - |
+        set -e
+        create() { /opt/kafka/bin/kafka-topics.sh --bootstrap-server kafka:29092 --create --if-not-exists \
+                   --topic "$$1" --partitions 3 --replication-factor 1 --config retention.ms="$$2"; }
+        for t in dnse.tick dnse.quote dnse.index dnse.secdef dnse.foreign dnse.ohlc dnse.expected dnse.session \
+                 dnse.bars dnse.refs dnse.instruments dnse.sectors predictions; do create "$$t" 604800000; done   # 7 ngày
+        for t in news.raw news.tagged alerts; do create "$$t" 2592000000; done                                  # 30 ngày
+        /opt/kafka/bin/kafka-topics.sh --bootstrap-server kafka:29092 --list
+    restart: "no"
+
+  producer-dnse:
+    <<: *app
+    command: ["python", "-m", "vnstock.producer", "${PRODUCER_MODE:-follow}"]
+    depends_on: {kafka-init: {condition: service_completed_successfully}, mongo: {condition: service_healthy}}
+
+  rest-ingest:
+    <<: *app
+    command: ["python", "-m", "vnstock.rest_ingest", "run"]
+    volumes:
+      - ${CRAWL_DATA_DIR:-./crawl-data}:/crawl:ro
+      - rest-state:/state
+    depends_on: {kafka-init: {condition: service_completed_successfully}}
+
+  # ---------------- Speed layer: Spark Structured Streaming
+  speed-stream:
+    image: vnstock-spark:1.0.0
+    build: {context: ., dockerfile: docker/spark.Dockerfile}
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      <<: *env
+      CHECKPOINT_DIR: /checkpoints
+      SPARK_MASTER: local[2]
+    command: ["sh", "-c", "spark-submit --master $${SPARK_MASTER} --driver-memory $${SPARK_DRIVER_MEMORY:-1g} --jars $$(ls /opt/spark-jars/*.jar | paste -sd, -) vnstock/spark/speed_stream.py"]
+    volumes: [checkpoints:/checkpoints]
+    ports: ["127.0.0.1:4040:4040"]
+    depends_on: {kafka-init: {condition: service_completed_successfully}, mongo: {condition: service_healthy}}
+    restart: unless-stopped
+
+  # ---------------- Serving layer
+  mongo:
+    image: mongo:8.0
+    command: ["--wiredTigerCacheSizeGB", "1"]
+    environment:
+      MONGO_INITDB_ROOT_USERNAME: ${MONGO_ROOT_USER:-root}
+      MONGO_INITDB_ROOT_PASSWORD: ${MONGO_ROOT_PASSWORD:-vnstock123}
+    volumes: [mongo-data:/data/db]
+    ports: ["127.0.0.1:27017:27017"]
+    healthcheck:
+      test: ["CMD", "mongosh", "--quiet", "--eval", "db.adminCommand('ping').ok"]
+      interval: 10s
+      timeout: 10s
+      retries: 12
+    restart: unless-stopped
+
+  alert-notifier:
+    <<: *app
+    command: ["python", "-m", "vnstock.alert_notifier"]
+    depends_on: {kafka-init: {condition: service_completed_successfully}}
+
+  ds-api:
+    <<: *app
+    command: ["uvicorn", "vnstock.api:app", "--host", "0.0.0.0", "--port", "8000", "--workers", "2"]
+    ports: ["127.0.0.1:8000:8000"]
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request as u; u.urlopen('http://localhost:8000/health', timeout=5)"]
+      interval: 15s
+      timeout: 10s
+      retries: 10
+    depends_on: {mongo: {condition: service_healthy}}
+
+  vnstock-app:
+    <<: *app
+    command: ["streamlit", "run", "vnstock/app.py", "--server.port", "8501", "--server.address", "0.0.0.0", "--server.headless", "true",
+              "--browser.gatherUsageStats", "false", "--client.toolbarMode", "minimal"]
+    ports: ["127.0.0.1:8501:8501"]
+    depends_on: {ds-api: {condition: service_healthy}}
+
+  # ---------------- Batch layer (profile batch): HDFS + hdfs-sink + Airflow (spark-submit)
+  namenode:
+    profiles: [batch]
+    image: ${HADOOP_IMAGE:-apache/hadoop:3.4.1}
+    hostname: namenode
+    user: root
+    command: ["hdfs", "namenode"]
+    env_file: [docker/hadoop.env]
+    environment: {ENSURE_NAMENODE_DIR: /hadoop/dfs/name}
+    volumes: [hdfs-name:/hadoop/dfs]
+    ports: ["127.0.0.1:9870:9870"]
+    restart: unless-stopped
+
+  datanode:
+    profiles: [batch]
+    image: ${HADOOP_IMAGE:-apache/hadoop:3.4.1}
+    hostname: datanode
+    user: root
+    command: ["hdfs", "datanode"]
+    env_file: [docker/hadoop.env]
+    volumes: [hdfs-data:/hadoop/dfs]
+    depends_on: [namenode]
+    restart: unless-stopped
+
+  hdfs-sink:
+    <<: *app
+    profiles: [batch]
+    command: ["python", "-m", "vnstock.hdfs_sink"]
+    volumes: [lake:/lake]
+    depends_on: {kafka-init: {condition: service_completed_successfully}, datanode: {condition: service_started}}
+
+  airflow:
+    profiles: [batch]
+    image: vnstock-airflow:1.0.0
+    build: {context: ., dockerfile: docker/airflow.Dockerfile}
+    command: ["airflow", "standalone"]
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      <<: *env
+      AIRFLOW__CORE__LOAD_EXAMPLES: "False"
+      AIRFLOW__CORE__DAGS_FOLDER: /opt/vnstock/dags
+      AIRFLOW__CORE__DEFAULT_TIMEZONE: Asia/Ho_Chi_Minh
+      AIRFLOW__CORE__SIMPLE_AUTH_MANAGER_ALL_ADMINS: "True"      # chỉ dùng trên máy cá nhân (cổng mở ở 127.0.0.1)
+      SPARK_MASTER: local[2]
+    volumes: [airflow-home:/opt/airflow, lake:/lake]
+    ports: ["127.0.0.1:8088:8080"]
+    depends_on: {mongo: {condition: service_healthy}, namenode: {condition: service_started}}
+    restart: unless-stopped
+
+volumes:
+  kafka-data:
+  mongo-data:
+  rest-state:
+  checkpoints:
+  hdfs-name:
+  hdfs-data:
+  lake:
+  airflow-home:

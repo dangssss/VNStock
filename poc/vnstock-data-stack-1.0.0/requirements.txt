@@ -1,0 +1,18 @@
+# Thu thập (SDK DNSE không khai báo phụ thuộc nên phải cài kèm urllib3, websockets, msgpack, certifi)
+dnse-sdk-openapi==2.4.1
+urllib3>=2.2,<3
+websockets>=13,<16
+msgpack>=1.0,<2
+certifi>=2024.2.2
+tzdata>=2024.1
+# Bus, lưu trữ, phục vụ
+kafka-python==3.0.13
+pymongo==4.20.0
+fastapi==0.163.0
+uvicorn==0.54.0
+requests>=2.32,<3
+pyarrow>=17,<30            # hdfs-sink ghi Parquet
+# Giao diện
+streamlit==1.67.0
+plotly==7.1.0
+pandas==3.1.1
