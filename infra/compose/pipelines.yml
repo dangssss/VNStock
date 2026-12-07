@@ -32,11 +32,11 @@ services:
     profiles: [ingest, all]
     command: ["python", "-m", "vnstock_ingestion.producer_dnse"]
 
-  rest-ingest:
-    <<: *py
+  rest-ingest:                      # vòng lặp REST cũ — khi có Airflow thì DAG ingestion_daily/batch_* làm việc này.
+    <<: *py                         # Chỉ bật (profile rest-loop) khi KHÔNG chạy Airflow, nếu không sẽ gọi DNSE 2 lần.
     build: *build-ingestion
     image: vnstock/ingestion:${VNSTOCK_IMAGE_TAG:-dev}
-    profiles: [ingest, all]
+    profiles: [rest-loop]
     command: ["python", "-m", "vnstock_ingestion.rest_ingest"]
     deploy:
       resources: {limits: {memory: 1g}}   # history: ~1 triệu nến/lần
@@ -78,6 +78,8 @@ services:
               "--conf", "spark.driver.host=spark-streaming", "--driver-memory", "${SPARK_STREAMING_MEMORY:-768m}",
               "--conf", "spark.cores.max=1", "--conf", "spark.executor.memory=512m",
               "/opt/venv/lib/python3.12/site-packages/vnstock_speed/streaming/__main__.py"]
+    ports:
+      - "127.0.0.1:${SPARK_STREAMING_UI_PORT:-4040}:4040"   # Spark UI của driver (tab Structured Streaming)
     depends_on:
       kafka: {condition: service_healthy}
       spark-master: {condition: service_started, required: false}   # chỉ khi spark-cluster

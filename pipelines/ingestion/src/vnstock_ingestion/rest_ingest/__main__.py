@@ -77,7 +77,7 @@ def main(argv: list[str] | None = None) -> int:
         state,
         tracked=lambda: [s for s, _ in symbols.tracked()],
     )
-    only = [s.upper() for s in args.symbols] or None
+    only = [x.upper() for s in args.symbols for x in s.split()] or None  # Airflow passes "FPT VNM" or ""
     try:
         if args.cmd == "run":
             stop = threading.Event()
@@ -91,7 +91,7 @@ def main(argv: list[str] | None = None) -> int:
         elif args.cmd == "instruments":
             ingest.instruments()
         elif args.cmd == "refs":
-            ingest.refs(limit=int(args.symbols[0]) if args.symbols else None)
+            ingest.refs(limit=int(only[0]) if only else None)
         else:
             ingest.backfill(only)
     finally:

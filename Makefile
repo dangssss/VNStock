@@ -10,7 +10,8 @@ PROJECT ?= vnstock
 # Profile: bus=Kafka · store=Mongo · lake=HDFS · spark-cluster=Spark standalone (prod) · ingest · batch
 #          speed (streaming, alert-engine, notifier) · serving (API, Streamlit) · search (ES, Kibana, es-sink)
 #          orchestration (Airflow + Postgres) · ml (MLflow)
-ROLE_de-ingest  := bus store lake ingest batch
+#          rest-loop = vòng lặp rest-ingest, chỉ dùng khi không có Airflow (all/prod: Airflow gọi REST theo DAG)
+ROLE_de-ingest  := bus store lake ingest batch rest-loop
 ROLE_de-lake    := bus store lake batch
 ROLE_de-airflow := store lake orchestration
 ROLE_de-speed   := bus store lake speed serving
@@ -239,7 +240,7 @@ stg-mem: ## RAM project staging
 	@$(MAKE) -s mem PROJECT=$(STG_PROJECT)
 
 ##@ Dữ liệu & ML
-.PHONY: data-pull data-push airflow-password
+.PHONY: data-pull data-push airflow-password airflow-check
 data-pull: ## Kéo dataset (DVC) về máy
 	uv run --with "dvc[gdrive]" dvc pull
 
@@ -248,6 +249,9 @@ data-push: ## Đẩy dataset đã `dvc add` lên remote chung
 
 airflow-password: ## In mật khẩu admin Airflow (sinh lần đầu)
 	$(COMPOSE) --profile orchestration exec airflow cat /opt/airflow/simple_auth_manager_passwords.json.generated
+
+airflow-check: ## Nạp mọi DAG trong container Airflow (DagBag): lỗi import, pool, task
+	$(COMPOSE) --profile orchestration exec -T airflow python - < pipelines/orchestration/check_dags.py
 
 .PHONY: help
 help:

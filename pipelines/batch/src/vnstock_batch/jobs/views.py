@@ -8,6 +8,7 @@ Lambda rule: a view is a function of ALL raw data, recomputed
     market      gold.bars_1d + bronze.dnse_refs of the day               → gold.market_snapshot (+ Mongo)
     volatility  gold.bars_1d                                              → gold.sector_volatility (+ Parquet export)
     compact     every Delta table in contracts                            → OPTIMIZE + VACUUM (7 days)
+    reconcile   silver.tick (speed) vs gold.bars_1d (batch) of a day      → serving_batch.dq_runs (+ #stock-ops)
 
 Units: bronze keeps DNSE units (price in thousand VND); gold is in VND / shares (docs/02-data-layer §3).
 ATH, 20-day volume and the session summary are columns of gold.market_snapshot; ``refs`` is read directly from bronze.
@@ -15,8 +16,10 @@ ATH, 20-day volume and the session summary are columns of gold.market_snapshot; 
 
 from __future__ import annotations
 
+import json
 import logging
 import math
+import os
 from datetime import date, datetime, timedelta
 from typing import Any
 from zoneinfo import ZoneInfo
@@ -269,12 +272,91 @@ def job_compact(lake: Lake, retain_hours: int = 168, **_: Any) -> dict:
     return done
 
 
+def speed_vs_batch(ticks: DataFrame, bars: DataFrame, day: date, price_tol_pct: float, volume_tol_pct: float):
+    """Lambda check for ``day``: last speed-layer tick (silver.tick) vs the batch daily bar (gold.bars_1d), per symbol
+    present in both. A row is a mismatch when close or volume differ by more than the tolerances (in %)."""
+    t = ticks.where(F.col("trade_date") == F.lit(day))
+    w = Window.partitionBy("symbol").orderBy(F.col("ts").desc(), F.col("ingest_time").desc())
+    rt = (
+        t.withColumn("_rn", F.row_number().over(w))
+        .groupBy("symbol")
+        .agg(
+            F.max(F.when(F.col("_rn") == 1, F.col("match_price_vnd"))).alias("rt_close_vnd"),
+            F.max("total_volume_shares").alias("rt_volume_shares"),
+        )
+    )
+    b = bars.where(F.col("trade_date") == F.lit(day)).select("symbol", "close_vnd", "volume_shares")
+
+    def diff_pct(a: str, ref: str):
+        return F.when(F.col(ref) > 0, F.abs(F.col(a) - F.col(ref)) / F.col(ref) * 100)
+
+    return (
+        rt.join(b, "symbol")
+        .withColumn("close_diff_pct", diff_pct("rt_close_vnd", "close_vnd"))
+        .withColumn("volume_diff_pct", diff_pct("rt_volume_shares", "volume_shares"))
+        .withColumn(
+            "mismatch",
+            (F.coalesce(F.col("close_diff_pct"), F.lit(0.0)) > price_tol_pct)
+            | (F.coalesce(F.col("volume_diff_pct"), F.lit(0.0)) > volume_tol_pct),
+        )
+    )
+
+
+def job_reconcile(lake: Lake, day: date | None = None, **_: Any) -> dict:
+    """Compare speed vs batch for ``day`` (default: latest trade_date in gold.bars_1d) → serving_batch.dq_runs, and
+    #stock-ops when the mismatch ratio is above batch.reconcile.alert_ratio. Observability only: never fails."""
+    cfg = {"price_tol_pct": 0.5, "volume_tol_pct": 5.0, "alert_ratio": 0.05}
+    cfg |= lake.settings["batch"].get("reconcile", {})
+    if not (lake.exists("silver.tick") and lake.exists("gold.bars_1d")):
+        return {"skipped": "silver.tick or gold.bars_1d missing"}
+    bars = lake.read("gold.bars_1d")
+    day = day or bars.agg(F.max("trade_date")).first()[0]
+    if day is None:
+        return {"skipped": "no bars"}
+    df = speed_vs_batch(lake.read("silver.tick"), bars, day, cfg["price_tol_pct"], cfg["volume_tol_pct"]).cache()
+    compared, bad = df.count(), df.where("mismatch").count()
+    worst = [
+        r.asDict()
+        for r in df.where("mismatch")
+        .orderBy(F.col("close_diff_pct").desc_nulls_last())
+        .select("symbol", "rt_close_vnd", "close_vnd", "close_diff_pct", "rt_volume_shares", "volume_shares")
+        .limit(10)
+        .collect()
+    ]
+    df.unpersist()
+    ratio = bad / compared if compared else 0.0
+    passed = ratio <= cfg["alert_ratio"]
+    result = {"trade_date": day.isoformat(), "compared": compared, "mismatches": bad, "ratio": round(ratio, 4)}
+    _save_reconcile(lake.settings, {**result, "passed": passed, "worst": worst, "tolerances": cfg})
+    if not passed:
+        from vnstock_common.slack import ops_alert
+
+        ops_alert(
+            f"⚠️ Đối soát speed↔batch {day}: {bad}/{compared} mã lệch",
+            top=", ".join(f"{w['symbol']} {w['close_diff_pct']:.2f}%" for w in worst[:5] if w["close_diff_pct"]),
+        )
+    return {**result, "passed": passed}
+
+
+def _save_reconcile(settings: dict, doc: dict) -> None:
+    uri = os.getenv(settings["serving"]["mongo"]["uri_env"], "")
+    if not uri:
+        return
+    from pymongo import MongoClient
+
+    db = settings["serving"]["mongo"]["databases"]["batch"]
+    record = {"dataset": "reconcile.speed_vs_batch", "at": datetime.now(ZoneInfo("UTC")), **doc}  # UTC như quality
+    with MongoClient(uri, serverSelectionTimeoutMS=10_000) as client:
+        client[db]["dq_runs"].insert_one(json.loads(json.dumps(record, default=str)))
+
+
 JOBS = {
     "sectors": job_sectors,
     "bars": job_bars,
     "market": job_market,
     "volatility": job_volatility,
     "compact": job_compact,
+    "reconcile": job_reconcile,
 }
 
 

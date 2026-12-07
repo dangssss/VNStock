@@ -246,3 +246,26 @@ def test_market_snapshot_uses_ex_date_reference(spark):
     assert rows["FPT"].pct_change == 0.0  # 1,000 VND dividend: flat, not −2.17%
     assert rows["VNM"].pct_change is None  # ex-date with unknown terms: no guess
     assert rows["HPG"].pct_change == 2.5  # no event: previous close
+
+
+def test_speed_vs_batch_reconcile(spark):
+    d = date(2026, 12, 7)
+    t = datetime(2026, 12, 7, 7, 0, tzinfo=UTC)
+    ticks = spark.createDataFrame(
+        [
+            ("FPT", t, t, d, 100_000, 1_000),
+            ("FPT", t + timedelta(minutes=1), t, d, 101_000, 2_000),  # last tick wins
+            ("VNM", t, t, d, 60_000, 500),
+            ("HPG", t, t, d, 30_000, 10),  # no batch bar → not compared
+        ],
+        "symbol string, ts timestamp, ingest_time timestamp, trade_date date, match_price_vnd long, "
+        "total_volume_shares long",
+    )
+    bars = spark.createDataFrame(
+        [("FPT", d, 101_000, 2_000), ("VNM", d, 66_000, 500), ("FPT", date(2026, 12, 4), 1, 1)],
+        "symbol string, trade_date date, close_vnd long, volume_shares long",
+    )
+    rows = {r.symbol: r for r in views.speed_vs_batch(ticks, bars, d, 0.5, 5.0).collect()}
+    assert set(rows) == {"FPT", "VNM"}
+    assert rows["FPT"].rt_close_vnd == 101_000 and not rows["FPT"].mismatch
+    assert rows["VNM"].mismatch and round(rows["VNM"].close_diff_pct, 2) == 9.09

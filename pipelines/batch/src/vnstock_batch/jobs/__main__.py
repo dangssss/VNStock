@@ -3,7 +3,7 @@
     spark-submit …/vnstock_batch/jobs/__main__.py <job> [--day YYYY-MM-DD] [--since YYYY-MM-DD]
     python -m vnstock_batch.jobs <job> --local      # laptop: local Spark + Delta jars, lake from settings
 
-Spark jobs: sectors · bars · market · volatility · compact (views.py).
+Spark jobs: sectors · bars · market · volatility · compact · reconcile (views.py).
 Python jobs (delta-rs, no JVM): corp_events · business_results (corp.py) — ``python -m vnstock_batch.jobs corp_events``.
 Prints one ``RESULT <job> {json}`` line for the DAG logs.
 """
@@ -28,7 +28,9 @@ def main(argv: list[str] | None = None) -> int:
 
     parser = argparse.ArgumentParser(prog="vnstock_batch.jobs", description=__doc__.split("\n")[0])
     parser.add_argument("job", choices=ALL_NAMES)
-    parser.add_argument("--day", type=date.fromisoformat, help="market: trading day (default: latest in gold.bars_1d)")
+    parser.add_argument(
+        "--day", type=date.fromisoformat, help="market/reconcile: trading day (default: latest in gold.bars_1d)"
+    )
     parser.add_argument("--since", type=date.fromisoformat, help="bars: only write trade_date >= since")
     parser.add_argument("--local", action="store_true", help="local Spark master with Delta from pip")
     args = parser.parse_args(argv)

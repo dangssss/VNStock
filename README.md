@@ -79,7 +79,8 @@ Bản đồ đầy đủ ("cần gì → đọc đâu"): [docs/README.md](docs/R
 ## Trạng thái
 
 Đã có đủ các tầng: ingestion, batch, speed, serving (API + Streamlit + cảnh báo), Kibana và ML (dự báo biến động 5 phiên,
-MLflow `@champion`). Còn thiếu DAG predict hằng ngày và trang Dự báo trên Streamlit.
+MLflow `@champion`). Airflow điều phối REST ingestion, batch, ML predict hằng ngày và giám sát speed layer
+([pipelines/orchestration](pipelines/orchestration/README.md)). Còn thiếu trang Dự báo trên Streamlit.
 
 Lịch sử (chỉ đọc):
 - Tag `v0.1-poc`: PoC v1, branch `archive/v1-poc`.

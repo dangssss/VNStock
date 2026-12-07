@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import pendulum
 from airflow.sdk import DAG
-from vnstock_common_tasks import DEFAULT_ARGS, ingestion_job, schedule, spark_job
+from vnstock_common_tasks import DEFAULT_ARGS, ingestion_job, schedule, spark_job, wait_for_hdfs_sink
 
 with DAG(
     dag_id="vnstock_sectors_weekly",
@@ -16,9 +16,4 @@ with DAG(
     default_args=DEFAULT_ARGS,
     tags=["ingestion", "silver"],
 ) as dag:
-    from airflow.providers.standard.sensors.time_delta import TimeDeltaSensor
-
-    load = ingestion_job("sector_loader", image="crawler")
-    # hdfs_sink flushes at most every sinks.hdfs.flush_seconds (120 s): give it time before reading bronze
-    flushed = TimeDeltaSensor(task_id="wait_hdfs_sink_flush", delta=pendulum.duration(minutes=4), mode="reschedule")
-    load >> flushed >> spark_job("sectors")
+    ingestion_job("sector_loader", image="crawler") >> wait_for_hdfs_sink() >> spark_job("sectors")

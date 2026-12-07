@@ -8,7 +8,7 @@ from __future__ import annotations
 
 from vnstock_batch.jobs.corp_jobs import JOBS as PY_JOBS
 
-SPARK_JOB_NAMES = ("sectors", "bars", "market", "volatility", "compact")
+SPARK_JOB_NAMES = ("sectors", "bars", "market", "volatility", "compact", "reconcile")
 ALL_NAMES = (*SPARK_JOB_NAMES, *PY_JOBS)
 
 

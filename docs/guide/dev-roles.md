@@ -8,7 +8,7 @@ Cả stack cần khoảng 9 GB, trong khi VM Docker của laptop chỉ có 8 GB.
 | DA | `make data-pull && make up-da && make seed-da` | Mongo, API, Streamlit | ~0,6 GB | App :8501 · `uv run jupyter lab` |
 | DA làm dashboard | `make up-da-kibana` | + Kafka, ES, Kibana, es-sink | ~2,4 GB | Kibana :5601 |
 | DS | `make up-ds` · `make data-pull` | MLflow (SQLite) | ~0,4 GB | MLflow :5000 · `uv run jupyter lab` |
-| DE ingestion | `make up-de-ingest && make topics` | Kafka, Mongo, HDFS, producer, rest-ingest, crawler, hdfs-sink, news-processor | ~2,3 GB | HDFS `HDFS_UI_PORT` |
+| DE ingestion | `make up-de-ingest && make topics` | Kafka, Mongo, HDFS, producer, rest-ingest (vòng lặp, profile `rest-loop`), crawler, hdfs-sink, news-processor | ~2,3 GB | HDFS `HDFS_UI_PORT` |
 | DE batch | `make up-de-lake && make topics` · job: `make spark-job J=…` | Kafka, Mongo, HDFS, hdfs-sink, news-processor | ~1,4 GB (+2 GB/job) | HDFS `HDFS_UI_PORT` |
 | DE kiểm DAG | `make up-de-airflow` | Mongo, HDFS, Airflow, Postgres | ~2,5 GB (ước) | Airflow :8088 (`make airflow-password`) |
 | DE realtime | `make up-de-speed && make topics` | Kafka, Mongo, HDFS, Spark streaming, alert-engine, notifier, API, Streamlit | ~1,9 GB | API :8000/docs · App :8501 |

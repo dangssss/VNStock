@@ -1,17 +1,41 @@
 # Airflow 3 standalone (api-server + scheduler + dag-processor + triggerer, LocalExecutor) — đủ cho dev/team.
-# DAG ở pipelines/orchestration/dags (mount read-only, sửa file là Airflow tự nạp). Profile: orchestration
-# Đăng nhập: user/mật khẩu do `airflow standalone` sinh lần đầu, xem: make airflow-password
+# Điều phối Ingestion (REST), Batch, Serving (ML) và giám sát Speed. Profile: orchestration
+# DAG ở pipelines/orchestration/dags (mount read-only, sửa file là Airflow tự nạp).
+# Đăng nhập: AIRFLOW_ADMIN_USER / AIRFLOW_ADMIN_PASSWORD trong .env
+# (không đặt mật khẩu thì standalone tự sinh, xem: make airflow-password)
 services:
   airflow:
     image: ${AIRFLOW_IMAGE:-apache/airflow:3.4.0-python3.12}
     profiles: [orchestration, all]
     restart: unless-stopped
-    command: ["standalone"]
+    # Ghi file mật khẩu Simple Auth Manager từ AIRFLOW_ADMIN_USER/PASSWORD (.env) rồi mới chạy standalone;
+    # thiếu AIRFLOW_ADMIN_PASSWORD thì Airflow tự sinh như cũ (xem make airflow-password).
+    # Pool "spark" (1 slot): mọi task spark-submit xếp hàng, không bao giờ 2 driver cùng lúc.
+    command:
+      - bash
+      - -c
+      - |
+        if [ -n "$$AIRFLOW_ADMIN_PASSWORD" ]; then
+          python -c 'import json,os; json.dump({os.environ["AIRFLOW_ADMIN_USER"]: os.environ["AIRFLOW_ADMIN_PASSWORD"]}, open(os.environ["AIRFLOW__CORE__SIMPLE_AUTH_MANAGER_PASSWORDS_FILE"], "w"))'
+        fi
+        until airflow db migrate >/dev/null 2>&1; do echo "chờ Postgres…"; sleep 5; done   # docker start không chờ depends_on
+        airflow pools set spark 1 "1 Spark driver at a time (8 GB Docker VM)" >/dev/null
+        exec airflow standalone
     env_file: [{path: .env, required: false}]       # MONGO_URI/SLACK/DNSE được chuyển tiếp vào container của task
     environment:
       AIRFLOW__CORE__EXECUTOR: LocalExecutor
       AIRFLOW__CORE__LOAD_EXAMPLES: "false"
       AIRFLOW__CORE__DEFAULT_TIMEZONE: Asia/Ho_Chi_Minh
+      AIRFLOW__CORE__PARALLELISM: "6"                 # tối đa 6 task cùng lúc (Spark: pool 1 slot)
+      # Laptop tải cao (Spark + crawler): mặc định 5 s / 300 s / 600 s làm heartbeat timeout → scheduler coi task là
+      # zombie và giết (07/12: refs, bars, compact bị giết giữa chừng). Nới ra cho task dài (refs ~2 h).
+      AIRFLOW__WORKERS__EXECUTION_API_TIMEOUT: "30"
+      AIRFLOW__WORKERS__EXECUTION_API_RETRIES: "10"
+      AIRFLOW__SCHEDULER__TASK_INSTANCE_HEARTBEAT_TIMEOUT: "900"
+      AIRFLOW__EXECUTION_API__JWT_EXPIRATION_TIME: "1800"
+      AIRFLOW_ADMIN_USER: ${AIRFLOW_ADMIN_USER:-admin}
+      AIRFLOW__CORE__SIMPLE_AUTH_MANAGER_USERS: ${AIRFLOW_ADMIN_USER:-admin}:admin
+      AIRFLOW__CORE__SIMPLE_AUTH_MANAGER_PASSWORDS_FILE: /opt/airflow/simple_auth_manager_passwords.json.generated
       AIRFLOW__DATABASE__SQL_ALCHEMY_CONN: postgresql+psycopg2://${POSTGRES_USER:-vnstock}:${POSTGRES_PASSWORD}@postgres:5432/airflow
       VNSTOCK_HOME: /opt/vnstock
       VNSTOCK_ENV: ${VNSTOCK_ENV:-dev}
@@ -31,7 +55,7 @@ services:
     depends_on:
       postgres: {condition: service_healthy}
     deploy:
-      resources: {limits: {memory: 1536m}}
+      resources: {limits: {memory: 2g}}   # 1,5 GB: đã chạm 1,2 GB khi mới có 1 task; mỗi task song song ~150 MB
 
 volumes:
   airflow-home:

@@ -143,17 +143,27 @@ speed:
   trigger_interval: 5 seconds
   watermark: 30 seconds
   rt_ttl_days: 7
+  health:                         # vnstock_speed.health (DAG vnstock_speed_health, mỗi 5 phút trong giờ GD)
+    max_tick_age_seconds: 300     # serving_rt.tick mới nhất cũ hơn → lỗi
+    max_index_age_seconds: 300    # serving_rt.rt_index
+    max_lag: 50000                # lag Kafka tối đa / consumer group
+    groups: [es-sink, alert-engine, alert-notifier, news-processor]   # hdfs-sink lưu offset trong Delta: không đo
+    cooldown_seconds: 1800        # 1 tin #stock-ops / 30 phút khi còn lỗi
 
 batch:
   timezone: Asia/Ho_Chi_Minh
-  schedules:                      # cron — Airflow DAG đọc từ đây
-    market_snapshot: "*/6 9-15 * * 1-5"
-    bars_daily: "30 15 * * 1-5"
-    stats: "0 16 * * 1-5"
-    volatility: "15 16 * * 1-5"
+  schedules:                      # cron — Airflow DAG đọc từ đây (ngày nghỉ lễ: task is_trading_day bỏ qua cả run)
+    ingestion_daily: "1 8 * * 1-5"    # instruments → refs, backfill (thay vòng lặp rest-ingest)
+    market_snapshot: "*/6 9-14 * * 1-5"   # snapshot → bars hôm nay → market (chỉ trong giờ GD)
+    bars_daily: "10 15 * * 1-5"     # snapshot chốt phiên → corp/results → bars → market, volatility
+    speed_health: "*/5 9-14 * * 1-5"
     compact_lake: "0 2 * * 6"
     sectors_weekly: "0 7 * * 1"     # sector_loader (Playwright) → silver.sector_map
-    quality_daily: "45 16 * * 1-5"
+    # quality_daily, ml_daily: không có cron — chạy khi vnstock_batch_daily ghi xong gold (Airflow asset)
+  reconcile:                      # vnstock_quality_daily → job reconcile: silver.tick (speed) vs gold.bars_1d (batch)
+    price_tol_pct: 0.5            # lệch giá đóng cửa > 0,5 % = 1 mã lệch
+    volume_tol_pct: 5.0           # lệch KL > 5 %
+    alert_ratio: 0.05             # > 5 % số mã so được bị lệch → #stock-ops
 
 ml:
   tracking_uri: http://mlflow:5000
@@ -168,7 +178,7 @@ ml:
     champion_alias: champion
   prediction:
     horizon_days: 5
-    schedule: "30 16 * * 1-5"
+    # lịch: DAG vnstock_ml_daily chạy khi gold.bars_1d của ngày được ghi (asset), không theo giờ cố định
 
 alerts:
   rules_path: contracts/rules/alerts

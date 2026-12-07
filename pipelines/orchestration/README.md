@@ -1,25 +1,54 @@
 # pipelines/orchestration — Airflow DAGs
 
-**Owner:** `data-engineering` (DE-lake) · Airflow 3 standalone, profile `orchestration` → http://localhost:8088
+**Owner:** `data-engineering` (DE-lake) · Airflow 3 standalone, profile `orchestration` →
+http://localhost:${AIRFLOW_PORT} (mặc định 8088; đăng nhập `AIRFLOW_ADMIN_USER` / `AIRFLOW_ADMIN_PASSWORD` trong `.env`)
+
+Airflow điều phối việc **có điểm kết thúc** của cả 4 lớp, và **giám sát** việc chạy liên tục:
+
+| Lớp | Airflow chạy | Compose chạy (Airflow chỉ giám sát) |
+|---|---|---|
+| Ingestion | REST DNSE: `instruments`, `refs`, `backfill`, snapshot trong phiên + chốt phiên, `history`; `sector_loader` | `producer-dnse` (WebSocket), `news-crawler` |
+| Batch | `bars`, `market`, `volatility`, `corp_events`, `business_results`, `sectors`, `compact`, quality, đối soát | `hdfs-sink`, `es-sink`, `news-processor` |
+| Speed | `vnstock_speed_health` (độ tươi serving_rt + lag Kafka) | `spark-streaming`, `alert-engine`, `notifier` |
+| Serving | `vnstock_ml_daily` (predict @champion → Mongo + Kafka) | `api`, `app`; dọn dữ liệu: TTL Mongo `serving_rt.tick`, ILM Elasticsearch |
+
+## Quy ước
 
 - 1 file = 1 DAG, tên `vnstock_<layer>_<tần suất>.py`, `dag_id` trùng tên file.
 - **Lịch không hard-code**: đọc `configs/env/*.yaml → batch.schedules`. Đổi lịch = PR sửa config.
-- DAG chỉ điều phối (DockerOperator chạy image `vnstock/spark`, `vnstock/batch`… trên network `vnstock_default`),
-  **không** chứa logic xử lý dữ liệu —
-  logic nằm trong `pipelines/batch`, `pipelines/ml` để test được bằng pytest.
-- Dataset gold phải có luật `contracts/rules/quality` (`run_on: write` chạy trong job; luật định kỳ ở `vnstock_quality_daily`).
-- `owner` trong `default_args` = role chịu trách nhiệm khi DAG fail (nhận cảnh báo #stock-ops).
+- **Ngày nghỉ lễ**: task đầu `is_trading_day` (lịch DNSE `/market/working-dates`, không có thì T2–T6) thoát mã 99
+  → task bị *skipped* và cả run dừng. `in_session` (`--time`) chỉ cho chạy trong giờ khớp lệnh.
+- **Nối DAG bằng dữ liệu, không bằng giờ**: task ghi gold khai báo `outlets=[ASSETS[...]]`; DAG sau đặt
+  `schedule=[ASSETS[...]]` (quality, ML chạy ngay khi `vnstock_batch_daily` ghi xong).
+- DAG chỉ điều phối (DockerOperator chạy image `vnstock/spark`, `vnstock/batch`, `vnstock/ingestion`, `vnstock/ml`,
+  `vnstock/speed` trên network `vnstock_default`), **không** chứa logic xử lý — logic nằm trong `pipelines/*` để test được.
+- Mọi task Spark vào pool `spark` (1 slot, tạo khi Airflow khởi động): không bao giờ 2 driver cùng lúc trên VM 8 GB.
+- Task fail → #stock-ops (`on_failure_callback`, cần `SLACK_WEBHOOK_OPS`). Riêng `vnstock_speed_health` tự gửi có cooldown.
+- `owner` trong `default_args` = role chịu trách nhiệm khi DAG fail.
 
-| DAG | Lịch (`batch.schedules.*`) | Việc |
+## DAG
+
+| DAG | Lịch | Việc |
 |---|---|---|
-| `vnstock_batch_daily` | `bars_daily` 15:30 T2–T6 | `corp_events`, `business_results` (Python) → `bars` → `market`, `volatility` |
-| `vnstock_batch_intraday` | `market_snapshot` mỗi 6 phút trong phiên | `bars --since hôm nay` → `market --day hôm nay` |
-| `vnstock_sectors_weekly` | `sectors_weekly` 07:00 T2 | `sector_loader` (crawler) → chờ `hdfs_sink` flush → `sectors` |
-| `vnstock_quality_daily` | `quality_daily` 16:45 T2–T6 | luật `run_on: schedule/both` → `serving_batch.dq_runs` |
+| `vnstock_ingestion_daily` | `ingestion_daily` 08:01 T2–T6 | `is_trading_day` → `instruments` → `refs` (~2 h), `backfill` (conf `{"symbols": [...]}`) |
+| `vnstock_batch_intraday` | `market_snapshot` mỗi 6 phút 9–14h | `in_session` → `snapshot` → chờ `hdfs_sink` flush → `bars --since hôm nay` → `market --day hôm nay` |
+| `vnstock_batch_daily` | `bars_daily` 15:10 T2–T6 | `is_trading_day` → `close_snapshot` → chờ flush; `corp_events`, `business_results` → `bars` → `market`, `volatility` (asset gold); `history` |
+| `vnstock_quality_daily` | asset `market_snapshot` + `sector_volatility` | `quality` (luật `run_on: schedule/both`) → `reconcile` (silver.tick ↔ gold.bars_1d) → `serving_batch.dq_runs` |
+| `vnstock_ml_daily` | asset `bars_1d` | `predict` (@champion) → `gold.price_predictions`, `serving_batch.predictions`, `ml.predictions.v1` |
+| `vnstock_speed_health` | `speed_health` mỗi 5 phút 9–14h | `in_session` → `vnstock_speed.health` (ngưỡng: `speed.health`) |
+| `vnstock_sectors_weekly` | `sectors_weekly` 07:00 T2 | `sector_loader` (crawler) → chờ flush → `sectors` |
 | `vnstock_lake_maintenance` | `compact_lake` 02:00 T7 | OPTIMIZE + VACUUM mọi bảng Delta |
-| `vnstock_ml_daily` *(DS thêm)* | `ml.prediction.schedule` | features → predict (@champion) → ml.predictions.v1 |
 
-- Task dựng bằng `dags/vnstock_common_tasks.py`: `spark_job` (image `vnstock/spark`, `spark-submit` lên `spark-master`),
-  `batch_job` (image `vnstock/batch`, job Python không JVM), `quality`, `ingestion_job`. Network/tag image qua biến
-  `VNSTOCK_DOCKER_NETWORK`, `VNSTOCK_IMAGE_TAG`; `MONGO_URI`, Slack, DNSE được chuyển từ container Airflow sang task.
-- Chất lượng gold kiểm **ngay trong lần ghi** (`run_on: write`, task fail và giữ bản cũ); DAG quality chạy luật định kỳ.
+`rest-ingest` (vòng lặp cũ) chỉ bật bằng profile `rest-loop` khi **không** chạy Airflow (role `de-ingest`), nếu không
+DNSE bị gọi 2 lần và quota OHLC/secdef cạn gấp đôi.
+
+## Kiểm tra
+
+```bash
+uv run pytest pipelines/orchestration   # tĩnh, không cần Airflow: key lịch, job, module tồn tại
+make airflow-check                      # trong container: DagBag không lỗi import, pool tồn tại
+```
+
+Task dựng bằng `dags/vnstock_common_tasks.py`: `spark_job`, `batch_job`, `quality`, `ingestion_job`, `rest_ingest`,
+`ml_job`, `speed_job`, `trading_day_gate`, `wait_for_hdfs_sink`. Network/tag image qua `VNSTOCK_DOCKER_NETWORK`,
+`VNSTOCK_IMAGE_TAG`; `MONGO_URI`, Slack, DNSE được chuyển từ container Airflow sang task.

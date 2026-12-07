@@ -51,3 +51,4 @@ logs/
 .idea/
 .vscode/*
 !.vscode/extensions.json
+Claude outputs/
