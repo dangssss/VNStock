@@ -10,7 +10,7 @@ Batch layer — sinks vào lake, enrichment, Spark jobs tính lại view, data q
 |---|---|---|
 | `sinks` | Kafka → HDFS bronze (Delta) ☑ `hdfs` và → Elasticsearch ☑ `es` | bronze.* (Delta), ES dnse-*/news |
 | `enrichment` | news.raw.v1 → gắn mã + chủ đề → news.tagged.v1 | silver.news_tagged |
-| `jobs` | Spark batch jobs: bars, market, stats, volatility, compact | gold.bars_1d, gold.market_snapshot, gold.sector_volatility |
+| `jobs` | Spark batch jobs: sectors, bars, market, volatility, compact, reconcile | gold.bars_1d, gold.market_snapshot, gold.sector_volatility; đối soát → serving_batch.dq_runs |
 | `quality` | Runner đọc contracts/rules/quality/*.yaml, chạy check trên DataFrame | báo cáo DQ → Mongo serving_batch.dq_runs + #stock-ops |
 
 ## Quy ước
@@ -77,6 +77,7 @@ uv sync --all-packages --extra spark && uv run pytest pipelines/batch/tests/test
 | `market` | `gold.bars_1d` + `bronze.dnse_refs` của ngày | `gold.market_snapshot` (thay partition ngày) | Mongo `serving_batch.market_snapshot` |
 | `volatility` | `gold.bars_1d` | `gold.sector_volatility` (overwrite) | Parquet `/lake/exports/gold/sector_volatility` |
 | `compact` | mọi bảng Delta trong contract | OPTIMIZE + VACUUM 7 ngày | — |
+| `reconcile` | `silver.tick` (speed) + `gold.bars_1d` (batch) của `--day` (mặc định: ngày mới nhất trong gold) | — | Mongo `serving_batch.dq_runs` (`reconcile.speed_vs_batch`) + #stock-ops |
 | `corp_events` *(Python)* | `bronze.corp_events` (mọi quan sát) | `silver.corp_events` (merge `event_key`) | Mongo `serving_batch.corp_events` |
 | `business_results` *(Python)* | `bronze.business_results` | `silver.business_results` (merge `symbol, period`) | Mongo `serving_batch.business_results` |
 
@@ -85,6 +86,10 @@ uv sync --all-packages --extra spark && uv run pytest pipelines/batch/tests/test
 - `volume_ratio` trong phiên chia theo phần phiên đã trôi qua (9:00–11:30, 13:00–14:45).
 - Tham chiếu của `market`: giá TC chính thức → ngày GDKHQ: giá lý thuyết từ `silver.corp_events` (thiếu điều khoản ⇒ không tính %)
   → giá đóng phiên trước.
+- `reconcile` = kiểm chứng Lambda: mỗi mã có ở cả hai bên, so tick cuối với nến ngày. Lệch giá đóng cửa > `price_tol_pct`
+  (0,5 %) hoặc KL > `volume_tol_pct` (5 %) = 1 mã lệch; tỉ lệ mã lệch > `alert_ratio` (5 %) → #stock-ops. Chỉ quan sát,
+  không bao giờ làm task fail. Ngưỡng: `configs/env/base.yaml → batch.reconcile`; Airflow chạy sau `quality` trong
+  `vnstock_quality_daily`.
 - Job *(Python)* chạy không cần Spark: `python -m vnstock_batch.jobs corp_events` (image `vnstock/batch`).
 
 ## `quality` — data quality theo contract

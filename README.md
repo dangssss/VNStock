@@ -5,7 +5,7 @@ Dữ liệu lấy từ DNSE (WebSocket, REST, Senses).
 
 > Thông tin tham khảo, **không phải khuyến nghị đầu tư**.
 
-![HLD v2](docs/03-architecture/diagrams/solution-architecture.png)
+![HLD v3 — Lambda + phạm vi điều phối của Airflow](docs/03-architecture/diagrams/solution-architecture.png)
 
 ## Stack
 
@@ -13,7 +13,8 @@ Dữ liệu lấy từ DNSE (WebSocket, REST, Senses).
 |---|---|
 | Ingestion | Python collectors → **Kafka 4.3** (KRaft), topic khai báo trong `contracts/topics.yaml` |
 | Speed layer | **Spark 4.2 Structured Streaming** → Delta `silver.tick` + Mongo `serving_rt` + cảnh báo |
-| Batch layer | **HDFS 3.4 + Delta Lake 4.4** (bronze/silver/gold) · Spark batch · **Airflow 3.4** |
+| Batch layer | **HDFS 3.4 + Delta Lake 4.4** (bronze/silver/gold) · Spark batch · DQ + đối soát speed ↔ batch |
+| Orchestration | **Airflow 3.4**: 8 DAG cho cả 4 lớp, nối nhau bằng Asset, chặn ngày nghỉ, pool `spark` 1 slot |
 | Serving | MongoDB 9 · Elasticsearch/Kibana 8.19 · **FastAPI** |
 | ML | **MLflow 3.18** (tracking + registry) · **DVC** (remote dùng chung) |
 | Output | **Streamlit** · Slack (#stock-alerts, #stock-ops) · Kibana (admin) |
@@ -25,11 +26,14 @@ Dữ liệu lấy từ DNSE (WebSocket, REST, Senses).
 make setup        # uv + Python 3.12 + workspace + pre-commit; tạo .env
 make check        # lint + validate contracts + test
 make up-<role>    # da · da-kibana · ds · de-ingest · de-lake · de-airflow · de-speed (laptop 8 GB)
+make airflow-check  # (khi có Airflow) nạp DagBag: lỗi import, pool
 make help         # mọi lệnh
 ```
 
 Ngày đầu: [onboarding](docs/guide/onboarding.md). Lệnh và RAM của từng role: [chạy theo role](docs/guide/dev-roles.md).
 Bảng mọi lệnh `make` theo tình huống: [lệnh make](docs/guide/make-commands.md).
+Giao diện local (cổng mặc định, đổi trong `.env` nếu bị chiếm): Streamlit :8501 · API :8000/docs · Airflow :8088 ·
+Kibana :5601 · MLflow :5000 · HDFS :9870 · Spark Streaming :4040 — chi tiết ở [chạy theo role](docs/guide/dev-roles.md#giao-diện-local).
 
 ## Môi trường
 
@@ -46,7 +50,7 @@ Khác nhau ở đâu: [môi trường dev / staging / prod](docs/guide/environme
 | Cần | Đọc |
 |---|---|
 | Học hệ thống, làm việc hằng ngày | [docs/guide](docs/guide/) |
-| Vận hành từng bước: demo, máy chủ, sự cố | [docs/runbook](docs/runbook/) |
+| Vận hành từng bước: demo, máy chủ, Airflow, sự cố | [docs/runbook](docs/runbook/) |
 | Số đo, quan sát, sự cố đã xảy ra | [docs/log](docs/log/) |
 | Bài toán, dữ liệu, kiến trúc, dashboard | [docs/01–04](docs/) · [ADR](docs/03-architecture/adr/) |
 | Quy ước team (Git, Docker, API) | [working agreement](docs/team/working-agreement.md) · [CONTRIBUTING](CONTRIBUTING.md) |
@@ -79,8 +83,16 @@ Bản đồ đầy đủ ("cần gì → đọc đâu"): [docs/README.md](docs/R
 ## Trạng thái
 
 Đã có đủ các tầng: ingestion, batch, speed, serving (API + Streamlit + cảnh báo), Kibana và ML (dự báo biến động 5 phiên,
-MLflow `@champion`). Airflow điều phối REST ingestion, batch, ML predict hằng ngày và giám sát speed layer
-([pipelines/orchestration](pipelines/orchestration/README.md)). Còn thiếu trang Dự báo trên Streamlit.
+MLflow `@champion`).
+
+Airflow 3.4 điều phối cả 4 lớp bằng 8 DAG ([pipelines/orchestration](pipelines/orchestration/README.md),
+vận hành: [runbook Airflow](docs/runbook/airflow.md)):
+- **Ingestion:** REST DNSE hằng ngày. Vòng lặp `rest-ingest` cũ chuyển sang profile `rest-loop`, chỉ dùng khi không có Airflow.
+- **Batch:** bars/market/volatility trong phiên và chốt phiên; quality và đối soát speed ↔ batch (`reconcile`).
+- **Serving:** ML predict, chạy theo Asset ngay khi gold được ghi xong.
+- **Speed:** giám sát độ tươi `serving_rt` và lag Kafka mỗi 5 phút trong phiên.
+
+Còn thiếu: trang Dự báo trên Streamlit.
 
 Lịch sử (chỉ đọc):
 - Tag `v0.1-poc`: PoC v1, branch `archive/v1-poc`.

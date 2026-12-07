@@ -10,6 +10,7 @@ Quy tắc:
 
 | Ngày | Loại | Mục |
 |---|---|---|
+| 2026-12-07 | Quan sát | [Ngày đầu Airflow điều phối 4 lớp trên `make up-all`](2026-12-07-airflow-first-day.md) |
 | 2026-12-01 | Số đo | [RAM staging khi phát lại phiên](2026-12-01-staging-ram.md) |
 | 2026-12-01 | Số đo | [RAM từng preset theo role](2026-12-01-ram-presets.md) |
 | 2026-12-01 | Sự cố | [VM Docker 8 GB hết RAM khi chạy cả stack](2026-12-01-oom-full-stack.md) |

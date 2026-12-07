@@ -8,6 +8,8 @@ So với `.env.example`, đặt thêm:
 - `VNSTOCK_ENV=prod` (đọc `configs/env/prod.yaml`) và `VNSTOCK_IMAGE_TAG=prod`.
 - `SPARK_MASTER=spark://spark-master:7077`, chạy Spark standalone (profile `spark-cluster`).
 - `ES_JAVA_OPTS=-Xms1g -Xmx1g` và `ES_MEM_LIMIT=2g`. MLflow có thể dùng Postgres qua `MLFLOW_BACKEND_URI`.
+- `AIRFLOW_ADMIN_USER` / `AIRFLOW_ADMIN_PASSWORD` (đăng nhập Airflow) và `SLACK_WEBHOOK_OPS` (task fail → #stock-ops).
+- Cổng bị chiếm thì đổi trong `.env`: `AIRFLOW_PORT`, `HDFS_UI_PORT`, `SPARK_STREAMING_UI_PORT`…
 
 Không mở cổng ra Internet. Truy cập từ xa qua tunnel hoặc VPN.
 
@@ -21,16 +23,27 @@ make kibana                                       # data view + dashboard Kibana
 make spark-job J=sectors                          # bảng ngành → silver.sector_map (sau khi sector-loader chạy)
 make spark-job J=bars ARGS="--since 2000-01-01"   # nạp toàn bộ nến ngày vào Mongo cho biểu đồ
 make smoke                                        # API health + xếp hạng
+make airflow-check                                # DagBag không lỗi import, pool "spark" có
 ```
+
+Sau đó bật 8 DAG (Airflow tạo DAG ở trạng thái pause) và chạy tay `vnstock_ingestion_daily` lần đầu:
+[runbook Airflow §1](airflow.md#1-lần-đầu-bật-airflow-hoặc-thêm-dag-mới).
 
 **Nạp lịch sử nến lần đầu** (`rest_ingest history`, ~3,5 triệu nến): chạy `make load-mode` trước, để ES, Kibana và Spark
 streaming không tranh RAM với Kafka và sink. Xong thì `make up-all` lại.
 
+`make up-all` **không** bật `rest-ingest` (profile `rest-loop`): trên prod, Airflow gọi REST DNSE theo DAG. Bật cả hai thì
+DNSE bị gọi hai lần và quota OHLC/secdef cạn gấp đôi.
+
 ## 3. Vận hành hằng ngày
 
-- Lịch batch chạy trên Airflow (:8088). Các DAG là `vnstock_batch_daily`, `_intraday`, `vnstock_sectors_weekly`,
-  `vnstock_quality_daily` và `vnstock_lake_maintenance`. Lịch đọc từ `configs/env/*.yaml → batch.schedules`.
-- Sức khoẻ: Kibana, Airflow UI, Slack `#stock-ops`, `make mem`.
+- Mọi việc có điểm kết thúc chạy trên Airflow (`AIRFLOW_PORT`, mặc định :8088): 8 DAG `vnstock_ingestion_daily`,
+  `_batch_intraday`, `_batch_daily`, `_quality_daily`, `_ml_daily`, `_speed_health`, `_sectors_weekly`, `_lake_maintenance`.
+  Lịch đọc từ `configs/env/*.yaml → batch.schedules`; quality và ML chạy theo Asset sau `vnstock_batch_daily`.
+  Kiểm tra hằng ngày và xử lý run fail: [runbook Airflow](airflow.md).
+- Sức khoẻ: Airflow (lưới DAG), Slack `#stock-ops` (task fail; speed layer tối đa 1 tin/30 phút), Spark Streaming UI
+  (`SPARK_STREAMING_UI_PORT`, mặc định :4040), Kibana (dashboard Pipeline), `make mem`.
+- Đối soát speed ↔ batch mỗi ngày: Mongo `serving_batch.dq_runs`, `dataset = reconcile.speed_vs_batch`.
 - Cập nhật dữ liệu cho DA: `make mongo-dump`, `dvc add data/seed`, rồi `make data-push`.
 
 ## 4. Phát hành

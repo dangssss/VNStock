@@ -12,6 +12,8 @@ Airflow điều phối việc **có điểm kết thúc** của cả 4 lớp, v�
 | Speed | `vnstock_speed_health` (độ tươi serving_rt + lag Kafka) | `spark-streaming`, `alert-engine`, `notifier` |
 | Serving | `vnstock_ml_daily` (predict @champion → Mongo + Kafka) | `api`, `app`; dọn dữ liệu: TTL Mongo `serving_rt.tick`, ILM Elasticsearch |
 
+Vận hành (bật DAG, đọc lưới, chạy lại run fail): [runbook Airflow](../../docs/runbook/airflow.md).
+
 ## Quy ước
 
 - 1 file = 1 DAG, tên `vnstock_<layer>_<tần suất>.py`, `dag_id` trùng tên file.
@@ -25,6 +27,7 @@ Airflow điều phối việc **có điểm kết thúc** của cả 4 lớp, v�
 - Mọi task Spark vào pool `spark` (1 slot, tạo khi Airflow khởi động): không bao giờ 2 driver cùng lúc trên VM 8 GB.
 - Task fail → #stock-ops (`on_failure_callback`, cần `SLACK_WEBHOOK_OPS`). Riêng `vnstock_speed_health` tự gửi có cooldown.
 - `owner` trong `default_args` = role chịu trách nhiệm khi DAG fail.
+- DAG mới được Airflow tạo ở trạng thái **pause**: thêm DAG thì nhớ bật trên máy chủ (runbook §1).
 
 ## DAG
 

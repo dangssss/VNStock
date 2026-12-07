@@ -29,7 +29,7 @@ lệnh theo tình huống và ghi rõ ai dùng.
 | DS | `make up-ds` | `make data-pull` | ~0,4 GB |
 | DE ingestion | `make up-de-ingest` | `make topics` | ~2,3 GB |
 | DE batch | `make up-de-lake` | `make topics`, rồi `make spark-job J=…` | ~1,4 GB (+2 GB/job) |
-| DE kiểm DAG | `make up-de-airflow` | `make airflow-password` | ~2,5 GB |
+| DE kiểm DAG | `make up-de-airflow` | `make airflow-check` | ~2,5 GB |
 | DE realtime | `make up-de-speed` | `make topics` | ~1,9 GB |
 | Nạp dữ liệu lớn | `make load-mode` | | ~1,4 GB |
 | 🔒 Prod | `make up-all` | chỉ máy chủ ≥ 12 GB ([runbook prod](../runbook/prod.md)) | ~9 GB |
@@ -77,7 +77,8 @@ Chi tiết từng preset: [chạy theo role](dev-roles.md). `make roles` in role
 | `make data-push` | Đẩy dữ liệu đã `dvc add` lên remote chung | Người cập nhật dữ liệu |
 | `make seed-da` | Nạp bản dump Mongo (`data/seed`) vào Mongo local | DA · ⚠ ghi đè collection trùng tên |
 | `make mongo-dump` | Dump `serving_batch` và `app` ra `data/seed` | 🔒 máy có dữ liệu thật (prod) |
-| `make airflow-password` | In mật khẩu admin Airflow | DE |
+| `make airflow-check` | Nạp mọi DAG trong container Airflow: lỗi import, `dag_id`, pool `spark` | DE, sau khi sửa DAG |
+| `make airflow-password` | In mật khẩu admin Airflow tự sinh (chỉ khi `.env` không đặt `AIRFLOW_ADMIN_PASSWORD`) | DE |
 
 ### Vận hành prod — 🔒 máy chủ chung
 
@@ -87,6 +88,7 @@ Chi tiết từng preset: [chạy theo role](dev-roles.md). `make roles` in role
 | `make init` | Tạo topic Kafka (lần đầu) |
 | `make kibana` | Data view + dashboard Kibana |
 | `make smoke` | Kiểm nhanh: API health + xếp hạng |
+| `make airflow-check` | DagBag không lỗi, pool `spark` có; rồi bật 8 DAG ([runbook Airflow](../runbook/airflow.md)) |
 
 Thứ tự đầy đủ: [runbook prod](../runbook/prod.md).
 

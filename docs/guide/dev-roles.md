@@ -8,14 +8,17 @@ Cả stack cần khoảng 9 GB, trong khi VM Docker của laptop chỉ có 8 GB.
 | DA | `make data-pull && make up-da && make seed-da` | Mongo, API, Streamlit | ~0,6 GB | App :8501 · `uv run jupyter lab` |
 | DA làm dashboard | `make up-da-kibana` | + Kafka, ES, Kibana, es-sink | ~2,4 GB | Kibana :5601 |
 | DS | `make up-ds` · `make data-pull` | MLflow (SQLite) | ~0,4 GB | MLflow :5000 · `uv run jupyter lab` |
-| DE ingestion | `make up-de-ingest && make topics` | Kafka, Mongo, HDFS, producer, rest-ingest (vòng lặp, profile `rest-loop`), crawler, hdfs-sink, news-processor | ~2,3 GB | HDFS `HDFS_UI_PORT` |
+| DE ingestion | `make up-de-ingest && make topics` | Kafka, Mongo, HDFS, producer, rest-ingest (vòng lặp, profile `rest-loop` — thay cho Airflow), crawler, hdfs-sink, news-processor | ~2,3 GB | HDFS `HDFS_UI_PORT` |
 | DE batch | `make up-de-lake && make topics` · job: `make spark-job J=…` | Kafka, Mongo, HDFS, hdfs-sink, news-processor | ~1,4 GB (+2 GB/job) | HDFS `HDFS_UI_PORT` |
-| DE kiểm DAG | `make up-de-airflow` | Mongo, HDFS, Airflow, Postgres | ~2,5 GB (ước) | Airflow :8088 (`make airflow-password`) |
-| DE realtime | `make up-de-speed && make topics` | Kafka, Mongo, HDFS, Spark streaming, alert-engine, notifier, API, Streamlit | ~1,9 GB | API :8000/docs · App :8501 |
+| DE kiểm DAG | `make up-de-airflow && make airflow-check` | Mongo, HDFS, Airflow, Postgres | ~2,5 GB (ước) | Airflow `AIRFLOW_PORT` (:8088) |
+| DE realtime | `make up-de-speed && make topics` | Kafka, Mongo, HDFS, Spark streaming, alert-engine, notifier, API, Streamlit | ~1,9 GB | API :8000/docs · App :8501 · Spark Streaming :4040 |
 | Nạp dữ liệu lớn | `make load-mode` | như DE batch | ~1,4 GB | |
 
 Số đo và điều kiện đo: [log 2026-12-01](../log/2026-12-01-ram-presets.md). Toàn bộ stack (`make up-all`) chỉ chạy trên
 prod: [runbook prod](../runbook/prod.md).
+
+**DE kiểm DAG:** preset chỉ có Mongo, HDFS, Airflow nên các DAG cần Kafka hay Spark streaming sẽ fail. DAG mới tạo đang
+pause: giữ nguyên pause và *Trigger* tay đúng DAG đang thử. Cách đọc lưới và chạy lại: [runbook Airflow](../runbook/airflow.md).
 
 ## Lệnh hay dùng
 
@@ -49,6 +52,7 @@ Trong lúc chạy job, preset cần thêm khoảng 2 GB.
 | Streamlit (9 trang) | http://localhost:8501 | `APP_PASSWORD` |
 | API (OpenAPI) | http://localhost:8000/docs | header `X-API-Key: API_KEY` |
 | MLflow | http://localhost:5000 | |
-| Kibana · Airflow · Spark · HDFS | :5601 · :8088 · :8080 · `HDFS_UI_PORT` | Airflow: `make airflow-password` |
+| Kibana · Airflow · HDFS | :5601 · `AIRFLOW_PORT` (:8088) · `HDFS_UI_PORT` (:9870) | Airflow: `AIRFLOW_ADMIN_USER` / `AIRFLOW_ADMIN_PASSWORD` trong `.env` (để trống → `make airflow-password`) |
+| Spark | Streaming UI `SPARK_STREAMING_UI_PORT` (:4040, tab Structured Streaming) · master :8080 (chỉ prod, `spark-cluster`) | Job batch Spark chạy trong container một lần, không có UI cố định |
 
-Mọi cổng chỉ bind `127.0.0.1`. Cách mở ra ngoài máy cho buổi demo: [runbook truy cập staging](../runbook/staging-access.md).
+Mọi cổng chỉ bind `127.0.0.1` và đổi được trong `.env` khi bị chiếm (ví dụ `AIRFLOW_PORT=8089`). Cách mở ra ngoài máy cho buổi demo: [runbook truy cập staging](../runbook/staging-access.md).

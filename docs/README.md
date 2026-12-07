@@ -21,7 +21,8 @@ Tài liệu được chia theo **việc bạn đang cần làm**. Mỗi loại n
 | Chuẩn bị và chạy buổi demo đồ án | [runbook/staging-demo](runbook/staging-demo.md) |
 | Cho 3 người ngoài vào máy demo | [runbook/staging-access](runbook/staging-access.md) |
 | Dựng hoặc cập nhật máy chủ prod | [runbook/prod](runbook/prod.md) |
-| Container chết, OOM, 403… | [runbook/troubleshooting](runbook/troubleshooting.md) |
+| Bật DAG, đọc lưới Airflow, chạy lại run fail | [runbook/airflow](runbook/airflow.md) |
+| Container chết, OOM, 403, Airflow không chạy… | [runbook/troubleshooting](runbook/troubleshooting.md) |
 | RAM thực tế, tải đã đo, sự cố cũ | [log/](log/) |
 | Đặt tên nhánh, commit, mở PR, quy tắc Docker/API | [team/working-agreement](team/working-agreement.md) |
 | Ai owner module nào | [team/roles-and-ownership](team/roles-and-ownership.md) |

@@ -10,6 +10,7 @@ Speed layer — Spark Structured Streaming: tick → silver.tick + realtime view
 |---|---|---|
 | `streaming` | Spark Structured Streaming: dnse.tick.v1 → silver.tick (Delta) + Mongo serving_rt.* | silver.tick |
 | `alerts` | Đánh giá AlertRuleSet trên luồng tick/news/prediction → alerts.fired.v1 | alerts.fired.v1 (topic) |
+| `health` | Kiểm độ tươi serving_rt + lag Kafka, chạy từ Airflow (`vnstock_speed_health`) | exit code + #stock-ops |
 
 ## Quy ước
 
@@ -36,6 +37,20 @@ uv run pytest pipelines/speed                  # test Spark (cần `uv sync --al
 
 - Checkpoint ở `lake._checkpoints/speed_*`: khởi động lại đọc tiếp từ offset đã commit; MERGE + upsert nên batch đọc lại vô hại.
 - Trên cluster: `spark.cores.max=1`, executor 512 MB (compose `spark-streaming`) để job batch vẫn chạy được.
+- Spark UI của driver publish ở `127.0.0.1:${SPARK_STREAMING_UI_PORT:-4040}`, tab **Structured Streaming**: query
+  `speed_tick`, `speed_index`, tốc độ input/process, thời gian từng batch. Ngoài giờ giao dịch input = NaN là bình thường.
+
+## `health` — giám sát speed layer (Airflow)
+
+```bash
+python -m vnstock_speed.health        # exit 0 = khoẻ, 1 = có check lỗi; Airflow chạy mỗi 5 phút 9–14h
+```
+
+- Độ tươi `serving_rt.tick` và `serving_rt.rt_index` (chỉ kiểm trong giờ khớp lệnh) và lag Kafka của các consumer group
+  commit offset vào Kafka. `hdfs-sink` lưu offset trong Delta nên báo `n/a`, không làm fail.
+- Ngưỡng: `configs/env/base.yaml → speed.health` (`max_tick_age_seconds`, `max_index_age_seconds`, `max_lag`, `groups`).
+- Lỗi → #stock-ops tối đa 1 tin mỗi `cooldown_seconds` (trạng thái ở Mongo `ops.health_state`); task vẫn fail để lưới
+  Airflow hiện đúng thời gian sự cố.
 
 ## `alerts` — engine cảnh báo (ADR-0010)
 

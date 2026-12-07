@@ -10,7 +10,7 @@ infra/
 │   ├── lake.yml           # namenode, datanode [lake] · spark-master, spark-worker [spark-cluster — prod]
 │   ├── orchestration.yml  # airflow [orchestration]
 │   ├── ml.yml             # mlflow [ml] · ml-train, ml-predict [jobs]
-│   ├── pipelines.yml      # producer-dnse, rest-ingest, news-crawler [ingest] · spark-streaming, alert-engine [speed]
+│   ├── pipelines.yml      # producer-dnse, news-crawler [ingest] · rest-ingest [rest-loop] · spark-streaming, alert-engine [speed]
 │   │                      # hdfs-sink, news-processor [batch] · es-sink [search] · sector-loader [jobs]
 │   ├── serving.yml        # api, app [serving] · notifier [speed]
 │   ├── ops.yml            # mongo-backup [ops]
@@ -43,7 +43,8 @@ Mỗi service thuộc ít nhất một profile, và mọi profile tầng đều 
 | `search` | elasticsearch, kibana, es-sink |
 | `orchestration` | postgres, airflow |
 | `ml` | mlflow (SQLite; prod: `MLFLOW_BACKEND_URI` Postgres) |
-| `ingest` | producer-dnse, rest-ingest, news-crawler |
+| `ingest` | producer-dnse, news-crawler |
+| `rest-loop` | rest-ingest (vòng lặp REST cũ). **Không** thuộc `all`: chỉ role `de-ingest` khi không có Airflow; prod để Airflow gọi REST theo DAG |
 | `batch` | hdfs-sink, news-processor |
 | `speed` | spark-streaming, alert-engine, notifier |
 | `serving` | api, app |
@@ -55,7 +56,8 @@ Mỗi service thuộc ít nhất một profile, và mọi profile tầng đều 
 
 Network `vnstock_default` (staging: `vnstock-staging_default`). Service gọi nhau bằng tên (`kafka:29092`, `mongo:27017`,
 `namenode:8020`, `api:8000`, `mlflow:5000`). Cổng host đều bind `127.0.0.1`, cấu hình trong `.env`: Kafka 9094,
-Mongo 27017, ES 9200, Kibana 5601, Postgres 5432, Airflow 8088, MLflow 5000, HDFS 9870, Spark 8080, API 8000, App 8501.
+Mongo 27017, ES 9200, Kibana 5601, Postgres 5432, Airflow 8088, MLflow 5000, HDFS 9870, Spark master 8080,
+Spark Streaming UI 4040 (`SPARK_STREAMING_UI_PORT`), API 8000, App 8501. Cổng nào bị ứng dụng khác giữ thì đổi biến tương ứng trong `.env`.
 Project `vnstock` và `vnstock-staging` dùng chung cổng nên không chạy cùng lúc; `make up-<role>` và `make stg-*` tự dừng
 project kia.
 
@@ -63,6 +65,7 @@ project kia.
 
 - Kafka tắt auto-create topic: chạy `make topics` sau lần đầu bật Kafka (`make stg-up` tự chạy).
 - HDFS dùng image tự build vì `apache/hadoop` chỉ có amd64.
-- Airflow dùng DockerOperator (mount `docker.sock`) để chạy job bằng image dự án (`vnstock/spark:dev`,
-  `vnstock/batch:dev`), job giới hạn `VNSTOCK_TASK_MEM` (mặc định 2g).
+- Airflow dùng DockerOperator (mount `docker.sock`) để chạy job bằng image dự án (`vnstock/spark`, `vnstock/batch`,
+  `vnstock/ingestion`, `vnstock/ml`, `vnstock/speed`), job giới hạn `VNSTOCK_TASK_MEM` (mặc định 2g). Container `airflow`
+  tự tạo pool `spark` 1 slot và file mật khẩu từ `AIRFLOW_ADMIN_USER`/`AIRFLOW_ADMIN_PASSWORD` mỗi lần khởi động.
 - Prod: cấu hình `.env` và các bước dựng ở [runbook prod](../docs/runbook/prod.md).

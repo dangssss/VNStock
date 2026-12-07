@@ -10,6 +10,8 @@ Tra theo triệu chứng. Khi gặp lỗi mới đã có cách sửa, thêm mộ
 | Job Spark bị kill khi đang có stack chạy | Job cần thêm ~2 GB | Dừng ES/Kibana/streaming hoặc dùng `make load-mode` rồi chạy lại job |
 | Namenode khởi động lại liên tục, không có mạng, sau khi dừng stack bằng `docker stop` | Container giữ network cũ đã bị xoá | `docker compose --profile lake up -d --force-recreate namenode datanode` |
 | Cổng đã bị chiếm khi `make up-<role>` hoặc `make stg-up` | Project kia (`vnstock` / `vnstock-staging`) còn chạy | Các lệnh `make` tự dừng project kia; nếu bật bằng tay thì chạy `make stop-main` hoặc `make stop-stg` |
+| `port is already allocated` với cổng 8088, 9870, 4040… | Ứng dụng khác trên máy đã giữ cổng đó | Đổi cổng host trong `.env` (`AIRFLOW_PORT`, `HDFS_UI_PORT`, `SPARK_STREAMING_UI_PORT`…) rồi bật lại |
+| Không mở được Spark Streaming UI (:4040) | Container `spark-streaming` tạo trước khi compose publish cổng 4040, hoặc streaming không chạy | `docker compose --profile speed up -d --force-recreate spark-streaming`. Ngoài giờ giao dịch cột Avg Input/Process = NaN là bình thường |
 
 ## Kafka và dữ liệu
 
@@ -18,6 +20,22 @@ Tra theo triệu chứng. Khi gặp lỗi mới đã có cách sửa, thêm mộ
 | Producer/consumer báo topic không tồn tại | Kafka tắt auto-create topic | `make topics` (staging: `make stg-up` tự chạy) |
 | Bản ghi biến mất khỏi luồng | Không khớp contract, đã vào dead-letter | Xem topic `ops.deadletter.v1` (trường `error`) |
 | Nến 1D của hôm nay chưa có trong phiên | API 1D của DNSE chưa trả nến ngày đang giao dịch ([log](../log/2026-11-30-dnse-observations.md)) | Đợi snapshot chốt phiên sau 15:05 |
+
+## Airflow
+
+Các bước vận hành đầy đủ: [runbook Airflow](airflow.md).
+
+| Triệu chứng | Nguyên nhân | Cách sửa |
+|---|---|---|
+| Không đăng nhập được Airflow | Thiếu `AIRFLOW_ADMIN_PASSWORD`, hoặc đổi trong `.env` mà container chưa tạo lại | Đặt `AIRFLOW_ADMIN_USER`/`AIRFLOW_ADMIN_PASSWORD` trong `.env` rồi `docker compose --profile orchestration up -d --force-recreate airflow`. Để trống thì Airflow tự sinh: `make airflow-password` |
+| DAG có trong danh sách nhưng không bao giờ chạy theo lịch | Airflow tạo DAG mới ở trạng thái pause | Bật toggle trên UI, hoặc `airflow dags unpause <dag_id>` ([runbook](airflow.md) §1) |
+| Cả run màu hồng (*skipped*) | Gate `is_trading_day` / `in_session` thoát mã 99: ngày nghỉ hoặc ngoài giờ khớp lệnh | Bình thường, không cần làm gì |
+| Task Spark nằm *queued* lâu | Pool `spark` chỉ 1 slot, đang có driver khác chạy | Chờ task trước xong. Không tăng slot trên VM 8 GB |
+| Task chuyển *failed* giữa chừng, log không có traceback, lúc máy tải cao | Scheduler mất heartbeat, coi task là zombie | Đã nới timeout trong `orchestration.yml`. `make mem`, giảm tải (dừng ES/Kibana) rồi Clear task |
+| Task job thoát `137` | Container job vượt `VNSTOCK_TASK_MEM` (mặc định 2g) hoặc VM hết RAM | `make mem`; dừng bớt stack hoặc `make load-mode`, rồi Clear task |
+| DAG báo lỗi import / không hiện trên UI | Lỗi cú pháp, key lịch hoặc job không tồn tại | `uv run pytest pipelines/orchestration` (tĩnh) rồi `make airflow-check` (trong container) |
+| Quota OHLC/secdef DNSE cạn nhanh gấp đôi | `rest-ingest` (profile `rest-loop`) chạy cùng lúc với Airflow | `docker compose --profile rest-loop stop rest-ingest`. Chỉ dùng `rest-loop` khi không có Airflow |
+| `vnstock_speed_health` đỏ | `serving_rt.tick`/`rt_index` cũ hơn ngưỡng, hoặc lag consumer group vượt `max_lag` | Đọc log task (JSON từng check) → `make logs S=spark-streaming` hoặc `S=producer-dnse`; ngưỡng ở `speed.health` |
 
 ## Staging và MLflow
 

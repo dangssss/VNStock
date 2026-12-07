@@ -32,8 +32,22 @@ uv run python -m vnstock_ingestion.rest_ingest snapshot            # nến 1D 14
 uv run python -m vnstock_ingestion.rest_ingest backfill FPT VNINDEX # 1D/1H/1m đủ độ sâu
 uv run python -m vnstock_ingestion.rest_ingest instruments         # danh mục mã (mọi nhóm), 1 lần/ngày
 uv run python -m vnstock_ingestion.rest_ingest refs 20             # giá TC/trần/sàn chính thức, 15 mã/phút
-uv run python -m vnstock_ingestion.rest_ingest                     # service: lịch 6'/10'/chốt 15:05/history/refs 08:01
+uv run python -m vnstock_ingestion.rest_ingest                     # vòng lặp: lịch 6'/10'/chốt 15:05/history/refs 08:01
 ```
+
+Có Airflow (prod, `make up-all`) thì từng lệnh trên chạy thành task của DAG (`vnstock_ingestion_daily`,
+`vnstock_batch_intraday`, `vnstock_batch_daily`), **không** bật vòng lặp. Vòng lặp chỉ là service `rest-ingest` ở profile
+`rest-loop` (role `de-ingest`); chạy cả hai thì DNSE bị gọi hai lần.
+
+### trading_day — gate cho Airflow
+
+```bash
+uv run python -m vnstock_ingestion.trading_day 2026-12-07   # exit 0 = ngày giao dịch, 99 = không
+uv run python -m vnstock_ingestion.trading_day --time       # bây giờ: exit 0 chỉ trong giờ khớp lệnh
+```
+
+Lịch DNSE `/market/working-dates`; thiếu key hoặc DNSE lỗi thì coi T2–T6 là ngày giao dịch (không bao giờ chặn pipeline).
+Mã 99 = `skip_on_exit_code` của DockerOperator: task gate và mọi task sau bị *skipped*.
 
 Trạng thái vận hành (hạn mức OHLC/ngày, mã đã có lịch sử, `ingest_runs` kèm offset Kafka) ở Mongo DB `ops`;
 không có `MONGO_URI` thì dùng bộ nhớ tạm (không lưu). Cấu hình: `configs/env/base.yaml → rest_ingest.*`.

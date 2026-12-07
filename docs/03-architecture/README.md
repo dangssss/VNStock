@@ -1,8 +1,9 @@
-# 03 — Architecture (HLD v2)
+# 03 — Architecture (HLD v3)
 
-![VNStock solution architecture — HLD v2](diagrams/solution-architecture.png)
+![VNStock solution architecture — HLD v3: Lambda + phạm vi điều phối của Airflow](diagrams/solution-architecture.png)
 
-Nguồn sơ đồ: [`diagrams/solution-architecture.excalidraw`](diagrams/solution-architecture.excalidraw) (mở bằng excalidraw.com).
+Nguồn sơ đồ: [`diagrams/solution-architecture-v3.excalidraw`](diagrams/solution-architecture-v3.excalidraw) (frame v3; bản v1/v2 giữ ở
+[`solution-architecture.excalidraw`](diagrams/solution-architecture.excalidraw)), mở bằng excalidraw.com.
 Quyết định công nghệ và lý do: [ADR](adr/).
 
 ## 1. Thành phần → thư mục code
@@ -10,7 +11,7 @@ Quyết định công nghệ và lý do: [ADR](adr/).
 | Lớp (HLD) | Thành phần | Thư mục | Compose service | Profile | Owner |
 |---|---|---|---|---|---|
 | Ingestion | producer-dnse | `pipelines/ingestion/…/producer_dnse` | `producer-dnse` | ingest | DE |
-| | rest-ingest | `…/rest_ingest` | `rest-ingest` | ingest | DE |
+| | rest-ingest | `…/rest_ingest` | Airflow DAG; vòng lặp `rest-ingest` khi không có Airflow | rest-loop | DE |
 | | news-crawler | `…/news_crawler` | `news-crawler` | ingest | DE |
 | | sector-loader | `…/sector_loader` | `sector-loader` (job) | jobs | DE |
 | Bus | Kafka (KRaft, 1 broker) | `contracts/topics.yaml` | `kafka` | (luôn) | DE |
@@ -20,7 +21,7 @@ Quyết định công nghệ và lý do: [ADR](adr/).
 | | news-processor | `pipelines/batch/…/enrichment` | `news-processor` | batch | DE |
 | | HDFS + Delta Lake | `infra/docker/hadoop` | `namenode`, `datanode` | lake | DE |
 | | Spark batch jobs | `pipelines/batch/…/jobs` | `spark-master/worker` | lake | DE + DA |
-| | Airflow | `pipelines/orchestration/dags` | `airflow` | orchestration | DE |
+| | Airflow (8 DAG, cả 4 lớp) | `pipelines/orchestration/dags` | `airflow` | orchestration | DE |
 | ML | ml-trainer, registry | `pipelines/ml/…/train` | MLflow `mlflow` | ml | DS |
 | | ml-prediction | `pipelines/ml/…/predict` | `ml-predict` (job) | jobs | DS |
 | Serving | Mongo (rt + batch + app) | `contracts/datasets/*` (serving) | `mongo` | (luôn) | DE |
