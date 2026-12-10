@@ -16,5 +16,6 @@ Mỗi quyết định kiến trúc/công nghệ = 1 file. Không sửa ADR đã 
 | [0010](0010-alert-engine-python-service.md) | Engine cảnh báo là service Python (sửa hệ quả ADR-0005) |
 | [0011](0011-role-presets-demo-staging.md) | Preset theo role cho VM 8 GB, demo/staging là project riêng, MLflow SQLite + champion qua PR (bổ sung ADR-0007, ADR-0008) |
 | [0012](0012-environments-dev-staging-prod.md) | Ba môi trường dev / staging / prod, nhánh `staging` fast-forward từ `main` (đổi tên ADR-0011: demo → staging) |
+| [0013](0013-ml-block-mlops-lifecycle.md) | *(proposed)* Dựng lại khối ML theo vòng đời MLOps: feature store offline, validation gate, champion–challenger, monitoring |
 
 Mẫu: [0000-template.md](0000-template.md)
