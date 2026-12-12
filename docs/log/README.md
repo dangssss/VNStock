@@ -10,6 +10,7 @@ Quy tắc:
 
 | Ngày | Loại | Mục |
 |---|---|---|
+| 2026-12-13 | Quan sát | [MLflow local + quy ước tag bắt buộc cho run (T006)](2026-12-13-mlflow-local.md) |
 | 2026-12-11 | Số đo | [EDA khối ML: chất lượng dữ liệu, biến động, bộ feature v1, xử lý phiên trống, kiểm định H4–H5](2026-12-11-ml-eda.md) |
 | 2026-12-07 | Quan sát | [Ngày đầu Airflow điều phối 4 lớp trên `make up-all`](2026-12-07-airflow-first-day.md) |
 | 2026-12-01 | Số đo | [RAM staging khi phát lại phiên](2026-12-01-staging-ram.md) |
