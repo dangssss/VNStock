@@ -37,8 +37,14 @@ fairness/PII review.
 ## Quyết định
 
 **1. Bài toán.** Giữ Q3: dự báo biến động thực hiện (realized volatility) `H = 5` phiên của từng mã thanh khoản, gộp
-thêm theo ngành. Thước đo chính: **QLIKE trên phương sai** (bền với nhãn nhiễu); phụ: MAE, RMSE, Spearman,
-precision@top 10 %, và độ ổn định qua các fold (fold tệ nhất). Baseline: naive `vol_20`, EWMA (λ = 0,94), HAR-RV.
+thêm theo ngành. Thước đo (nhóm thống nhất 11/12/2026):
+- **Chính — QLIKE trên phương sai** (bền với nhãn nhiễu, Patton 2011): dùng để train (LightGBM `objective="gamma"`),
+  chọn mô hình và tính KPI.
+- **Phụ — MAE trên độ lệch chuẩn:** báo cáo song song ở mọi bảng kết quả (dễ hiểu, so được với số cũ). Không dùng để
+  chặn promote. Khi hai thước đo cho kết luận ngược nhau thì theo QLIKE và ghi rõ trong báo cáo.
+- Bổ sung: RMSE, Spearman theo ngày, precision@top 10 %, độ ổn định qua các fold (fold tệ nhất).
+
+Baseline: naive `vol_20`, EWMA (λ = 0,94), HAR-RV.
 
 **2. Dữ liệu + DQ gate.** Bước đầu của mọi pipeline: chốt snapshot (`data_version` = phiên bản Delta hoặc SHA-256
 Parquet) → kiểm 6 chiều (đủ, đúng miền, duy nhất, nhất quán, đúng hạn, chính xác) theo contract `gold.bars_1d`. Lỗi
@@ -47,11 +53,11 @@ cho dữ liệu crawl trên máy DS — đổi nghìn đồng → VND, có unit 
 
 | Lỗi nguồn | Luật |
 |---|---|
-| Trùng (mã, ngày) | giữ nến theo quy ước giờ hiện hành (09:00); báo DE nếu còn lọt vào gold |
+| Trùng (mã, ngày) | giữ nến có volume lớn nhất, hoà thì lấy 09:00 (luật "luôn giữ 09:00" sai ở ngày 07/04/2023, xem [log EDA](../../log/2026-12-11-ml-eda.md)); báo DE nếu còn lọt vào gold |
 | Giá ≤ 0 | loại dòng |
 | `close` ngoài `[low, high]` | `high = max(OHLC)`, `low = min(OHLC)`, cờ `is_repaired` |
 | Volume 0 | cờ `is_traded = false`; không sinh log-return 0 giả cho feature và nhãn |
-| Lợi suất ngày vượt biên độ sàn (HOSE ±7 %, HNX ±10 %, UPCoM ±15 %) | cờ `is_jump`; đối chiếu ngày GDKHQ (`silver.corp_events`) và phiên giao dịch đầu tiên; không giải thích được thì loại khỏi nhãn |
+| Lợi suất ngày vượt biên độ sàn (HOSE ±7 %, HNX ±10 % quanh giá đóng cửa phiên trước; UPCoM ±15 % quanh giá bình quân, tức `close_t` trong `[0,85·low_{t−1}; 1,15·high_{t−1}]`; trước 15/01/2013 HOSE ±5 %, HNX ±7 %; trước 01/07/2015 UPCoM ±10 %) | biên độ lấy theo **sàn tại ngày đó** và **biên độ của ngày đó**; ngày giá chỉ nhích một bước 100 đồng luôn hợp lệ. Sàn tại ngày đó lấy từ bảng lịch sử sàn của DE; trong lúc chờ, dùng bảng gần đúng `ml_exchange_history_approx` (suy từ biên độ + `listedDate`, notebook EDA 06; cột `exchange` của gold là sàn hiện tại). Nhãn nhiều sàn (vd `HNX|UPCoM`) thì lấy biên độ rộng nhất, `hit_up`/`hit_dn` = NaN; `ex_code` cũng lấy sàn tại ngày đó, vì sàn hiện tại cho dữ liệu cũ là rò rỉ tương lai; bước nhảy bị đảo lại (phiên sau quay về, hoặc hai bước ≥ 12 % ngược dấu trong ≤ 250 phiên) là nến sai: loại khỏi nhãn và feature; còn lại cờ `is_jump`, đối chiếu ngày GDKHQ (`silver.corp_events`) và phiên giao dịch đầu tiên, không giải thích được thì loại khỏi nhãn. EDA: 92,7 % ca vượt là giao dịch hợp lệ bị so sai biên độ, lỗi thật chạm 0,08 % nhãn; dùng bảng sàn gần đúng và biên độ theo ngày, ca vượt trong universe ở cửa sổ chấm giảm 158 → 58 (44 là lỗi nến), và 3,89 % quan sát universe 12/2022–11/2026 có sàn khác sàn hiện tại |
 | Chỗ nối lịch sử chưa điều chỉnh (lake) | phát hiện bằng cách so với bản kéo lại; đề nghị DE gọi lại `history(only=…)` cho mã vừa qua GDKHQ |
 
 Độ tươi so với lịch giao dịch (`market_calendar`), **không** so với ngày lớn nhất trong dữ liệu. Code cũ so với ngày lớn
@@ -61,7 +67,16 @@ nhất, nên khi job batch 15:30 lỗi thì predict vẫn chạy trên dữ li�
 batch layer (Window theo `symbol` sắp theo `trade_date`). Entity key `symbol`, event time `trade_date`, cột
 `feature_set_version`; contract khai owner, freshness `P1D`, luật DQ. `train` và `predict` **cùng đọc bảng này** — một
 logic feature duy nhất. Point-in-time: mọi feature tại `t` chỉ dùng dữ liệu `≤ t`; dữ liệu tham chiếu thay đổi theo thời
-gian (ngành) nối kiểu as-of. Nhãn tính riêng (`labels`), không nằm trong bảng feature.
+gian (ngành) nối kiểu as-of. Nhãn tính riêng (`labels`), không nằm trong bảng feature:
+`y_t = max( sqrt( (1/5)·Σ_{k=1..5} r²_{t+k} ), 0,001 )`, với `r` là log-lợi suất trên **lưới phiên** (lịch giao dịch ×
+mã; phiên không khớp có `r = 0`) và `t+k` là phiên thứ k trên lịch, không phải dòng thứ k (từ 2022 DNSE không trả dòng
+cho ngày không khớp). Universe tại `t`: ADV20 ≥ 1 tỷ đồng, khớp lệnh ≥ 90 % số phiên trong 20 phiên, ≥ 60 phiên lịch sử
+(~300 mã/ngày). Phiên trống không được điền hay nội suy: ngày cả thị trường nghỉ (cuối tuần, lễ, Tết) không có trên lưới, và
+không `reindex` về lịch ngày liên tục rồi forward-fill (cách đó chèn 31,8 % ngày có lợi suất 0 giả, kéo cc20 xuống ~15 %,
+tới ~35 % khi cửa sổ trùm Tết); ngày nguồn thiếu cả
+thị trường bị loại khỏi lịch; phiên mã không khớp giữ giá cũ (`r = 0`), thay đổi giá dồn vào lần khớp lại; mã bị hạn chế
+giao dịch (chỉ khớp thứ Sáu) tự rơi khỏi universe. Số liệu chọn nhãn, universe và cách xử lý phiên trống:
+[log EDA](../../log/2026-12-11-ml-eda.md).
 
 **4. Training pipeline** (job tay + DAG tuần sinh ứng viên):
 resolve snapshot → DQ gate → đọc `gold.ml_features` → walk-forward có khoảng trống `H` → baseline + ứng viên
@@ -71,12 +86,20 @@ fold, theo sàn) → so challenger với champion (kiểm định Diebold–Mari
 `@challenger`.
 
 **Chọn feature** bằng ablation theo nhóm (biến động, đà giá, biên độ, thanh khoản, thị trường/ngành): mỗi bộ feature là
-một run MLflow chạy trên cùng walk-forward, nên phần selection tái lập được. Ứng viên ngoài 8 feature cũ: Parkinson /
-Garman–Klass, số phiên chạm trần/sàn trong 20 phiên (biên độ sàn nén biến động đo được — đặc thù thị trường Việt Nam),
-biến động VNINDEX, biến động ngành.
+một run MLflow chạy trên cùng walk-forward, nên phần selection tái lập được. Bộ khởi đầu `v1` gồm 19 feature chốt từ
+EDA: biến động 5/20/60 phiên, EWMA, Parkinson, biên độ trong ngày; lợi suất và khoảng cách tới MA20; cờ chạm trần/sàn
+trong phiên (đặc thù thị trường Việt Nam); giá trị giao dịch bất thường, ADV, bước giá, sàn (danh sách và bằng chứng ở
+[log EDA](../../log/2026-12-11-ml-eda.md)). Ablation thử thêm: biến động thị trường (trung bình đều universe, vì VNINDEX
+trong dữ liệu thiếu 35 phiên), mùa BCTC, Garman–Klass, khoảng trống qua đêm, mức giá (log), biến động tính theo dòng có
+khớp thay vì theo phiên, số ngày nghỉ trong 5 phiên tới; và bỏ lợi suất 20 phiên, khoảng cách tới MA20. Quyết định giữ/bỏ
+chỉ dựa trên các fold validation đặt trước sáu tháng chấm chính thức; sáu fold chấm chỉ để báo kết quả (IC của nhóm đà giá
+chỉ có ý nghĩa trên 12/2022–12/2026, giai đoạn trùm các tháng chấm; trên 2016–11/2022 thì không). Đã loại: số phiên chạm trần/sàn trong 20
+phiên (không thêm thông tin khi đã có biến động 5 phiên). Biến động ngành để giai đoạn 2 (chưa có dữ liệu ngành).
 
 **5. Validation gate dạng policy-as-code** (hàm Python, có unit test). Từ chối promote nếu: thiếu model card hoặc báo
-cáo validation; thiếu `data_version`/`feature_set_version`; không thắng naive ≥ 10 % (problem framing §5); thua
+cáo validation; thiếu `data_version`/`feature_set_version`; skill QLIKE so với naive < 10 % (problem framing §5); không
+thắng HAR-log bằng kiểm định Diebold–Mariano p < 0,05 trên chuỗi QLIKE theo ngày (HAR-log fit lại mỗi fold, lấy biến thể
+cửa sổ cuộn hoặc mở rộng tốt hơn; thêm ngày 12/12/2026 vì riêng EWMA đã đạt skill 11 %, xem [log EDA](../../log/2026-12-11-ml-eda.md)); thua
 champion hoặc chênh lệch không có ý nghĩa thống kê; fold tệ nhất kém hơn naive; chưa có `@previous` để rollback.
 
 **6. Registry & vòng đời.** Alias `@challenger` → `@champion` → `@previous`; tag `status` ∈ {candidate, validating,
@@ -138,6 +161,8 @@ cần online feature store: Mongo đóng vai kho phục vụ, contract đóng va
   1.1.0 (field mới, optional; sửa `write_mode: append` → `merge` cho khớp code); luật `ml_high_volatility` → luật vượt
   dải `k · sigma_1d`; alert engine thêm xử lý `ml_signal` (DE-3); đưa nến chỉ số (VNINDEX…) vào gold, vì `gold.bars_1d`
   chỉ giữ cổ phiếu.
+- **Tài liệu:** problem framing §5 đổi KPI sang QLIKE (MAE báo cáo kèm); runbook `staging-demo` và `staging-access`
+  đang nhắc metric cũ `mae`, `fold_mae`, model `hgb` → sửa theo tên metric mới khi có predict (M5).
 - **Orchestration:** `vnstock_ml_daily` thành features → predict → monitor; thêm `vnstock_ml_training` (tuần);
   `PASS_ENV` thêm `MLFLOW_TRACKING_USERNAME/PASSWORD` (thiếu thì task gặp 401 khi MLflow bật basic-auth).
 - **Ingestion (DE):** gọi lại `history(only=…)` cho mã vừa qua GDKHQ để lake có lịch sử đã điều chỉnh.

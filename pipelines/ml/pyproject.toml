@@ -1,19 +1,25 @@
 [project]
 name = "vnstock-ml"
 version = "0.1.0"
-description = "ML — feature, train (MLflow tracking + registry), batch prediction → ml.predictions.v1."
+description = "ML — dự báo biến động 5 phiên: feature, train (MLflow tracking + registry), batch prediction, monitor (ADR-0013)."
 requires-python = ">=3.12,<3.13"
 dependencies = [
   "vnstock-common",
   "vnstock-batch",                # delta-rs helpers (lake.py), Kafka producer JSON
   "pandas>=2.2",
   "pyarrow>=18",
+  "numpy>=2.0",
 ]
 
 [project.optional-dependencies]
 train = [
   "mlflow>=3.18",
   "scikit-learn>=1.6",
+  "lightgbm>=4.5",                # ứng viên chính, objective="gamma" (QLIKE)
+  "statsmodels>=0.14",            # HAR (OLS), ACF/Ljung–Box, Mincer–Zarnowitz
+  "arch>=7.0",                    # GARCH / GJR-GARCH baseline
+  "scipy>=1.14",
+  "matplotlib>=3.9",              # hình cho model card, EDA, chương 7
 ]
 
 [tool.uv.sources]
