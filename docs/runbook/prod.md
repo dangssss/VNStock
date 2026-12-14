@@ -26,7 +26,7 @@ make smoke                                        # API health + xếp hạng
 make airflow-check                                # DagBag không lỗi import, pool "spark" có
 ```
 
-Sau đó bật 8 DAG (Airflow tạo DAG ở trạng thái pause) và chạy tay `vnstock_ingestion_daily` lần đầu:
+Sau đó bật 7 DAG (Airflow tạo DAG ở trạng thái pause) và chạy tay `vnstock_ingestion_daily` lần đầu:
 [runbook Airflow §1](airflow.md#1-lần-đầu-bật-airflow-hoặc-thêm-dag-mới).
 
 **Nạp lịch sử nến lần đầu** (`rest_ingest history`, ~3,5 triệu nến): chạy `make load-mode` trước, để ES, Kibana và Spark
@@ -37,9 +37,10 @@ DNSE bị gọi hai lần và quota OHLC/secdef cạn gấp đôi.
 
 ## 3. Vận hành hằng ngày
 
-- Mọi việc có điểm kết thúc chạy trên Airflow (`AIRFLOW_PORT`, mặc định :8088): 8 DAG `vnstock_ingestion_daily`,
-  `_batch_intraday`, `_batch_daily`, `_quality_daily`, `_ml_daily`, `_speed_health`, `_sectors_weekly`, `_lake_maintenance`.
-  Lịch đọc từ `configs/env/*.yaml → batch.schedules`; quality và ML chạy theo Asset sau `vnstock_batch_daily`.
+- Mọi việc có điểm kết thúc chạy trên Airflow (`AIRFLOW_PORT`, mặc định :8088): 7 DAG `vnstock_ingestion_daily`,
+  `_batch_intraday`, `_batch_daily`, `_quality_daily`, `_speed_health`, `_sectors_weekly`, `_lake_maintenance`.
+  Lịch đọc từ `configs/env/*.yaml → batch.schedules`; quality chạy theo Asset sau `vnstock_batch_daily`
+  (`vnstock_ml_daily` tạm gỡ khi dựng lại khối ML, trở lại ở M5 (ADR-0013)).
   Kiểm tra hằng ngày và xử lý run fail: [runbook Airflow](airflow.md).
 - Sức khoẻ: Airflow (lưới DAG), Slack `#stock-ops` (task fail; speed layer tối đa 1 tin/30 phút), Spark Streaming UI
   (`SPARK_STREAMING_UI_PORT`, mặc định :4040), Kibana (dashboard Pipeline), `make mem`.

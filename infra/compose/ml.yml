@@ -38,6 +38,7 @@ services:
     depends_on:
       postgres: {condition: service_healthy, required: false}   # chỉ khi backend Postgres
 
+  # ml-train / ml-predict: vnstock_ml.train và .predict đang dựng lại (ADR-0013) — có lại ở M3 / M5
   ml-train:                       # walk-forward + registry (job) — chạy: make job J=ml-train
     <<: &ml-job
       build:

@@ -1,6 +1,6 @@
 # Runbook: Airflow
 
-Airflow 3.4 chạy mọi việc **có điểm kết thúc** của cả 4 lớp (8 DAG) và giám sát các service chạy liên tục. Thiết kế,
+Airflow 3.4 chạy mọi việc **có điểm kết thúc** của cả 4 lớp (7 DAG; `vnstock_ml_daily` tạm gỡ khi dựng lại khối ML, trở lại ở M5 (ADR-0013)) và giám sát các service chạy liên tục. Thiết kế,
 quy ước và bảng DAG: [pipelines/orchestration](../../pipelines/orchestration/README.md). Trang này chỉ gồm các bước vận hành.
 
 - UI: `http://localhost:${AIRFLOW_PORT}`, mặc định :8088. Cổng bị chiếm thì đặt `AIRFLOW_PORT` khác trong `.env`.
@@ -19,18 +19,18 @@ AF="docker compose --profile orchestration exec airflow airflow"
    make airflow-check
    ```
 
-   Kết quả mong đợi: không có lỗi import, đủ 8 `dag_id`, pool `spark` (1 slot).
+   Kết quả mong đợi: không có lỗi import, đủ 7 `dag_id`, pool `spark` (1 slot).
 
-2. Airflow tạo DAG mới ở trạng thái **pause**. Trên prod (`make up-all`), bật cả 8 DAG:
+2. Airflow tạo DAG mới ở trạng thái **pause**. Trên prod (`make up-all`), bật cả 7 DAG:
 
    ```bash
    for d in vnstock_ingestion_daily vnstock_batch_intraday vnstock_batch_daily vnstock_quality_daily \
-            vnstock_ml_daily vnstock_speed_health vnstock_sectors_weekly vnstock_lake_maintenance; do
+            vnstock_speed_health vnstock_sectors_weekly vnstock_lake_maintenance; do
      $AF dags unpause "$d"
    done
    ```
 
-   Kết quả mong đợi: tab **Dags** hiện 8 DAG, toggle đều bật, không DAG nào gắn nhãn *Paused*.
+   Kết quả mong đợi: tab **Dags** hiện 7 DAG, toggle đều bật, không DAG nào gắn nhãn *Paused*.
    Trên laptop (`make up-de-airflow`) thì giữ pause và *Trigger* tay đúng DAG đang thử, vì preset này không có Kafka
    hay Spark streaming.
 
@@ -50,7 +50,7 @@ Mở tab **Dags**, lọc `vnstock_`, xem cột *Last Run* và ô gần nhất c�
 |---|---|---|
 | T2–T6 08:01 | `vnstock_ingestion_daily` | success (ngày nghỉ: skipped) |
 | 9:00–14:59 | `vnstock_batch_intraday` (6 phút/lần), `vnstock_speed_health` (5 phút/lần) | xanh, ngoài giờ khớp lệnh là skipped |
-| T2–T6 15:10 | `vnstock_batch_daily` | success, rồi tự kích `vnstock_quality_daily` và `vnstock_ml_daily` (Asset) |
+| T2–T6 15:10 | `vnstock_batch_daily` | success, rồi tự kích `vnstock_quality_daily` (Asset) |
 | T2 07:00 | `vnstock_sectors_weekly` | success |
 | T7 02:00 | `vnstock_lake_maintenance` | success |
 

@@ -3,7 +3,8 @@
 Non-trading days stop at the gate (DNSE working dates). The closing snapshot replaces rest-ingest's 15:05 loop step;
 bars waits for hdfs_sink to flush it to bronze. corp_events runs before market because the market job needs ex-date
 reference prices from it. ``history`` (1D/1H/1m of tracked symbols, off-hours) runs alongside, it feeds tomorrow.
-The gold writes are Airflow assets: vnstock_quality_daily and vnstock_ml_daily start when they land.
+The gold writes are Airflow assets: vnstock_quality_daily starts when they land
+(vnstock_ml_daily too, once it is back in M5 — ADR-0013).
 Writes to gold are checked by the dataset's run_on:write quality rules inside the job (a failing error check fails
 the task, the old data stays). Owner: data-engineering (DE-lake).
 """

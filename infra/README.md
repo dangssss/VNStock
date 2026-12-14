@@ -9,7 +9,7 @@ infra/
 │   ├── core.yml           # kafka [bus] · mongo [store] · elasticsearch, kibana [search] · postgres [orchestration]
 │   ├── lake.yml           # namenode, datanode [lake] · spark-master, spark-worker [spark-cluster — prod]
 │   ├── orchestration.yml  # airflow [orchestration]
-│   ├── ml.yml             # mlflow [ml] · ml-train, ml-predict [jobs]
+│   ├── ml.yml             # mlflow [ml] · ml-train, ml-predict [jobs] (chưa chạy được tới M3/M5)
 │   ├── pipelines.yml      # producer-dnse, news-crawler [ingest] · rest-ingest [rest-loop] · spark-streaming, alert-engine [speed]
 │   │                      # hdfs-sink, news-processor [batch] · es-sink [search] · sector-loader [jobs]
 │   ├── serving.yml        # api, app [serving] · notifier [speed]

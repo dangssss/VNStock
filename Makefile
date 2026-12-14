@@ -90,7 +90,7 @@ logs: ## Log 1 service: make logs S=producer-dnse
 build: ## Build lại image: make build S=api
 	$(COMPOSE) --profile all --profile jobs build $(S)
 
-job: ## Chạy job 1 lần: make job J=sector-loader | ml-predict
+job: ## Chạy job 1 lần: make job J=sector-loader
 	$(COMPOSE) --profile all --profile jobs run --rm $(J)
 
 topics: ## Tạo Kafka topic theo contracts/topics.yaml
@@ -199,15 +199,13 @@ stg-check:
 	@b=$$(git rev-parse --abbrev-ref HEAD); [ "$$b" = staging ] || \
 	  echo "⚠ đang ở nhánh $$b — bản demo chạy từ worktree nhánh staging (make stg-worktree)"
 
-stg-init: stg-check stop-main ## (1 lần) nạp Mongo + lake staging từ snapshot, train + predict lên MLflow staging
+stg-init: stg-check stop-main ## (1 lần) nạp Mongo + lake staging từ snapshot (train + predict trở lại ở M5, ADR-0013)
 	$(STG) --profile store --profile lake --profile ml up -d --build --wait mongo namenode datanode mlflow
 	@for db in $(SEED_DBS); do \
 	  $(STG) --profile store exec -T mongo mongorestore --uri="$(MONGO_URI_DOCKER)" --gzip --archive --drop --quiet \
 	    < $(SEED_DIR)/$$db.archive.gz || exit 1; done
 	$(STG) --profile all --profile jobs run --rm --no-deps --build staging-data \
 	  python -m vnstock_batch.staging restore --src /snapshot
-	$(STG) --profile all --profile jobs run --rm --no-deps --build ml-train
-	$(STG) --profile all --profile jobs run --rm --no-deps ml-predict python -m vnstock_ml.predict --no-kafka
 
 stg-up: stg-check stop-main ## Bật staging: Kafka, streaming, cảnh báo, API, Streamlit, MLflow + phát lại phiên đã chụp
 	$(STG) --profile bus up -d --wait kafka

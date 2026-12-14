@@ -8,7 +8,7 @@ needs no Spark/Java and every job runs exactly as it does by hand:
     quality()                      → vnstock/spark     spark-submit …/quality/__main__.py   (pool "spark")
     ingestion_job("sector_loader") → vnstock/ingestion python -m vnstock_ingestion.sector_loader
     rest_ingest("snapshot")        → vnstock/ingestion python -m vnstock_ingestion.rest_ingest snapshot
-    ml_job("predict")              → vnstock/ml        python -m vnstock_ml.predict
+    ml_job("predict")              → vnstock/ml        python -m vnstock_ml.predict   (module back in M5)
     speed_job("health")            → vnstock/speed     python -m vnstock_speed.health
     trading_day_gate()             → vnstock/ingestion python -m vnstock_ingestion.trading_day <day>
                                      exit 99 = not a trading day → task skipped, and everything after it

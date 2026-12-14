@@ -43,7 +43,7 @@ cp .env.staging.example .env.staging   # đổi mọi change-me, không dùng l�
 ## 3. Bật staging (trong worktree `../<repo>-staging`)
 
 ```bash
-make stg-init       # lần đầu (~2 phút): nạp Mongo + lake staging, train + predict → MLflow có run và @champion
+make stg-init       # lần đầu (~1 phút): nạp Mongo + lake staging. Train + predict trở lại ở M5 (ADR-0013)
 make stg-up         # Kafka + topic, streaming, cảnh báo, API, Streamlit, MLflow, tick-replay (~3 phút)
 make stg-tunnel     # mở app.<domain>, mlflow.<domain>, ssh.<domain> qua Cloudflare tunnel (runbook truy cập)
 make stg-ps && make stg-mem
@@ -66,7 +66,7 @@ Trong lúc demo **không** chạy job Spark (cần thêm ~2 GB) và không chạ
 | 0–2 | Người dẫn | Sơ đồ 1 server, 3 role ([truy cập](staging-access.md)) | Lambda: speed + batch + serving |
 | 2–6 | DE | `ssh mac-demo` (qua `ssh.<domain>`) → `make stg-ps`, `make stg-mem`, `make stg-logs S=tick-replay`, `make stg-logs S=spark-streaming` | Tick → Kafka → streaming từng micro-batch; mọi container có giới hạn RAM |
 | 6–10 | Client | Đăng nhập, xem Thị trường, mã FPT, thêm watchlist, tạo cảnh báo giá sát giá hiện tại | Số liệu cập nhật vài giây một lần; cảnh báo bật trong app |
-| 10–13 | DS | MLflow: experiment `vnstock-volatility` → so sánh `naive-vol20` và `hgb` (`mae`, `fold_mae`) → Models → `@champion` | Walk-forward, baseline, model có version, tag `data_version` |
+| 10–13 | DS | MLflow: experiment `vnstock-volatility`, quy ước tên run và 4 tag bắt buộc (`pipelines/ml/README.md`). So sánh model và `@champion` có lại khi khối ML xong M3–M5 (ADR-0013) | Lineage: `data_version`, `feature_set_version`, `git_commit`, `fold` |
 | 13–15 | DE (tuỳ chọn) | `docker kill vnstock-staging-alert-engine-1` → `make stg-ps` | Tự khởi động lại (`restart: unless-stopped`) |
 
 Nếu đường vào từ xa lỗi giữa buổi: demo tại chỗ bằng `localhost:8501` và `localhost:5000` trên máy chủ, hoặc dùng ảnh chụp dự phòng.
