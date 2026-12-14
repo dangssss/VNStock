@@ -10,7 +10,7 @@ Airflow điều phối việc **có điểm kết thúc** của cả 4 lớp, v�
 | Ingestion | REST DNSE: `instruments`, `refs`, `backfill`, snapshot trong phiên + chốt phiên, `history`; `sector_loader` | `producer-dnse` (WebSocket), `news-crawler` |
 | Batch | `bars`, `market`, `volatility`, `corp_events`, `business_results`, `sectors`, `compact`, quality, đối soát | `hdfs-sink`, `es-sink`, `news-processor` |
 | Speed | `vnstock_speed_health` (độ tươi serving_rt + lag Kafka) | `spark-streaming`, `alert-engine`, `notifier` |
-| Serving | `vnstock_ml_daily` (predict @champion → Mongo + Kafka) | `api`, `app`; dọn dữ liệu: TTL Mongo `serving_rt.tick`, ILM Elasticsearch |
+| Serving | `vnstock_ml_daily` (predict @champion → Mongo + Kafka) — tạm gỡ trong lúc dựng lại khối ML, trở lại ở M5 (ADR-0013) | `api`, `app`; dọn dữ liệu: TTL Mongo `serving_rt.tick`, ILM Elasticsearch |
 
 Vận hành (bật DAG, đọc lưới, chạy lại run fail): [runbook Airflow](../../docs/runbook/airflow.md).
 
@@ -37,7 +37,7 @@ Vận hành (bật DAG, đọc lưới, chạy lại run fail): [runbook Airflow
 | `vnstock_batch_intraday` | `market_snapshot` mỗi 6 phút 9–14h | `in_session` → `snapshot` → chờ `hdfs_sink` flush → `bars --since hôm nay` → `market --day hôm nay` |
 | `vnstock_batch_daily` | `bars_daily` 15:10 T2–T6 | `is_trading_day` → `close_snapshot` → chờ flush; `corp_events`, `business_results` → `bars` → `market`, `volatility` (asset gold); `history` |
 | `vnstock_quality_daily` | asset `market_snapshot` + `sector_volatility` | `quality` (luật `run_on: schedule/both`) → `reconcile` (silver.tick ↔ gold.bars_1d) → `serving_batch.dq_runs` |
-| `vnstock_ml_daily` | asset `bars_1d` | `predict` (@champion) → `gold.price_predictions`, `serving_batch.predictions`, `ml.predictions.v1` |
+| `vnstock_ml_daily` | asset `bars_1d` | *Tạm gỡ (ADR-0013): `vnstock_ml.predict` đã bỏ, DAG trở lại ở M5 thành features → predict → monitor* |
 | `vnstock_speed_health` | `speed_health` mỗi 5 phút 9–14h | `in_session` → `vnstock_speed.health` (ngưỡng: `speed.health`) |
 | `vnstock_sectors_weekly` | `sectors_weekly` 07:00 T2 | `sector_loader` (crawler) → chờ flush → `sectors` |
 | `vnstock_lake_maintenance` | `compact_lake` 02:00 T7 | OPTIMIZE + VACUUM mọi bảng Delta |

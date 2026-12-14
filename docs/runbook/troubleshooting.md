@@ -42,6 +42,13 @@ Các bước vận hành đầy đủ: [runbook Airflow](airflow.md).
 | Triệu chứng | Nguyên nhân | Cách sửa |
 |---|---|---|
 | MLflow trả 403 khi vào qua `mlflow.<domain>` | Hostname lạ chưa được cho phép | Đặt `MLFLOW_ALLOWED_HOSTS=mlflow.<domain>` trong `.env.staging` (`make stg-tunnel` in ra giá trị) rồi `make stg-up` |
+| Đăng nhập Streamlit staging báo sai mật khẩu | Dùng `APP_PASSWORD` của `.env`; staging đọc `.env.staging` sau nên giá trị đó đè lên | Dùng `APP_PASSWORD` trong `.env.staging` ([runbook demo](staging-demo.md) bước 2) |
+| `spark-streaming` khởi động lại vài lần ngay sau `make stg-up`, log có `SafeModeException` | Namenode vừa tạo lại, còn ở safe mode | Chờ ~1 phút. Bình thường nếu sau đó có "speed layer running" và số restart đứng yên |
+| `make stg-ps` chỉ còn `tunnel-named` (hoặc trống) | Container staging đã bị `docker compose down`; volume vẫn còn | `make stg-up` (không cần `stg-init`) |
+| Link `*.trycloudflare.com` báo "không tìm thấy địa chỉ" ngay sau `make stg-quick` | DNS của link mới chưa có, hoặc máy đã nhớ kết quả "không tồn tại" từ lần thử quá sớm | Đợi 1–2 phút hoặc mở bằng 4G |
+| Link `*.trycloudflare.com` trả 530 | Quick tunnel đã tắt hoặc khởi động lại (link cũ chết vĩnh viễn) | `make stg-quick` để lấy link mới rồi gửi lại |
+| Link MLflow quick tunnel trả 403 | `MLFLOW_ALLOWED_HOSTS` chưa có `*.trycloudflare.com` | Đặt trong `.env.staging` rồi `make stg-up` |
+| `make stg-tunnel` báo chưa có hostname dù đã thêm route | Route thêm ở *Hostname routes* (route riêng cho WARP) hoặc sai tunnel, không phải *Published application routes* của tunnel `vnstock` | Thêm lại đúng chỗ ([truy cập](staging-access.md) bước 1.2); chưa có tên miền thì dùng `make stg-quick` |
 | `make stg-tunnel` báo tunnel chưa kết nối | Token sai, hết hạn, hoặc mạng chặn kết nối ra 443 | Chép lại token của tunnel `vnstock` vào `CLOUDFLARE_TUNNEL_TOKEN`; xem `make stg-logs S=tunnel-named` |
 | `make stg-tunnel` báo chưa có hostname nào | Tunnel chưa có route | Thêm Public hostname trên dashboard ([truy cập](staging-access.md) bước 1.2) |
 | Hostname báo lỗi 502 hoặc 1033 | Connector không chạy (1033), hoặc staging chưa bật / service sai (502) | `make stg-up` rồi `make stg-tunnel`; service phải là `http://app:8501`, `http://mlflow:5000` |

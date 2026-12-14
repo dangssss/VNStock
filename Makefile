@@ -90,7 +90,7 @@ logs: ## Log 1 service: make logs S=producer-dnse
 build: ## Build lại image: make build S=api
 	$(COMPOSE) --profile all --profile jobs build $(S)
 
-job: ## Chạy job 1 lần: make job J=sector-loader | ml-predict
+job: ## Chạy job 1 lần: make job J=sector-loader
 	$(COMPOSE) --profile all --profile jobs run --rm $(J)
 
 topics: ## Tạo Kafka topic theo contracts/topics.yaml
@@ -103,8 +103,8 @@ JOB_MEM ?= 2g
 # local mode: heap JVM + Python worker (ghi Mongo) phải vừa JOB_MEM — bars toàn lịch sử (3,5 triệu nến): 161 s
 JOB_DRIVER_MEM ?= 1g
 # Spark local trong container job (laptop); prod đặt SPARK_MASTER=spark://spark-master:7077 trong .env
-SPARK_MASTER_DOCKER = $$(m=$$(grep -s '^SPARK_MASTER=' .env | cut -d= -f2- | sed -E 's/[[:space:]]+#.*//'); echo "$${m:-local[2]}")
-IMAGE_TAG_DOCKER = $$(t=$$(grep -s '^VNSTOCK_IMAGE_TAG=' .env | cut -d= -f2- | sed -E 's/[[:space:]]+#.*//'); echo "$${t:-dev}")
+SPARK_MASTER_DOCKER = $$(m=$$(grep -s '^SPARK_MASTER=' .env | cut -d= -f2- | sed -E 's/[[:space:]]+\#.*//'); echo "$${m:-local[2]}")
+IMAGE_TAG_DOCKER = $$(t=$$(grep -s '^VNSTOCK_IMAGE_TAG=' .env | cut -d= -f2- | sed -E 's/[[:space:]]+\#.*//'); echo "$${t:-dev}")
 SEED_DIR ?= data/seed
 SPARK_ENTRY := /opt/venv/lib/python3.12/site-packages/vnstock_batch/jobs/__main__.py
 MONGO_URI_DOCKER = mongodb://$${MONGO_ROOT_USER:-root}:$$(grep '^MONGO_ROOT_PASSWORD=' .env | cut -d= -f2-)@mongo:27017/?authSource=admin
@@ -148,7 +148,7 @@ seed-da: ## (DA) Nạp $(SEED_DBS) từ $(SEED_DIR) vào Mongo local (--drop col
 	done
 
 check-compose: ## Mọi service có giới hạn RAM + profile (CI chạy lệnh này)
-	@docker compose --env-file .env.example --profile all --profile jobs --profile staging --profile staging-tunnel config --format json | python3 infra/scripts/check_compose.py
+	@docker compose --env-file .env.example --profile all --profile jobs --profile staging --profile staging-tunnel --profile staging-quick config --format json | python3 infra/scripts/check_compose.py
 
 ##@ Staging (docs/runbook/staging-demo.md) — nhánh staging, worktree riêng, project vnstock-staging, secret .env.staging
 STG_ENV ?= .env.staging
@@ -156,9 +156,10 @@ STG_DIR := data/staging
 STG_PROJECT := vnstock-staging
 STG := $(COMPOSE) -p $(STG_PROJECT) --env-file .env --env-file $(STG_ENV)
 STG_PROFILES ?= bus store lake speed serving ml staging
-STG_ALL := --profile all --profile staging --profile staging-tunnel
+STG_ALL := --profile all --profile staging --profile staging-tunnel --profile staging-quick
 STG_WT ?= $(abspath $(CURDIR)/../$(notdir $(CURDIR))-staging)
 .PHONY: stop-main stop-stg stg-worktree stg-release stg-snapshot stg-check stg-init stg-up stg-tunnel stg-tunnel-off \
+        stg-quick stg-quick-off \
         stg-down stg-reset stg-ps stg-logs stg-mem
 
 stop-main:
@@ -199,15 +200,13 @@ stg-check:
 	@b=$$(git rev-parse --abbrev-ref HEAD); [ "$$b" = staging ] || \
 	  echo "⚠ đang ở nhánh $$b — bản demo chạy từ worktree nhánh staging (make stg-worktree)"
 
-stg-init: stg-check stop-main ## (1 lần) nạp Mongo + lake staging từ snapshot, train + predict lên MLflow staging
+stg-init: stg-check stop-main ## (1 lần) nạp Mongo + lake staging từ snapshot (train + predict trở lại ở M5, ADR-0013)
 	$(STG) --profile store --profile lake --profile ml up -d --build --wait mongo namenode datanode mlflow
 	@for db in $(SEED_DBS); do \
 	  $(STG) --profile store exec -T mongo mongorestore --uri="$(MONGO_URI_DOCKER)" --gzip --archive --drop --quiet \
 	    < $(SEED_DIR)/$$db.archive.gz || exit 1; done
 	$(STG) --profile all --profile jobs run --rm --no-deps --build staging-data \
 	  python -m vnstock_batch.staging restore --src /snapshot
-	$(STG) --profile all --profile jobs run --rm --no-deps --build ml-train
-	$(STG) --profile all --profile jobs run --rm --no-deps ml-predict python -m vnstock_ml.predict --no-kafka
 
 stg-up: stg-check stop-main ## Bật staging: Kafka, streaming, cảnh báo, API, Streamlit, MLflow + phát lại phiên đã chụp
 	$(STG) --profile bus up -d --wait kafka
@@ -223,6 +222,18 @@ stg-tunnel: ## Mở đường vào qua Cloudflare tunnel (hostname + Access cấ
 
 stg-tunnel-off: ## Đóng đường vào (dừng connector; hostname báo lỗi cho tới khi stg-tunnel lại)
 	$(STG) --profile staging-tunnel stop tunnel-named
+
+stg-quick: ## Quick tunnel (không cần tên miền): in link *.trycloudflare.com CÔNG KHAI cho Streamlit + MLflow
+	$(STG) --profile staging-quick up -d tunnel-quick-app tunnel-quick-mlflow
+	@for s in tunnel-quick-app tunnel-quick-mlflow; do u=""; for i in $$(seq 1 20); do \
+	  u=$$($(STG) --profile staging-quick logs $$s 2>&1 | grep -o 'https://[a-z0-9-]*\.trycloudflare\.com' | tail -1); \
+	  [ -n "$$u" ] && break; sleep 2; done; echo "$$s: $${u:-chưa có link — make stg-logs S=$$s}"; done
+	@grep -qE '^MLFLOW_ALLOWED_HOSTS=[^#]*trycloudflare' $(STG_ENV) || \
+	  echo "! MLflow trả 403 qua link này: đặt MLFLOW_ALLOWED_HOSTS=*.trycloudflare.com trong $(STG_ENV) rồi make stg-up"
+	@echo "⚠ link công khai, không có Cloudflare Access — tắt bằng make stg-quick-off sau buổi demo"
+
+stg-quick-off: ## Tắt quick tunnel (link cũ chết luôn; bật lại sẽ ra link mới)
+	$(STG) --profile staging-quick stop tunnel-quick-app tunnel-quick-mlflow
 
 stg-down: ## Dừng staging (giữ volume — stg-up lại không cần init)
 	$(STG) $(STG_ALL) stop

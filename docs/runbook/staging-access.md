@@ -10,8 +10,8 @@ Mọi cổng Docker chỉ bind `127.0.0.1`. Đường vào từ thiết bị kh�
 
 | Người | Vào bằng | Đăng nhập | Xem gì |
 |---|---|---|---|
-| Client | `https://app.<domain>` | Access (OTP email) + `APP_PASSWORD` | Thị trường, mã, watchlist, cảnh báo |
-| DS | `https://mlflow.<domain>` | Access (OTP email) + `MLFLOW_ADMIN_USER`/`PASSWORD` | Run, MAE từng fold, registry `@champion` |
+| Client | `https://app.<domain>` | Access (OTP email) + `APP_PASSWORD` của `.env.staging` | Thị trường, mã, watchlist, cảnh báo |
+| DS | `https://mlflow.<domain>` | Access (OTP email) + `MLFLOW_ADMIN_USER`/`PASSWORD` của `.env.staging` | Run baseline cũ, registry `@champion`; quy ước run mới (ADR-0013) |
 | DE | `ssh mac-demo` (qua `ssh.<domain>`) | Access (OTP email) + SSH key | `make stg-ps`, `stg-mem`, `stg-logs S=…` |
 
 ```
@@ -72,9 +72,43 @@ Kiểm tra từ một máy ngoài mạng (ví dụ điện thoại dùng 4G):
 - Mở `https://app.<domain>`: phải hiện trang đăng nhập Cloudflare Access trước, rồi tới trang đăng nhập Streamlit.
 - Mở `https://mlflow.<domain>`: sau bước Access, MLflow hỏi user và mật khẩu.
 
+## 2b. Chưa có tên miền: quick tunnel
+
+Khi chưa có tên miền trên Cloudflare, dùng **quick tunnel** thay cho bước 1–2. Không cần tài khoản hay token: mỗi service
+có một link ngẫu nhiên `https://<…>.trycloudflare.com`.
+
+```bash
+make stg-up        # staging chạy trước
+make stg-quick     # in link cho Streamlit và MLflow
+make stg-quick-off # sau buổi demo
+```
+
+Lần đầu, đặt `MLFLOW_ALLOWED_HOSTS=*.trycloudflare.com` trong `.env.staging` rồi `make stg-up`, không thì MLflow trả 403.
+
+So với tunnel có tên miền:
+
+| | Tunnel `vnstock` (bước 1–2) | Quick tunnel |
+|---|---|---|
+| Ai vào được | Chỉ 3 email trong Access (OTP) | **Bất kỳ ai có link** |
+| Lớp bảo vệ còn lại | Access + mật khẩu app/MLflow | Chỉ `APP_PASSWORD` và đăng nhập MLflow — mật khẩu phải mạnh, không dùng lại |
+| Link | Cố định | Đổi mỗi lần container khởi động lại (kể cả khi máy khởi động lại) |
+| SSH cho DE | `ssh.<domain>` | Không có: DE demo tại máy chủ hoặc chia sẻ màn hình |
+| Giới hạn | Theo gói Cloudflare | Không có SLA, giới hạn số request đồng thời — đủ cho 3 người |
+
+Gửi link riêng cho từng người trong buổi demo, không đăng nơi công khai, và tắt ngay sau khi xong.
+
 ## 3. Thu hồi sau buổi demo
 
-1. Chạy `make stg-tunnel-off`. `make stg-down` cũng dừng connector.
+**Quick tunnel (đường vào hiện tại):**
+
+1. `make stg-quick-off`, rồi mở lại 2 link cũ: phải trả 530. Link không bật lại được, nên ai giữ link cũng không vào được nữa.
+2. Nếu link đã lọt ra ngoài nhóm (chat công khai, ảnh chụp màn hình), đổi `APP_PASSWORD` trong `.env.staging` rồi
+   `make stg-up` (tạo lại container `app`). Mật khẩu MLflow: đổi trong MLflow (admin, API `users/update-password`) thay
+   vì `make stg-reset`, vì reset xoá luôn run MLflow cũ dùng cho phần DS.
+
+**Tunnel `vnstock` có Access (khi có tên miền):**
+
+1. Chạy `make stg-tunnel-off`. `make stg-down` cũng dừng mọi tunnel.
 2. Gỡ email người ngoài team khỏi policy Access.
 3. Tắt *Remote Login* trên máy chủ.
 4. Đổi mật khẩu trong `.env.staging` nếu đã chia sẻ chúng. Riêng `MLFLOW_ADMIN_PASSWORD` chỉ có hiệu lực sau `make stg-reset`.

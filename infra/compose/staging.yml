@@ -48,3 +48,22 @@ services:
       - "host.docker.internal:host-gateway"      # SSH của máy chủ cho DE: ssh://host.docker.internal:22
     deploy:
       resources: {limits: {memory: 128m}}
+
+  # Quick tunnel (không cần tên miền): mỗi service một link https://<ngẫu nhiên>.trycloudflare.com, CÔNG KHAI — không có
+  # Cloudflare Access, chỉ còn APP_PASSWORD / đăng nhập MLflow chặn. Link đổi mỗi lần container khởi động lại.
+  # Bật: make stg-quick (in link) · tắt: make stg-quick-off. Thay cho tunnel-named khi chưa có tên miền.
+  tunnel-quick-app:
+    image: ${CLOUDFLARED_IMAGE:-cloudflare/cloudflared:2026.11.2}
+    profiles: [staging-quick]
+    restart: unless-stopped
+    command: ["tunnel", "--no-autoupdate", "--url", "http://app:8501"]
+    deploy:
+      resources: {limits: {memory: 128m}}
+
+  tunnel-quick-mlflow:            # MLflow chặn Host lạ: .env.staging cần MLFLOW_ALLOWED_HOSTS=*.trycloudflare.com
+    image: ${CLOUDFLARED_IMAGE:-cloudflare/cloudflared:2026.11.2}
+    profiles: [staging-quick]
+    restart: unless-stopped
+    command: ["tunnel", "--no-autoupdate", "--url", "http://mlflow:5000"]
+    deploy:
+      resources: {limits: {memory: 128m}}
