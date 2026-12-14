@@ -52,7 +52,7 @@ dashboard web; cảnh báo Slack; dự báo biến động theo mã/ngành (batc
 | Độ trễ tin: đăng → dashboard | ≤ 10 phút | `silver.news_tagged` | DE |
 | Gắn đúng mã cho bài viết (mẫu 100 bài) | ≥ 90% | đánh giá thủ công hàng tháng | DS |
 | Mất tick trong phiên (so KL khớp của sàn) | ≤ 0,5% | DQ `silver_tick` + đối chiếu `gold.bars_1d` | DE |
-| Model biến động vượt baseline (naive vol 20 phiên) | ≥ 10% MAE tốt hơn, theo walk-forward | MLflow | DS |
+| Model biến động vượt baseline (naive vol 20 phiên) | ≥ 10% QLIKE tốt hơn naive **và** thắng HAR-log (Diebold–Mariano p < 0,05), theo walk-forward; MAE báo cáo kèm (ADR-0013) | MLflow | DS |
 | Dashboard tải trang đầu | ≤ 2 s | đo tay mỗi release | DA |
 
 ## 6. Ràng buộc & giả định
