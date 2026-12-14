@@ -12,6 +12,7 @@ Khái niệm môi trường và nhánh: [guide môi trường](../guide/environm
 |---|---|---|
 | 1 lần | Bước 1–2: snapshot dữ liệu, `.env.staging` | thư mục dev |
 | 1 lần | Route hostname + Access cho 3 email trên Cloudflare, bật SSH | [truy cập](staging-access.md) |
+| 1 lần (chưa có tên miền) | Thay bằng quick tunnel: `MLFLOW_ALLOWED_HOSTS=*.trycloudflare.com`, `make stg-quick` | [truy cập §2b](staging-access.md#2b-chưa-có-tên-miền-quick-tunnel) |
 | Ngày trước | Bước 0: `make stg-release` rồi `make stg-up` (build lại image), rồi chạy thử trọn kịch bản bước 4 | thư mục dev → worktree |
 | Ngày trước | Thử đăng nhập cả 3 role bằng secret trong `.env.staging` (bước 2) | worktree |
 | 30 phút trước | `make stg-up`, `make stg-tunnel`, `make stg-ps`; kiểm tra streaming (bước 3); mở thử 2 hostname bằng 4G | worktree |
@@ -113,7 +114,7 @@ Lỗi khác: [troubleshooting](troubleshooting.md).
 ## 5. Sau buổi demo
 
 ```bash
-make stg-tunnel-off      # đóng đường vào Cloudflare
+make stg-tunnel-off      # đóng đường vào Cloudflare (quick tunnel: make stg-quick-off)
 make stg-down            # dừng, giữ volume (lần sau không cần stg-init)
 make stg-reset           # (tuỳ chọn) xoá volume staging: Mongo/HDFS/MLflow — ⚠ mất luôn run MLflow cũ, tới M3 chưa tạo lại được
 ```

@@ -105,6 +105,8 @@ Chạy trong worktree `../<repo>-staging`, trừ các lệnh ghi "thư mục dev
 | `make stg-up` | Bật staging + phát lại phiên đã chụp | ⚠ dừng project `vnstock` (dev) |
 | `make stg-tunnel` | Mở đường vào qua Cloudflare tunnel, in hostname đang mở | ⚠ mở truy cập từ Internet (qua Access) |
 | `make stg-tunnel-off` | Đóng đường vào | Sau buổi demo |
+| `make stg-quick` | Quick tunnel khi chưa có tên miền: in link `*.trycloudflare.com` cho Streamlit và MLflow | ⚠ link công khai, không có Access; đổi mỗi lần bật lại |
+| `make stg-quick-off` | Tắt quick tunnel | Sau buổi demo |
 | `make stg-ps` · `make stg-logs S=…` · `make stg-mem` | Trạng thái, log, RAM của staging | |
 | `make stg-down` | Dừng staging, giữ volume | `stg-up` lần sau không cần `stg-init` |
 | `make stg-reset` | Xoá volume staging (Mongo, HDFS, MLflow) | ⚠ mất dữ liệu staging, phải `stg-init` lại |

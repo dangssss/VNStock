@@ -148,7 +148,7 @@ seed-da: ## (DA) Nạp $(SEED_DBS) từ $(SEED_DIR) vào Mongo local (--drop col
 	done
 
 check-compose: ## Mọi service có giới hạn RAM + profile (CI chạy lệnh này)
-	@docker compose --env-file .env.example --profile all --profile jobs --profile staging --profile staging-tunnel config --format json | python3 infra/scripts/check_compose.py
+	@docker compose --env-file .env.example --profile all --profile jobs --profile staging --profile staging-tunnel --profile staging-quick config --format json | python3 infra/scripts/check_compose.py
 
 ##@ Staging (docs/runbook/staging-demo.md) — nhánh staging, worktree riêng, project vnstock-staging, secret .env.staging
 STG_ENV ?= .env.staging
@@ -156,9 +156,10 @@ STG_DIR := data/staging
 STG_PROJECT := vnstock-staging
 STG := $(COMPOSE) -p $(STG_PROJECT) --env-file .env --env-file $(STG_ENV)
 STG_PROFILES ?= bus store lake speed serving ml staging
-STG_ALL := --profile all --profile staging --profile staging-tunnel
+STG_ALL := --profile all --profile staging --profile staging-tunnel --profile staging-quick
 STG_WT ?= $(abspath $(CURDIR)/../$(notdir $(CURDIR))-staging)
 .PHONY: stop-main stop-stg stg-worktree stg-release stg-snapshot stg-check stg-init stg-up stg-tunnel stg-tunnel-off \
+        stg-quick stg-quick-off \
         stg-down stg-reset stg-ps stg-logs stg-mem
 
 stop-main:
@@ -221,6 +222,18 @@ stg-tunnel: ## Mở đường vào qua Cloudflare tunnel (hostname + Access cấ
 
 stg-tunnel-off: ## Đóng đường vào (dừng connector; hostname báo lỗi cho tới khi stg-tunnel lại)
 	$(STG) --profile staging-tunnel stop tunnel-named
+
+stg-quick: ## Quick tunnel (không cần tên miền): in link *.trycloudflare.com CÔNG KHAI cho Streamlit + MLflow
+	$(STG) --profile staging-quick up -d tunnel-quick-app tunnel-quick-mlflow
+	@for s in tunnel-quick-app tunnel-quick-mlflow; do u=""; for i in $$(seq 1 20); do \
+	  u=$$($(STG) --profile staging-quick logs $$s 2>&1 | grep -o 'https://[a-z0-9-]*\.trycloudflare\.com' | tail -1); \
+	  [ -n "$$u" ] && break; sleep 2; done; echo "$$s: $${u:-chưa có link — make stg-logs S=$$s}"; done
+	@grep -qE '^MLFLOW_ALLOWED_HOSTS=[^#]*trycloudflare' $(STG_ENV) || \
+	  echo "! MLflow trả 403 qua link này: đặt MLFLOW_ALLOWED_HOSTS=*.trycloudflare.com trong $(STG_ENV) rồi make stg-up"
+	@echo "⚠ link công khai, không có Cloudflare Access — tắt bằng make stg-quick-off sau buổi demo"
+
+stg-quick-off: ## Tắt quick tunnel (link cũ chết luôn; bật lại sẽ ra link mới)
+	$(STG) --profile staging-quick stop tunnel-quick-app tunnel-quick-mlflow
 
 stg-down: ## Dừng staging (giữ volume — stg-up lại không cần init)
 	$(STG) $(STG_ALL) stop
