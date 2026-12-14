@@ -42,6 +42,9 @@ Các bước vận hành đầy đủ: [runbook Airflow](airflow.md).
 | Triệu chứng | Nguyên nhân | Cách sửa |
 |---|---|---|
 | MLflow trả 403 khi vào qua `mlflow.<domain>` | Hostname lạ chưa được cho phép | Đặt `MLFLOW_ALLOWED_HOSTS=mlflow.<domain>` trong `.env.staging` (`make stg-tunnel` in ra giá trị) rồi `make stg-up` |
+| Đăng nhập Streamlit staging báo sai mật khẩu | Dùng `APP_PASSWORD` của `.env`; staging đọc `.env.staging` sau nên giá trị đó đè lên | Dùng `APP_PASSWORD` trong `.env.staging` ([runbook demo](staging-demo.md) bước 2) |
+| `spark-streaming` khởi động lại vài lần ngay sau `make stg-up`, log có `SafeModeException` | Namenode vừa tạo lại, còn ở safe mode | Chờ ~1 phút. Bình thường nếu sau đó có "speed layer running" và số restart đứng yên |
+| `make stg-ps` chỉ còn `tunnel-named` (hoặc trống) | Container staging đã bị `docker compose down`; volume vẫn còn | `make stg-up` (không cần `stg-init`) |
 | `make stg-tunnel` báo tunnel chưa kết nối | Token sai, hết hạn, hoặc mạng chặn kết nối ra 443 | Chép lại token của tunnel `vnstock` vào `CLOUDFLARE_TUNNEL_TOKEN`; xem `make stg-logs S=tunnel-named` |
 | `make stg-tunnel` báo chưa có hostname nào | Tunnel chưa có route | Thêm Public hostname trên dashboard ([truy cập](staging-access.md) bước 1.2) |
 | Hostname báo lỗi 502 hoặc 1033 | Connector không chạy (1033), hoặc staging chưa bật / service sai (502) | `make stg-up` rồi `make stg-tunnel`; service phải là `http://app:8501`, `http://mlflow:5000` |

@@ -12,16 +12,21 @@ Khái niệm môi trường và nhánh: [guide môi trường](../guide/environm
 |---|---|---|
 | 1 lần | Bước 1–2: snapshot dữ liệu, `.env.staging` | thư mục dev |
 | 1 lần | Route hostname + Access cho 3 email trên Cloudflare, bật SSH | [truy cập](staging-access.md) |
-| Ngày trước | Bước 0: `make stg-release`, rồi bước 3 chạy thử trọn kịch bản | worktree |
-| 30 phút trước | `make stg-up`, `make stg-tunnel`, `make stg-ps`; mở thử 2 hostname bằng 4G | worktree |
+| Ngày trước | Bước 0: `make stg-release` rồi `make stg-up` (build lại image), rồi chạy thử trọn kịch bản bước 4 | thư mục dev → worktree |
+| Ngày trước | Thử đăng nhập cả 3 role bằng secret trong `.env.staging` (bước 2) | worktree |
+| 30 phút trước | `make stg-up`, `make stg-tunnel`, `make stg-ps`; kiểm tra streaming (bước 3); mở thử 2 hostname bằng 4G | worktree |
 | Dự phòng | Ảnh chụp màn hình từng bước của kịch bản | |
 
 ## 0. Đưa code lên staging (thư mục dev)
 
 ```bash
-make stg-release [TAG=demo-YYYYMMDD]   # staging = origin/main (fast-forward)
+make stg-release [TAG=demo-YYYYMMDD]   # staging = origin/main (fast-forward), worktree staging tự pull
 make stg-worktree                       # lần đầu: tạo ../<repo>-staging
 ```
+
+- Staging chỉ nhận code đã vào `main`. `main` cần một review được duyệt, nên sửa tài liệu hay code cho buổi demo phải
+  merge PR trước rồi mới `stg-release`.
+- Sau `stg-release`, chạy lại `make stg-up` trong worktree nếu có đổi code hoặc Dockerfile. Chỉ đổi tài liệu thì không cần.
 
 ## 1. Chuẩn bị dữ liệu (một lần, thư mục dev, nơi project `vnstock` có lake)
 
@@ -40,19 +45,46 @@ Muốn chia sẻ bản chụp: `dvc add data/staging data/seed` rồi `make data
 cp .env.staging.example .env.staging   # đổi mọi change-me, không dùng lại mật khẩu dev
 ```
 
+Staging đọc `.env` rồi `.env.staging`, nên giá trị trong `.env.staging` **đè** `.env`. Mật khẩu đăng nhập của staging vì
+vậy khác bản dev:
+
+| Đăng nhập | Lấy ở |
+|---|---|
+| Streamlit (client) | `APP_PASSWORD` trong `.env.staging` (không phải trong `.env`) |
+| MLflow (DS) | `MLFLOW_ADMIN_USER` / `MLFLOW_ADMIN_PASSWORD` trong `.env.staging` |
+
+Xem nhanh trên máy chủ: `grep -E '^(APP_PASSWORD|MLFLOW_ADMIN_USER|MLFLOW_ADMIN_PASSWORD)=' .env.staging`.
+
 ## 3. Bật staging (trong worktree `../<repo>-staging`)
 
 ```bash
 make stg-init       # lần đầu (~1 phút): nạp Mongo + lake staging. Train + predict trở lại ở M5 (ADR-0013)
-make stg-up         # Kafka + topic, streaming, cảnh báo, API, Streamlit, MLflow, tick-replay (~3 phút)
+make stg-up         # Kafka + topic, streaming, cảnh báo, API, Streamlit, MLflow, tick-replay
+                    # ~3 phút khi image có sẵn; 10–20 phút khi phải build lại (sau stg-release có đổi code)
 make stg-tunnel     # mở app.<domain>, mlflow.<domain>, ssh.<domain> qua Cloudflare tunnel (runbook truy cập)
 make stg-ps && make stg-mem
 ```
 
 Kết quả mong đợi:
-- Mọi container ở trạng thái `running` hoặc `healthy`.
-- Tổng RAM khoảng 2,9 GB.
+- 11 container ở trạng thái `running` hoặc `healthy` (thêm `tunnel-named` sau `stg-tunnel`).
+- Tổng RAM khoảng 2,6–2,9 GB.
 - Trang Thị trường trên Streamlit nhảy số sau khoảng 1 phút, vì streaming cần thời gian khởi động JVM.
+
+Kiểm tra streaming sau khi bật:
+
+```bash
+docker inspect -f '{{.RestartCount}}' vnstock-staging-spark-streaming-1   # con số phải đứng yên
+make stg-logs S=spark-streaming                                            # có dòng "speed layer running"
+```
+
+Ngay sau `stg-up`, `spark-streaming` có thể khởi động lại 1–3 lần với `SafeModeException`: namenode vừa được tạo lại
+và còn ở safe mode vài chục giây. Bình thường, miễn là sau đó có "speed layer running" và số lần restart không tăng nữa.
+
+RAM: VM Docker có 8–12 GB dùng chung với mọi project trên máy. Trước buổi demo chạy `docker compose ls` và dừng project
+không liên quan (ví dụ một cụm Hadoop khác của môn học), vì chúng chiếm phần RAM dự phòng của staging.
+
+Nếu container staging biến mất (ai đó chạy `docker compose down`) mà volume còn (`docker volume ls | grep
+vnstock-staging`), chỉ cần `make stg-up`, không cần `stg-init`.
 
 `tick-replay` phát lại từ `REPLAY_FROM` (mặc định 09:15) với tốc độ `REPLAY_SPEED` (mặc định ×5, cả phiên mất khoảng 1 giờ),
 rồi lặp lại. Thời gian được dời về *bây giờ*. Replay chỉ chạy khi `VNSTOCK_ENV=staging`, nên tick giả không vào lake dev/prod.
@@ -65,9 +97,15 @@ Trong lúc demo **không** chạy job Spark (cần thêm ~2 GB) và không chạ
 |---|---|---|---|
 | 0–2 | Người dẫn | Sơ đồ 1 server, 3 role ([truy cập](staging-access.md)) | Lambda: speed + batch + serving |
 | 2–6 | DE | `ssh mac-demo` (qua `ssh.<domain>`) → `make stg-ps`, `make stg-mem`, `make stg-logs S=tick-replay`, `make stg-logs S=spark-streaming` | Tick → Kafka → streaming từng micro-batch; mọi container có giới hạn RAM |
-| 6–10 | Client | Đăng nhập, xem Thị trường, mã FPT, thêm watchlist, tạo cảnh báo giá sát giá hiện tại | Số liệu cập nhật vài giây một lần; cảnh báo bật trong app |
-| 10–13 | DS | MLflow: experiment `vnstock-volatility`, quy ước tên run và 4 tag bắt buộc (`pipelines/ml/README.md`). So sánh model và `@champion` có lại khi khối ML xong M3–M5 (ADR-0013) | Lineage: `data_version`, `feature_set_version`, `git_commit`, `fold` |
+| 6–10 | Client | Đăng nhập (`APP_PASSWORD` của `.env.staging`), xem Thị trường, mã FPT, thêm watchlist, tạo cảnh báo giá sát giá hiện tại | Số liệu cập nhật vài giây một lần; cảnh báo bật trong app |
+| 10–13 | DS | MLflow: experiment `vnstock-volatility` → Models → `@champion`. Nói rõ đây là baseline của code ML cũ (xem ghi chú dưới), rồi trình bày hướng dựng lại: quy ước tên run và 4 tag bắt buộc (`pipelines/ml/README.md`), lộ trình M0–M6 (ADR-0013) | Baseline có version + alias; lineage mới: `data_version`, `feature_set_version`, `git_commit`, `fold` |
 | 13–15 | DE (tuỳ chọn) | `docker kill vnstock-staging-alert-engine-1` → `make stg-ps` | Tự khởi động lại (`restart: unless-stopped`) |
+
+**Ghi chú phần DS.** Khối ML đang dựng lại (#48), `vnstock_ml.train` và `.predict` chưa có lại cho tới M3/M5. MLflow
+staging còn giữ những gì `stg-init` cũ đã tạo trước #48: run `naive-vol20` và `hgb` (metric `mae`, `fold_mae`, tag cũ
+`data_version`, `git_commit`, `model`, `target`) và model `vnstock-volatility@champion`. Đừng `make stg-reset` trước buổi
+demo: volume MLflow mới sẽ trống và không còn gì để cho xem. Trang dự báo trên Streamlit cũng không có số mới vì không
+còn job predict.
 
 Nếu đường vào từ xa lỗi giữa buổi: demo tại chỗ bằng `localhost:8501` và `localhost:5000` trên máy chủ, hoặc dùng ảnh chụp dự phòng.
 Lỗi khác: [troubleshooting](troubleshooting.md).
@@ -77,7 +115,7 @@ Lỗi khác: [troubleshooting](troubleshooting.md).
 ```bash
 make stg-tunnel-off      # đóng đường vào Cloudflare
 make stg-down            # dừng, giữ volume (lần sau không cần stg-init)
-make stg-reset           # (tuỳ chọn) xoá volume staging: Mongo/HDFS/MLflow
+make stg-reset           # (tuỳ chọn) xoá volume staging: Mongo/HDFS/MLflow — ⚠ mất luôn run MLflow cũ, tới M3 chưa tạo lại được
 ```
 
 Sau đó gỡ quyền truy cập theo [runbook truy cập](staging-access.md#3-thu-hồi-sau-buổi-demo).

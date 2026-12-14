@@ -10,8 +10,8 @@ Mọi cổng Docker chỉ bind `127.0.0.1`. Đường vào từ thiết bị kh�
 
 | Người | Vào bằng | Đăng nhập | Xem gì |
 |---|---|---|---|
-| Client | `https://app.<domain>` | Access (OTP email) + `APP_PASSWORD` | Thị trường, mã, watchlist, cảnh báo |
-| DS | `https://mlflow.<domain>` | Access (OTP email) + `MLFLOW_ADMIN_USER`/`PASSWORD` | Run, MAE từng fold, registry `@champion` |
+| Client | `https://app.<domain>` | Access (OTP email) + `APP_PASSWORD` của `.env.staging` | Thị trường, mã, watchlist, cảnh báo |
+| DS | `https://mlflow.<domain>` | Access (OTP email) + `MLFLOW_ADMIN_USER`/`PASSWORD` của `.env.staging` | Run baseline cũ, registry `@champion`; quy ước run mới (ADR-0013) |
 | DE | `ssh mac-demo` (qua `ssh.<domain>`) | Access (OTP email) + SSH key | `make stg-ps`, `stg-mem`, `stg-logs S=…` |
 
 ```
