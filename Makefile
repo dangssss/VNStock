@@ -103,8 +103,8 @@ JOB_MEM ?= 2g
 # local mode: heap JVM + Python worker (ghi Mongo) phải vừa JOB_MEM — bars toàn lịch sử (3,5 triệu nến): 161 s
 JOB_DRIVER_MEM ?= 1g
 # Spark local trong container job (laptop); prod đặt SPARK_MASTER=spark://spark-master:7077 trong .env
-SPARK_MASTER_DOCKER = $$(m=$$(grep -s '^SPARK_MASTER=' .env | cut -d= -f2- | sed -E 's/[[:space:]]+#.*//'); echo "$${m:-local[2]}")
-IMAGE_TAG_DOCKER = $$(t=$$(grep -s '^VNSTOCK_IMAGE_TAG=' .env | cut -d= -f2- | sed -E 's/[[:space:]]+#.*//'); echo "$${t:-dev}")
+SPARK_MASTER_DOCKER = $$(m=$$(grep -s '^SPARK_MASTER=' .env | cut -d= -f2- | sed -E 's/[[:space:]]+\#.*//'); echo "$${m:-local[2]}")
+IMAGE_TAG_DOCKER = $$(t=$$(grep -s '^VNSTOCK_IMAGE_TAG=' .env | cut -d= -f2- | sed -E 's/[[:space:]]+\#.*//'); echo "$${t:-dev}")
 SEED_DIR ?= data/seed
 SPARK_ENTRY := /opt/venv/lib/python3.12/site-packages/vnstock_batch/jobs/__main__.py
 MONGO_URI_DOCKER = mongodb://$${MONGO_ROOT_USER:-root}:$$(grep '^MONGO_ROOT_PASSWORD=' .env | cut -d= -f2-)@mongo:27017/?authSource=admin
