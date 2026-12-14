@@ -6,16 +6,22 @@ cả ngoài giờ giao dịch. Dữ liệu dev (lake, Mongo, MLflow) không bị
 
 Khái niệm môi trường và nhánh: [guide môi trường](../guide/environments.md). Cách cho 3 người vào máy: [runbook truy cập](staging-access.md).
 
+**Đường vào hiện tại (15/12/2026): quick tunnel.** Team chưa có tên miền trên Cloudflare, nên demo dùng `make stg-quick`
+(link `*.trycloudflare.com` công khai cho Streamlit và MLflow, [truy cập §2b](staging-access.md#2b-chưa-có-tên-miền-quick-tunnel)).
+Tunnel `vnstock` có Access (`make stg-tunnel`) chưa có route nên đang tắt; các bước có `<domain>` bên dưới chỉ áp dụng
+khi đã có tên miền.
+
 ## Checklist trước buổi demo
 
 | Khi nào | Việc | Ở đâu |
 |---|---|---|
 | 1 lần | Bước 1–2: snapshot dữ liệu, `.env.staging` | thư mục dev |
-| 1 lần | Route hostname + Access cho 3 email trên Cloudflare, bật SSH | [truy cập](staging-access.md) |
-| 1 lần (chưa có tên miền) | Thay bằng quick tunnel: `MLFLOW_ALLOWED_HOSTS=*.trycloudflare.com`, `make stg-quick` | [truy cập §2b](staging-access.md#2b-chưa-có-tên-miền-quick-tunnel) |
+| 1 lần | `MLFLOW_ALLOWED_HOSTS=*.trycloudflare.com` trong `.env.staging` (quick tunnel) | [truy cập §2b](staging-access.md#2b-chưa-có-tên-miền-quick-tunnel) |
+| 1 lần (khi có tên miền) | Route hostname + Access cho 3 email trên Cloudflare, bật SSH | [truy cập](staging-access.md) |
 | Ngày trước | Bước 0: `make stg-release` rồi `make stg-up` (build lại image), rồi chạy thử trọn kịch bản bước 4 | thư mục dev → worktree |
 | Ngày trước | Thử đăng nhập cả 3 role bằng secret trong `.env.staging` (bước 2) | worktree |
-| 30 phút trước | `make stg-up`, `make stg-tunnel`, `make stg-ps`; kiểm tra streaming (bước 3); mở thử 2 hostname bằng 4G | worktree |
+| 30 phút trước | `make stg-up`, `make stg-quick`, `make stg-ps`; kiểm tra streaming (bước 3); mở thử 2 link bằng 4G rồi gửi riêng cho từng người | worktree |
+| Ngay sau demo | `make stg-quick-off`, kiểm tra link cũ trả 530 (bước 5) | worktree |
 | Dự phòng | Ảnh chụp màn hình từng bước của kịch bản | |
 
 ## 0. Đưa code lên staging (thư mục dev)
@@ -62,12 +68,16 @@ Xem nhanh trên máy chủ: `grep -E '^(APP_PASSWORD|MLFLOW_ADMIN_USER|MLFLOW_AD
 make stg-init       # lần đầu (~1 phút): nạp Mongo + lake staging. Train + predict trở lại ở M5 (ADR-0013)
 make stg-up         # Kafka + topic, streaming, cảnh báo, API, Streamlit, MLflow, tick-replay
                     # ~3 phút khi image có sẵn; 10–20 phút khi phải build lại (sau stg-release có đổi code)
-make stg-tunnel     # mở app.<domain>, mlflow.<domain>, ssh.<domain> qua Cloudflare tunnel (runbook truy cập)
+make stg-quick      # in 2 link *.trycloudflare.com (Streamlit, MLflow) — CÔNG KHAI, không có Access
+                    # (khi có tên miền: make stg-tunnel → app.<domain>, mlflow.<domain>, ssh.<domain> qua Access)
 make stg-ps && make stg-mem
 ```
 
 Kết quả mong đợi:
-- 11 container ở trạng thái `running` hoặc `healthy` (thêm `tunnel-named` sau `stg-tunnel`).
+- 11 container ở trạng thái `running` hoặc `healthy`, thêm `tunnel-quick-app` và `tunnel-quick-mlflow` sau `stg-quick`.
+- Link Streamlit trả trang đăng nhập; link MLflow hỏi user/mật khẩu (401). Link mới cần vài giây để có DNS; máy vừa mở
+  thử quá sớm có thể báo "không tìm thấy địa chỉ" thêm 1–2 phút — thử bằng 4G hoặc đợi.
+- Link đổi mỗi lần tunnel khởi động lại (kể cả khi máy hoặc Docker khởi động lại): chạy lại `make stg-quick` và gửi lại link.
 - Tổng RAM khoảng 2,6–2,9 GB.
 - Trang Thị trường trên Streamlit nhảy số sau khoảng 1 phút, vì streaming cần thời gian khởi động JVM.
 
@@ -97,7 +107,7 @@ Trong lúc demo **không** chạy job Spark (cần thêm ~2 GB) và không chạ
 | Phút | Ai | Làm gì | Điểm nhấn |
 |---|---|---|---|
 | 0–2 | Người dẫn | Sơ đồ 1 server, 3 role ([truy cập](staging-access.md)) | Lambda: speed + batch + serving |
-| 2–6 | DE | `ssh mac-demo` (qua `ssh.<domain>`) → `make stg-ps`, `make stg-mem`, `make stg-logs S=tick-replay`, `make stg-logs S=spark-streaming` | Tick → Kafka → streaming từng micro-batch; mọi container có giới hạn RAM |
+| 2–6 | DE | Tại máy chủ hoặc chia sẻ màn hình (quick tunnel không có SSH; khi có tên miền: `ssh mac-demo` qua `ssh.<domain>`) → `make stg-ps`, `make stg-mem`, `make stg-logs S=tick-replay`, `make stg-logs S=spark-streaming` | Tick → Kafka → streaming từng micro-batch; mọi container có giới hạn RAM |
 | 6–10 | Client | Đăng nhập (`APP_PASSWORD` của `.env.staging`), xem Thị trường, mã FPT, thêm watchlist, tạo cảnh báo giá sát giá hiện tại | Số liệu cập nhật vài giây một lần; cảnh báo bật trong app |
 | 10–13 | DS | MLflow: experiment `vnstock-volatility` → Models → `@champion`. Nói rõ đây là baseline của code ML cũ (xem ghi chú dưới), rồi trình bày hướng dựng lại: quy ước tên run và 4 tag bắt buộc (`pipelines/ml/README.md`), lộ trình M0–M6 (ADR-0013) | Baseline có version + alias; lineage mới: `data_version`, `feature_set_version`, `git_commit`, `fold` |
 | 13–15 | DE (tuỳ chọn) | `docker kill vnstock-staging-alert-engine-1` → `make stg-ps` | Tự khởi động lại (`restart: unless-stopped`) |
@@ -114,9 +124,15 @@ Lỗi khác: [troubleshooting](troubleshooting.md).
 ## 5. Sau buổi demo
 
 ```bash
-make stg-tunnel-off      # đóng đường vào Cloudflare (quick tunnel: make stg-quick-off)
+make stg-quick-off       # đóng link công khai ngay khi demo xong (tunnel có Access: make stg-tunnel-off)
 make stg-down            # dừng, giữ volume (lần sau không cần stg-init)
 make stg-reset           # (tuỳ chọn) xoá volume staging: Mongo/HDFS/MLflow — ⚠ mất luôn run MLflow cũ, tới M3 chưa tạo lại được
 ```
 
-Sau đó gỡ quyền truy cập theo [runbook truy cập](staging-access.md#3-thu-hồi-sau-buổi-demo).
+Kiểm tra link cũ đã chết: mở lại link Streamlit/MLflow, Cloudflare phải trả **530** (không còn tunnel). Bật lại
+`make stg-quick` sẽ ra link **mới**; link cũ không sống lại.
+
+`stg-quick-off` chỉ đóng đường vào từ ngoài, staging vẫn chạy trên máy (`localhost:8501`, `localhost:5000`). `stg-down`
+dừng hẳn và cũng dừng mọi tunnel.
+
+Sau đó thu hồi quyền theo [runbook truy cập](staging-access.md#3-thu-hồi-sau-buổi-demo).

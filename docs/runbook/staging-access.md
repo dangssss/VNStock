@@ -99,7 +99,16 @@ Gửi link riêng cho từng người trong buổi demo, không đăng nơi côn
 
 ## 3. Thu hồi sau buổi demo
 
-1. Chạy `make stg-tunnel-off` (hoặc `make stg-quick-off` nếu dùng quick tunnel). `make stg-down` cũng dừng cả hai.
+**Quick tunnel (đường vào hiện tại):**
+
+1. `make stg-quick-off`, rồi mở lại 2 link cũ: phải trả 530. Link không bật lại được, nên ai giữ link cũng không vào được nữa.
+2. Nếu link đã lọt ra ngoài nhóm (chat công khai, ảnh chụp màn hình), đổi `APP_PASSWORD` trong `.env.staging` rồi
+   `make stg-up` (tạo lại container `app`). Mật khẩu MLflow: đổi trong MLflow (admin, API `users/update-password`) thay
+   vì `make stg-reset`, vì reset xoá luôn run MLflow cũ dùng cho phần DS.
+
+**Tunnel `vnstock` có Access (khi có tên miền):**
+
+1. Chạy `make stg-tunnel-off`. `make stg-down` cũng dừng mọi tunnel.
 2. Gỡ email người ngoài team khỏi policy Access.
 3. Tắt *Remote Login* trên máy chủ.
 4. Đổi mật khẩu trong `.env.staging` nếu đã chia sẻ chúng. Riêng `MLFLOW_ADMIN_PASSWORD` chỉ có hiệu lực sau `make stg-reset`.
