@@ -47,12 +47,22 @@ def _uri(settings: dict, registry: Any, name: str) -> str:
 def busiest_tick_date(settings: dict, registry: Any) -> date:
     """Ngày có nhiều tick nhất trong bronze (một phiên đầy đủ để phát lại)."""
     from deltalake import DeltaTable
+    from deltalake.exceptions import TableNotFoundError
 
     from vnstock_batch import lake
 
-    dt = DeltaTable(_uri(settings, registry, "bronze.dnse_tick"), storage_options=lake.storage_options(settings))
+    no_ticks = (
+        "Chưa có tick trong bronze.dnse_tick — cần một phiên giao dịch thật (09:00–15:00): "
+        "chạy `make up-de-ingest` qua trọn phiên rồi `make stg-snapshot` lại"
+    )
+    try:
+        dt = DeltaTable(_uri(settings, registry, "bronze.dnse_tick"), storage_options=lake.storage_options(settings))
+    except TableNotFoundError:
+        raise SystemExit(no_ticks) from None
     days = dt.to_pyarrow_dataset().to_table(columns=["trade_date"])
     counts = days.group_by("trade_date").aggregate([([], "count_all")])
+    if counts.num_rows == 0:
+        raise SystemExit(no_ticks)
     best = max(counts.to_pylist(), key=lambda r: r["count_all"])
     return best["trade_date"]
 

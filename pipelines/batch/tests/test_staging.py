@@ -118,6 +118,11 @@ def test_replay_refuses_outside_staging(tmp_path):
         demo.replay({"env": "dev"}, REG, tmp_path, speed=1, from_time=None, loop=False)
 
 
+def test_snapshot_without_ticks_explains_what_to_run(tmp_path):
+    with pytest.raises(SystemExit, match="make up-de-ingest"):
+        demo.busiest_tick_date(settings_for(tmp_path), REG)
+
+
 def test_snapshot_files_are_plain_parquet(tmp_path):
     seed_lake(tmp_path / "prod")
     demo.snapshot(settings_for(tmp_path / "prod"), REG, tmp_path / "snap", years=4, tick_date=None)
