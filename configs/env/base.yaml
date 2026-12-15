@@ -188,6 +188,7 @@ ml:                               # khối ML — ADR-0013; đọc qua vnstock_m
   training:                       # vnstock_ml.train — walk-forward (working-agreement §4 DS)
     years: 4                      # cửa sổ dữ liệu
     folds: 6                      # số cửa sổ test liên tiếp
+    val_folds: 6                  # số fold validation đặt ngay trước các fold chấm: chọn HAR, ablation, tham số (T050)
     fold_days: 21                 # phiên mỗi cửa sổ (~1 tháng); khoảng trống giữa train và test = horizon_days
     har_windows: [250, 500, 750, 1000]   # cửa sổ cuộn của HAR-log, chọn trên fold validation (ADR-0013 mục 5)
   registry:

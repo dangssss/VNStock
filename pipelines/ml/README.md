@@ -15,8 +15,8 @@ Train và predict lấy nến ngày qua đúng một hàm:
 from vnstock_ml.config import load_config
 from vnstock_ml.data import load_checked_bars
 
-cfg = load_config()                            # mục ml: của configs/env (+ VNSTOCK__ML__...)
-out = load_checked_bars(cfg, asof=run_date)    # asof=None: bỏ kiểm độ tươi (train trên bản kéo cũ)
+cfg = load_config()  # mục ml: của configs/env (+ VNSTOCK__ML__...)
+out = load_checked_bars(cfg, asof=run_date)  # asof=None: bỏ kiểm độ tươi (train trên bản kéo cũ)
 out.bars, out.calendar, out.report, out.snapshot.data_version
 ```
 
@@ -37,16 +37,38 @@ kéo 10/12/2026: [log 15/12/2026](../../docs/log/2026-12-15-ml-dq-gate.md).
 from vnstock_ml.features import add_universe, build_features, build_grid, feature_set_version
 from vnstock_ml.labels import make_labels
 
-grid = build_grid(out.bars, out.calendar)                      # mã × phiên, không ffill
+grid = build_grid(out.bars, out.calendar)  # mã × phiên, không ffill
 grid = add_universe(grid, cfg.universe.min_value_vnd, cfg.universe.min_traded_ratio, cfg.universe.min_history)
-X = build_features(grid, cfg.label_floor)                     # 19 feature v1, chỉ dùng dữ liệu ≤ t
-y = make_labels(grid, cfg.horizon_days, cfg.label_floor)      # RV 5 phiên tới, bảng riêng
-feature_set_version()                                         # tag MLflow, vd. v1-01f8bd043f76
+X = build_features(grid, cfg.label_floor)  # 19 feature v1, chỉ dùng dữ liệu ≤ t
+y = make_labels(grid, cfg.horizon_days, cfg.label_floor)  # RV 5 phiên tới, bảng riêng
+feature_set_version()  # tag MLflow, vd. v1-01f8bd04
 ```
 
 Nhãn không nằm trong bảng feature, mà nối theo `(symbol, sess)` lúc train. Các test `tests/unit/test_labels.py` (C01,
 C18) và `tests/unit/test_pit.py` (C02) chặn rò rỉ. Số đo trên bản kéo:
 [log 15/12/2026](../../docs/log/2026-12-15-ml-features-labels.md).
+
+## Walk-forward, thước đo, mốc (M3: T050–T055, ADR-0013 mục 1, 4, 5)
+
+```powershell
+$env:VNSTOCK__ML__DATA__SOURCE = "dnse_crawl"; $env:VNSTOCK__ML__TRACKING_URI = "http://127.0.0.1:5000"
+.venv\Scripts\python.exe -m vnstock_ml.train baselines --garch-top 50 --sanity   # bảng ra data/processed/ml_baselines/
+```
+
+| Module | Việc |
+|---|---|
+| `modeling/split.py` | `walk_forward`: 6 fold validation + 6 fold chấm × 21 phiên, train 1.000 phiên, gap 5; `rolling_window` cho mô hình fit lại mỗi phiên. Chung một luật: phiên s train cho dự báo tại t ⇔ s + 5 < t |
+| `modeling/metrics.py` | QLIKE (= ½ Gamma deviance), MAE, MSE, RMSE, Spearman theo ngày, precision@top 10 %, skill, Diebold–Mariano (HLN) |
+| `modeling/baselines.py` | naive `cc20`, EWMA, bản hiệu chỉnh `*_cal`; HAR-log / HAR mức fit lại mỗi phiên, gộp hoặc từng mã, OLS hoặc WLS (FGLS) |
+| `modeling/garch.py` | GARCH(1,1), GJR trên top 50 mã (`arch`), fit một lần mỗi fold rồi lọc qua từng phiên |
+| `modeling/sanity.py` | xáo nhãn (C09), xáo theo ngày, bỏ gap |
+| `modeling/har_model.py` | HAR dạng `mlflow.pyfunc` (có signature) |
+| `tracking/mlflow_io.py` | `log_walk_forward`: run cha + run con mỗi fold, kiểm tag lineage trước khi mở run, version thư viện |
+| `train.py` | điểm vào `baselines`: chọn HAR trên fold validation, chấm mọi mô hình trên cùng tập ô, ghi MLflow |
+
+Mốc của KPI là `naive_cal` (naive nhân hằng số tối ưu QLIKE fit trên cửa sổ train), cùng cách EDA chấm khi đặt ngưỡng
+10 %. Test: `test_split.py` (C03), `test_metrics.py` (C04), `test_baselines.py` (C12), `tests/model/test_garch_sanity.py`
+(C10), `test_mlflow_io.py` (T054). Số đo: [log 15/12/2026](../../docs/log/2026-12-15-ml-walk-forward-baselines.md).
 
 ## Quy ước MLflow (task T006, ADR-0013 mục 4, 6, 8)
 

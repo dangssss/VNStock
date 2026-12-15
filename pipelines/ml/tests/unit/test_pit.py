@@ -9,6 +9,7 @@ import pytest
 from vnstock_ml.data.quality import clean_bars
 from vnstock_ml.features import FEATURES_V1, add_universe, build_features, build_grid, feature_set_version
 from vnstock_ml.features.v1 import PARAMS, tick_vnd
+from vnstock_ml.tracking import validate_tags
 
 CUT = 100
 
@@ -84,6 +85,16 @@ def test_feature_set_version_on_dinh_va_doi_khi_doi_tham_so():
     assert feature_set_version().startswith("v1-")
     assert feature_set_version(params={**PARAMS, "ewma_lambda": 0.97}) != feature_set_version()
     assert feature_set_version(FEATURES_V1[:-1]) != feature_set_version()
+    # đúng định dạng tag MLflow của T006 (v<số>-<8 hex>)
+    validate_tags(
+        {
+            "data_version": "sha256:" + "a" * 64,
+            "feature_set_version": feature_set_version(),
+            "git_commit": "b" * 40,
+            "fold": "all",
+        },
+        folds=6,
+    )
 
 
 def test_du_19_feature_khong_vo_cuc(synth):

@@ -63,9 +63,13 @@ EX_CODE = {"HOSE": 0, "HNX": 1, "UPCoM": 2}
 
 
 def feature_set_version(names: tuple[str, ...] = FEATURES_V1, params: dict | None = None) -> str:
-    """``v1-<12 ký tự sha256>`` của danh sách feature và tham số — tag ``feature_set_version`` của run MLflow."""
+    """``v1-<8 ký tự sha256>`` của danh sách feature và tham số — tag ``feature_set_version`` của run MLflow.
+
+    8 ký tự theo quy ước T006 (``tracking.conventions``: ``v<số>-<8 hex>``); test trong ``test_pit.py`` kiểm
+    ``validate_tags`` nhận giá trị này.
+    """
     blob = json.dumps({"features": list(names), "params": params or PARAMS}, sort_keys=True)
-    return "v1-" + hashlib.sha256(blob.encode()).hexdigest()[:12]
+    return "v1-" + hashlib.sha256(blob.encode()).hexdigest()[:8]
 
 
 def _lf(s: pd.Series, floor: float) -> pd.Series:

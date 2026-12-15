@@ -10,6 +10,7 @@ Quy tắc:
 
 | Ngày | Loại | Mục |
 |---|---|---|
+| 2026-12-15 | Số đo | [Walk-forward, thước đo, mốc naive/EWMA/HAR/GARCH, sanity (M3: T050–T055)](2026-12-15-ml-walk-forward-baselines.md) |
 | 2026-12-15 | Số đo | [Lưới phiên, nhãn, 19 feature v1 + test point-in-time (M2: T040–T043)](2026-12-15-ml-features-labels.md) |
 | 2026-12-15 | Số đo | [DQ gate khối ML trên bản kéo DNSE (M1: T030–T034)](2026-12-15-ml-dq-gate.md) |
 | 2026-12-13 | Quan sát | [MLflow local + quy ước tag bắt buộc cho run (T006)](2026-12-13-mlflow-local.md) |

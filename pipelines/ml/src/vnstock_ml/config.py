@@ -52,6 +52,7 @@ class UniverseConfig:
 class TrainingConfig:
     years: int
     folds: int
+    val_folds: int
     fold_days: int
     har_windows: tuple[int, ...]
 
@@ -134,6 +135,7 @@ def load_config(settings: Mapping | None = None, root: Path | None = None) -> ML
         training=TrainingConfig(
             years=int(t["years"]),
             folds=int(t["folds"]),
+            val_folds=int(t["val_folds"]),
             fold_days=int(t["fold_days"]),
             har_windows=tuple(int(w) for w in t["har_windows"]),
         ),
@@ -151,8 +153,11 @@ def load_config(settings: Mapping | None = None, root: Path | None = None) -> ML
         "ml.universe: min_history ≥ 1, min_value_vnd ≥ 0",
     )
     _check(
-        cfg.training.years >= 1 and cfg.training.folds >= 1 and cfg.training.fold_days >= 1,
-        "ml.training: years, folds, fold_days ≥ 1",
+        cfg.training.years >= 1
+        and cfg.training.folds >= 1
+        and cfg.training.val_folds >= 1
+        and cfg.training.fold_days >= 1,
+        "ml.training: years, folds, val_folds, fold_days ≥ 1",
     )
     _check(
         len(cfg.training.har_windows) > 0 and all(w > 22 for w in cfg.training.har_windows),

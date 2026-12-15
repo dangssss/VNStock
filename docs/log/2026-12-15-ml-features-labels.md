@@ -10,7 +10,7 @@
 - `labels.py` tính nhãn (T041): `y = max(sqrt(mean r²_{t+1..t+5}), 0,001)` trên lưới phiên. Nhãn để trống khi chưa đủ
   5 phiên tương lai, hoặc khi cửa sổ có `bad_return` hay `is_jump`.
 - `features/v1.py` tính 19 feature chốt ở T024 (T040). `feature_set_version` = `v1-<sha256 danh sách + tham số>`,
-  hiện là `v1-01f8bd043f76`.
+  hiện là `v1-01f8bd04`.
 
 So với notebook EDA có ba chỗ sửa:
 
