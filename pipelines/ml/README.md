@@ -28,8 +28,10 @@ out.bars, out.calendar, out.report, out.snapshot.data_version
 | `data/calendar.py` | lịch phiên (DNSE working dates hoặc suy từ dữ liệu), `check_freshness` |
 | `data/snapshot.py` | `data_version` (`sha256:…` hoặc `delta:gold.bars_1d@v<n>`), snapshot tốt gần nhất |
 
-Trên máy DS, chọn nguồn bản kéo bằng biến môi trường `VNSTOCK__ML__DATA__SOURCE=dnse_crawl`. Số đo khi chạy gate trên bản
-kéo 10/12/2026: [log 15/12/2026](../../docs/log/2026-12-15-ml-dq-gate.md).
+Môi trường `dev` (máy DS) mặc định đọc bản kéo (`ml.data.source: dnse_crawl` trong `configs/env/dev.yaml`). Lý do: lake
+còn nối giá chưa điều chỉnh với giá đã điều chỉnh (ADR-0013 Bối cảnh). `staging`/`prod` giữ `delta` của `base.yaml`. Đổi
+nguồn tạm thời bằng biến `VNSTOCK__ML__DATA__SOURCE`. Số đo khi chạy gate trên bản kéo 10/12/2026:
+[log 15/12/2026](../../docs/log/2026-12-15-ml-dq-gate.md).
 
 ## Lưới phiên, nhãn, feature (M2: T040–T043, ADR-0013 mục 3)
 
@@ -50,10 +52,26 @@ C18) và `tests/unit/test_pit.py` (C02) chặn rò rỉ. Số đo trên bản k�
 
 ## Walk-forward, thước đo, mốc (M3: T050–T055, ADR-0013 mục 1, 4, 5)
 
+Từ venv, ghi vào MLflow chạy ngoài Docker (mục [Chạy MLflow trên máy DS](#chạy-mlflow-trên-máy-ds)):
+
 ```powershell
-$env:VNSTOCK__ML__DATA__SOURCE = "dnse_crawl"; $env:VNSTOCK__ML__TRACKING_URI = "http://127.0.0.1:5000"
+$env:VNSTOCK__ML__TRACKING_URI = "http://127.0.0.1:5000"
 .venv\Scripts\python.exe -m vnstock_ml.train baselines --garch-top 50 --sanity   # bảng ra data/processed/ml_baselines/
 ```
+
+Bằng container (job `ml-train` của `infra/compose/ml.yml`, ghi vào container `mlflow` của `make up-ds`):
+
+```bash
+make up-ds                 # MLflow
+make build S=ml-train      # mỗi lần đổi code: image mang GIT_COMMIT của lần build (tag git_commit của run)
+make job J=ml-train        # baselines --garch-top 50 --sanity; đọc/ghi ./data qua volume
+```
+
+- Job cần `data/interim` có bản kéo nến, bảng sàn gần đúng và snapshot của DQ gate.
+- Đo ngày 15/12/2026: chạy 266 s, RAM đỉnh 3,06 GiB (anon), nên trần của job là 4g.
+- Kết quả trùng bản chạy từ venv: bảng HAR và naive lệch ≤ 1e-13; tham số GARCH lệch ≤ 5e-5, nên bảng top 50 trùng ở
+  4 chữ số.
+- Chi tiết: log M3, mục 10.
 
 | Module | Việc |
 |---|---|
@@ -88,7 +106,7 @@ không đợi tới validation gate:
 |---|---|---|
 | `data_version` | `sha256:<64 hex>` (file Parquet) hoặc `delta:<schema>.<bảng>@v<n>` (bảng Delta) | dữ liệu train/chấm (T033) |
 | `feature_set_version` | `v1`, `v2`… tuỳ chọn `-<8 hex>` | bộ feature (T040) |
-| `git_commit` | SHA 40 ký tự, thêm `-dirty` nếu có thay đổi chưa commit | code; trong container lấy biến `GIT_COMMIT` |
+| `git_commit` | SHA 40 ký tự, thêm `-dirty` nếu có thay đổi chưa commit | code; trong container lấy biến `GIT_COMMIT` ghi sẵn trong image lúc build |
 | `fold` | `all` (run cha) hoặc `0`…`folds−1` (run con, `ml.training.folds` = 6) | cửa sổ walk-forward |
 
 Vì sao bắt buộc: mỗi dự báo phải lần ngược được model version → run → dữ liệu + bộ feature + code. Đây là yêu cầu

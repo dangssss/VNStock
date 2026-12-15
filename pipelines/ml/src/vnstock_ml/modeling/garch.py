@@ -95,27 +95,27 @@ def fit_full(returns: pd.Series, kind: str = "gjr"):
 def garch_predictions(
     frame: pd.DataFrame, folds: list[Fold], horizon: int, top: int, min_history: int
 ) -> tuple[pd.DataFrame, pd.DataFrame]:
-    """Thêm cột ``garch``, ``gjr`` (σ̂) cho ``top`` mã chọn tại phiên chấm đầu tiên.
+    """Dự báo ``garch``, ``gjr`` (σ̂) cho ``top`` mã chọn tại phiên chấm đầu tiên.
 
-    Trả (frame, bảng fit từng mã × fold).
+    Trả (bảng 2 cột ``garch``, ``gjr`` cùng index với ``frame``, bảng fit từng mã × fold). Không chép ``frame``: panel
+    4,2 triệu dòng nặng ~1 GB, chép thêm một bản làm job ml-train vượt trần RAM của container.
 
     Ô ngoài top mã, hoặc fit không hội tụ / không dừng, để NaN (không vào bảng so sánh GARCH).
     """
     syms = top_symbols(frame, top, folds[0].test_start - 1, min_history)
-    out = frame.copy()
-    out["garch"] = np.nan
-    out["gjr"] = np.nan
+    symbol, sess = frame["symbol"], frame["sess"]
+    out = pd.DataFrame(np.nan, index=frame.index, columns=["garch", "gjr"])
     fits: list[GarchFit] = []
     for sym in syms:
-        rows = out["symbol"] == sym
-        r = out.loc[rows, ["sess", "r_use"]].set_index("sess")["r_use"].fillna(0.0)
+        rows = symbol == sym
+        r = frame.loc[rows, ["sess", "r_use"]].set_index("sess")["r_use"].fillna(0.0)
         for fold in folds:
             for kind in ("garch", "gjr"):
                 sig, info = fit_forecast(r, fold, horizon, kind, sym)
                 fits.append(info)
                 if info.converged and info.stationary:
-                    m = rows & out["sess"].between(fold.test_start, fold.test_end)
-                    out.loc[m, kind] = out.loc[m, "sess"].map(sig).to_numpy()
+                    m = rows & sess.between(fold.test_start, fold.test_end)
+                    out.loc[m, kind] = sess[m].map(sig).to_numpy()
     tab = pd.DataFrame(
         [
             {

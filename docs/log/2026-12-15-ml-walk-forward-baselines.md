@@ -306,3 +306,67 @@ Bộ này chạy lại sau khi commit, mất 324 giây.
   được thêm cho test ML, vì CI không cài extra `train`. `uv.lock` chỉ thêm 2 dòng manifest, không gói nào đổi version.
 - **Chưa làm của T052.** Đăng ký HAR-log làm `@champion` (ADR-0013 mục 5) phải đi qua PR kèm model card, mà model card và
   `registry.py` thuộc M4 (T071, T072). Model `pyfunc` có signature đã nằm trong run, chỉ chờ bước đăng ký.
+
+### 10. Job `ml-train` trong container
+
+**Vì sao làm.**
+- `infra/compose/ml.yml` hẹn job `ml-train` "có lại ở M3" (PR #49–#54 của DE), nhưng job chưa chạy được.
+- Lệnh `python -m vnstock_ml.train` thiếu lệnh con `baselines`.
+- Image không có git, mà compose chỉ truyền `GIT_COMMIT` lúc chạy. `make job` không truyền biến này nên giá trị thành
+  `unknown`, và `git_commit()` cố ý dừng để không ghi run thiếu lineage.
+
+**Đã sửa.**
+
+| Chỗ | Thay đổi | Lý do |
+|---|---|---|
+| `ml.yml` | lệnh `baselines --garch-top 50 --sanity`; volume `./data:/opt/vnstock/data` | cùng tham số với lần chạy chính thức; job cần `data/interim` (bản kéo, bảng sàn gần đúng, snapshot DQ) và ghi bảng ra `data/processed` |
+| `python-service.Dockerfile` | `ARG/ENV GIT_COMMIT` ở cuối image | commit ghi lúc **build**, nên tag `git_commit` đúng với code trong image, kể cả khi image cũ hơn HEAD (`make job` không tự build lại). Airflow (`ml_job`) dùng cùng image nên cũng đúng |
+| `Makefile` | export `GIT_COMMIT` = `git rev-parse HEAD` (+ `-dirty`), cùng luật với `git_commit()` | compose truyền vào build arg |
+| `python-service.Dockerfile` | cài `libgomp1` khi `EXTRAS` có `train` | wheel LightGBM cần OpenMP, image slim không có (`OSError: libgomp.so.1`). Service khác không đổi |
+| `mlflow_io.library_versions` | đọc version qua `importlib.metadata`, không import | import LightGBM hỏng ném `OSError`, không phải `ImportError`, làm chết cả run. 9 thư viện: version metadata trùng `__version__` |
+| `configs/env/dev.yaml` | `ml.data.source: dnse_crawl` | lake còn lẫn giá chưa điều chỉnh (Bối cảnh ADR-0013); dev dùng cùng nguồn với lần chạy chính thức. `staging`/`prod` giữ `delta` |
+
+**RAM.** Docker VM 8 GB, 16 CPU. Panel 4.169.410 dòng × 26 cột, nặng 1,05 GiB (đo bằng `memory_usage(deep=True)`).
+`memory.peak` và `memory.stat` (anon) đọc từ cgroup của container, mỗi giây một mẫu.
+
+| Lần | Trần | Kết quả |
+|---|---|---|
+| 1 | 2g (mặc định cũ) | OOM-kill ngay sau khi chọn HAR trên validation (`memory.peak` = trần, `oom_kill 1`) |
+| 2 | 6g (thử) | OOM-kill sau GARCH: anon 2,64 GiB khi giữ panel → 3,48 sau GARCH → > 5,2 trong sanity |
+| 3 | 6g, sau khi bỏ bản sao | xong, **anon đỉnh 3,06 GiB** lúc dựng panel, `memory.peak` 3,16 GiB, sau đó ≤ 2,73 GiB |
+
+- **Nguyên nhân lần 2.** `garch_predictions` và `run_sanity` chép cả panel (~1 GiB mỗi bản, tổng 3 bản).
+- **Cách sửa.**
+  - `garch_predictions` trả 2 cột dự báo, không chép panel.
+  - `run_sanity` chỉ chép 7 cột cần (`symbol`, `sess`, `in_universe`, `y`, `cc5`, `cc20`, `cc60`).
+  - `train.py` bỏ 16 cột của lưới HAR ngay sau khi chọn.
+  - Không phép tính nào đổi; lần 3 so khớp ở dưới.
+- **Trần mới 4g.** Mức này cao hơn `memory.peak` đo được 27 % (cao hơn anon 31 %). Với vai DS, cả máy còn có
+  MLflow 768m, tổng khoảng 4,8 GiB, vừa VM 8 GB. Muốn xuống 2g phải giảm chính panel (dtype, cột); để M4 đo lại cùng
+  LightGBM.
+- **Thời gian lần 3: 266 s.** Panel 30 s, lưới HAR đến lúc chọn khoảng 2 phút 30 s, HAR chấm toàn bộ + HAR mức +
+  GARCH 52 s, sanity 21 s, ghi MLflow 14 s.
+
+**Kết quả so với lần chạy chính thức (venv Windows, commit `ead6f08`).**
+- Image Linux, cùng `uv.lock`, chỉ khác Python 3.12.16 so với 3.12.13.
+- `data_version` trùng.
+- Bảng naive, EWMA, HAR, sanity, lưới HAR lệch ≤ 1e-13.
+- GARCH:
+  - Tham số lệch ≤ 4,6e-5 (tuyệt đối), loglik lệch tương đối 2e-10. Bộ tối ưu dừng ở điểm hơi khác trên mặt likelihood
+    phẳng.
+  - Trạng thái hội tụ và dừng trùng ở cả 1.200 lần fit.
+  - Bảng top 50 trùng khi làm tròn 4 chữ số; dự báo từng ô lệch tương đối ≤ 3e-5.
+- MLflow (container `mlflow` của compose, cổng 5001 để không đụng server local):
+  - 112 run, cả 112 qua `validate_tags`.
+  - `git_commit` lấy từ image: `8eed07c…-dirty`, đúng là code chưa commit lúc build.
+  - `lib.*` có đủ 10 thư viện.
+  - Model HAR có signature.
+
+Lần thử này không thay bộ run chính thức ở mục 8. Bảng trong `data/processed/ml_baselines` đã được khôi phục về bản
+chính thức sau khi so.
+
+**Chưa làm.**
+- `staging`/`prod` chưa chạy được `ml-train`.
+- Nguồn `delta` chờ DE kéo lại lịch sử đã điều chỉnh. `staging` chưa có `data/interim` (bảng sàn gần đúng; bảng sàn của
+  DE chưa có).
+- Airflow `ml_job` vẫn để trần mặc định 2g (`VNSTOCK_TASK_MEM`). Phải nâng khi DAG ML có lại ở M5.

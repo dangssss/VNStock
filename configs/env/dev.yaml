@@ -8,3 +8,10 @@ speed:
 logging:
   level: DEBUG
   format: console
+ml:
+  data:
+    # Máy DS: nến lấy từ bản kéo một lượt (data/interim/dnse_bars_1d_stock.parquet), không lấy gold.bars_1d trên lake.
+    # Lake nối lịch sử giá chưa điều chỉnh với 14 ngày đã điều chỉnh sau GDKHQ (ADR-0013 Bối cảnh), nên tới khi DE kéo
+    # lại lịch sử cho mã vừa qua GDKHQ (ADR-0013 mục Ingestion), train dev và job ml-train dùng cùng nguồn với lần chạy
+    # chính thức của M3. staging/prod giữ source: delta của base.yaml.
+    source: dnse_crawl

@@ -119,6 +119,7 @@ def run_baselines(
     best = val_tab[val_tab["model"].isin(names)].sort_values("qlike").iloc[0]["model"]
     spec = next(s for s in har_specs(cfg) if s.name == best)
     log.info("HAR chọn trên validation: %s", best)
+    f.drop(columns=names, inplace=True)  # 16 cột × 4,2 triệu dòng chỉ dùng cho bảng chọn ở trên
 
     # — chấm: HAR đã chọn trên cả fold validation và fold chấm
     r = bl.har_forecast(f, spec, ev_all, h, fl)
@@ -132,7 +133,8 @@ def run_baselines(
     if garch_top:
         from vnstock_ml.modeling.garch import garch_predictions
 
-        f, fits = garch_predictions(f, p.folds, h, garch_top, train_w + h + 1)
+        g, fits = garch_predictions(f, p.folds, h, garch_top, train_w + h + 1)
+        f["garch"], f["gjr"] = g["garch"], g["gjr"]
         fits.to_csv(out_dir / "garch_fits.csv", index=False)
         result["garch_fits"] = fits
         scopes[f"top{garch_top}"] = [*models, "garch", "gjr"]

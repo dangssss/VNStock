@@ -20,6 +20,8 @@ import pandas as pd
 from vnstock_ml.modeling import baselines as bl
 from vnstock_ml.modeling.metrics import score, skill
 
+_COLS = ("symbol", "sess", "in_universe", "y", *bl.HAR_REGRESSORS)
+
 
 def shuffle_within_day(frame: pd.DataFrame, rng: np.random.Generator) -> pd.Series:
     """Nhãn hoán vị giữa các ô universe có nhãn của cùng một phiên."""
@@ -36,7 +38,8 @@ def run_sanity(
 ) -> pd.DataFrame:
     """Bảng kết quả 3 phép thử; cột ``ok`` là kết luận theo tiêu chí của từng phép."""
     rng = np.random.default_rng(seed)
-    f = frame.copy()
+    # chỉ các cột HAR, hiệu chỉnh và chấm điểm đọc: chép cả panel (~1 GB mỗi bản, ở đây 2 bản) làm job vượt trần RAM
+    f = frame[list(_COLS)].copy()
     window = spec.window
     f["const"] = bl.calibrated(f, pd.Series(1.0, index=f.index), eval_sess, window, horizon, floor)
     f["har"] = bl.har_forecast(f, spec, eval_sess, horizon, floor).pred

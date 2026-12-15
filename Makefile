@@ -4,6 +4,12 @@ SHELL := /bin/bash
 COMPOSE := docker compose
 PROFILES ?=
 PROJECT ?= vnstock
+# Commit của code đang build (+ -dirty nếu file đã track có thay đổi chưa commit), giống vnstock_ml.tracking.git_commit.
+# Compose truyền vào build arg của image ml → tag git_commit của run MLflow. Không có git → để trống → "unknown".
+ifeq ($(origin GIT_COMMIT),undefined)
+GIT_COMMIT := $(shell c=$$(git rev-parse HEAD 2>/dev/null) && { git diff --quiet HEAD || c=$$c-dirty; echo $$c; })
+endif
+export GIT_COMMIT
 
 # Preset theo role cho VM Docker 8 GB (đo thật: docs/guide/dev-roles.md). `make up-<role>` DỪNG các
 # service vnstock ngoài role rồi bật role đó; muốn cộng thêm: make up PROFILES="…".
@@ -90,7 +96,7 @@ logs: ## Log 1 service: make logs S=producer-dnse
 build: ## Build lại image: make build S=api
 	$(COMPOSE) --profile all --profile jobs build $(S)
 
-job: ## Chạy job 1 lần: make job J=sector-loader
+job: ## Chạy job 1 lần: make job J=sector-loader | ml-train (đổi code thì make build S=ml-train trước)
 	$(COMPOSE) --profile all --profile jobs run --rm $(J)
 
 topics: ## Tạo Kafka topic theo contracts/topics.yaml

@@ -14,11 +14,11 @@ Một mô hình × một vai (``val`` hoặc ``test``) = một run cha + một r
 
 from __future__ import annotations
 
-import importlib
 import platform
 import tempfile
 from collections.abc import Mapping
 from dataclasses import dataclass
+from importlib.metadata import PackageNotFoundError, version
 from pathlib import Path
 from typing import Any
 
@@ -27,15 +27,20 @@ import pandas as pd
 from vnstock_ml.tracking.conventions import ALL_FOLDS, run_name, validate_tags
 
 LIBRARIES = ("numpy", "pandas", "scipy", "sklearn", "statsmodels", "arch", "lightgbm", "mlflow", "pyarrow")
+_DIST = {"sklearn": "scikit-learn"}  # tên module → tên package khi khác nhau
 
 
 def library_versions() -> dict[str, str]:
-    """Version các thư viện ảnh hưởng tới kết quả (thư viện chưa cài thì bỏ qua)."""
+    """Version các thư viện ảnh hưởng tới kết quả (thư viện chưa cài thì bỏ qua).
+
+    Đọc metadata của package, không import: import một thư viện chỉ để lấy version có thể làm hỏng cả run (LightGBM
+    thiếu ``libgomp.so.1`` trong image slim ném ``OSError`` chứ không phải ``ImportError``), lại tốn thời gian.
+    """
     out = {"python": platform.python_version()}
     for name in LIBRARIES:
         try:
-            out[name] = str(importlib.import_module(name).__version__)
-        except ImportError:
+            out[name] = version(_DIST.get(name, name))
+        except PackageNotFoundError:
             continue
     return out
 

@@ -79,14 +79,18 @@ def validate_tags(tags: Mapping[str, str], folds: int) -> None:
 def git_commit(repo: Path | None = None) -> str:
     """SHA của code đang chạy.
 
-    Trong container không có git: lấy biến ``GIT_COMMIT`` (compose truyền vào, xem infra/compose/ml.yml). Trên máy DS:
-    ``git rev-parse HEAD``, thêm ``-dirty`` nếu file đã track có thay đổi chưa commit.
+    Trong container không có git: lấy biến ``GIT_COMMIT`` ghi sẵn trong image lúc build (Makefile tính rồi truyền qua
+    build arg, xem infra/compose/ml.yml). Trên máy DS: ``git rev-parse HEAD``, thêm ``-dirty`` nếu file đã track có thay
+    đổi chưa commit.
     """
     if (env := os.getenv("GIT_COMMIT", "").strip()) and env != "unknown":
         return env
     exe = shutil.which("git")
     if exe is None:
-        raise RuntimeError("không có git và không có biến GIT_COMMIT: không ghi được git_commit")
+        raise RuntimeError(
+            "không có git và không có biến GIT_COMMIT: không ghi được git_commit. "
+            "Trong container: build lại image qua Makefile (make build S=ml-train) để image mang GIT_COMMIT"
+        )
     cwd = repo or Path(__file__).resolve().parent
 
     def run(*args: str) -> subprocess.CompletedProcess[str]:

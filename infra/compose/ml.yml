@@ -38,13 +38,16 @@ services:
     depends_on:
       postgres: {condition: service_healthy, required: false}   # chỉ khi backend Postgres
 
-  # ml-train / ml-predict: vnstock_ml.train và .predict đang dựng lại (ADR-0013) — có lại ở M3 / M5
-  ml-train:                       # walk-forward + registry (job) — chạy: make job J=ml-train
+  # ml-train: M3 (walk-forward + mốc naive/EWMA/HAR/GARCH + sanity → MLflow). ml-predict: có lại ở M5 (ADR-0013).
+  # Code mới chỉ vào image khi build lại: make build S=ml-train rồi make job J=ml-train.
+  ml-train:                       # chạy: make job J=ml-train — bảng kết quả ra data/processed/ml_baselines
     <<: &ml-job
       build:
         context: .
         dockerfile: infra/docker/python-service.Dockerfile
-        args: {PACKAGE: vnstock-ml, EXTRAS: train}
+        # GIT_COMMIT (Makefile export) nằm sẵn trong image → tag git_commit của run đúng với code trong image,
+        # kể cả khi image cũ hơn HEAD (make job không tự build lại)
+        args: {PACKAGE: vnstock-ml, EXTRAS: train, GIT_COMMIT: "${GIT_COMMIT:-unknown}"}
       image: vnstock/ml:${VNSTOCK_IMAGE_TAG:-dev}
       profiles: [jobs]
       env_file: [{path: .env, required: false}, {path: "${VNSTOCK_ENV_OVERLAY:-.env}", required: false}]
@@ -52,13 +55,17 @@ services:
         VNSTOCK_ENV: ${VNSTOCK_ENV:-dev}
         MLFLOW_TRACKING_URI: http://mlflow:5000
         MONGO_URI: mongodb://${MONGO_ROOT_USER:-root}:${MONGO_ROOT_PASSWORD}@mongo:27017/?authSource=admin
-        GIT_COMMIT: ${GIT_COMMIT:-unknown}
-        GIT_PYTHON_REFRESH: quiet       # image không có git: MLflow khỏi cảnh báo (commit lấy từ GIT_COMMIT)
+        GIT_PYTHON_REFRESH: quiet       # image không có git: MLflow khỏi cảnh báo (commit lấy từ GIT_COMMIT của image)
         MLFLOW_TRACKING_USERNAME: ${MLFLOW_ADMIN_USER:-admin}
         MLFLOW_TRACKING_PASSWORD: ${MLFLOW_ADMIN_PASSWORD:-}
+      volumes:
+        # nến (dnse_crawl/parquet), lịch sử sàn, snapshot DQ gate ở data/interim; bảng kết quả ở data/processed
+        - ./data:/opt/vnstock/data
       deploy:
-        resources: {limits: {memory: 2g}}
-    command: ["python", "-m", "vnstock_ml.train"]
+        # đo 15/12/2026 (M3, panel 4,2 triệu dòng): anon đỉnh 3,06 GiB lúc dựng panel, memory.peak 3,16 GiB;
+        # 2g bị OOM-kill. M4 (LightGBM) đo lại. Log: docs/log/2026-12-15-ml-walk-forward-baselines.md mục 10
+        resources: {limits: {memory: 4g}}
+    command: ["python", "-m", "vnstock_ml.train", "baselines", "--garch-top", "50", "--sanity"]
 
   ml-predict:                     # batch prediction (job) — chạy: make job J=ml-predict
     <<: *ml-job
