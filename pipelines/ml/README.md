@@ -7,6 +7,47 @@ Khối ML đang được dựng lại từ đầu (nhánh `feat/ml-rebuild`). Co
 
 Giữ nguyên `pyproject.toml` và `src/vnstock_ml/__init__.py` để uv workspace vẫn resolve được trong lúc dựng lại.
 
+## Dữ liệu và DQ gate (M1: T030–T034, ADR-0013 mục 2)
+
+Train và predict lấy nến ngày qua đúng một hàm:
+
+```python
+from vnstock_ml.config import load_config
+from vnstock_ml.data import load_checked_bars
+
+cfg = load_config()                            # mục ml: của configs/env (+ VNSTOCK__ML__...)
+out = load_checked_bars(cfg, asof=run_date)    # asof=None: bỏ kiểm độ tươi (train trên bản kéo cũ)
+out.bars, out.calendar, out.report, out.snapshot.data_version
+```
+
+| Module | Việc |
+|---|---|
+| `config.py` | đọc và kiểm mục `ml:`; seed tập trung (`rng(cfg, stream)`) |
+| `data/sources.py` | `DeltaSource` (gold trên lake), `ParquetSource` (file export gold), `DnseCrawlSource` (bản kéo trên máy DS, nghìn đồng → đồng) |
+| `data/quality.py` | luật làm sạch + 6 chiều DQ; lỗi mức `error` thì raise `DQGateError` |
+| `data/calendar.py` | lịch phiên (DNSE working dates hoặc suy từ dữ liệu), `check_freshness` |
+| `data/snapshot.py` | `data_version` (`sha256:…` hoặc `delta:gold.bars_1d@v<n>`), snapshot tốt gần nhất |
+
+Trên máy DS, chọn nguồn bản kéo bằng biến môi trường `VNSTOCK__ML__DATA__SOURCE=dnse_crawl`. Số đo khi chạy gate trên bản
+kéo 10/12/2026: [log 15/12/2026](../../docs/log/2026-12-15-ml-dq-gate.md).
+
+## Lưới phiên, nhãn, feature (M2: T040–T043, ADR-0013 mục 3)
+
+```python
+from vnstock_ml.features import add_universe, build_features, build_grid, feature_set_version
+from vnstock_ml.labels import make_labels
+
+grid = build_grid(out.bars, out.calendar)                      # mã × phiên, không ffill
+grid = add_universe(grid, cfg.universe.min_value_vnd, cfg.universe.min_traded_ratio, cfg.universe.min_history)
+X = build_features(grid, cfg.label_floor)                     # 19 feature v1, chỉ dùng dữ liệu ≤ t
+y = make_labels(grid, cfg.horizon_days, cfg.label_floor)      # RV 5 phiên tới, bảng riêng
+feature_set_version()                                         # tag MLflow, vd. v1-01f8bd043f76
+```
+
+Nhãn không nằm trong bảng feature, mà nối theo `(symbol, sess)` lúc train. Các test `tests/unit/test_labels.py` (C01,
+C18) và `tests/unit/test_pit.py` (C02) chặn rò rỉ. Số đo trên bản kéo:
+[log 15/12/2026](../../docs/log/2026-12-15-ml-features-labels.md).
+
 ## Quy ước MLflow (task T006, ADR-0013 mục 4, 6, 8)
 
 Code: [`vnstock_ml.tracking`](src/vnstock_ml/tracking/conventions.py). Test: `uv run pytest pipelines/ml/tests`.
