@@ -5,7 +5,8 @@
 
 Chạy lại: `python -m vnstock_ml.train baselines --garch-top 50 --sanity`, với `VNSTOCK__ML__DATA__SOURCE=dnse_crawl`
 (bản kéo DNSE 10/12/2026, `data_version` `sha256:f1b50df1…87250066`). Toàn bộ số dưới đây lấy từ lần chạy đó, trừ chỗ
-ghi rõ là lưới đầy đủ 25 biến thể (chạy bằng cùng code, thêm cửa sổ expanding và HAR mức). Lần chạy mất 361 s: panel và mốc đơn giản
+ghi rõ là lưới đầy đủ 25 biến thể (chạy bằng cùng code, thêm cửa sổ expanding và HAR mức). Lần chạy đầu (trước commit) mất 361 s. Lần chạy chính thức sau commit `ead6f08` mất
+324 s và cho số trùng tuyệt đối (mục 8). Chia thời gian lần đầu: panel và mốc đơn giản
 25 s, lưới 16 biến thể HAR trên validation khoảng 3 phút 50 s, GARCH/GJR khoảng 50 s, sanity khoảng 30 s, ghi MLflow
 khoảng 20 s.
 
@@ -246,14 +247,53 @@ Mô phỏng (C10, `tests/model/test_garch_sanity.py`):
 Experiment `vnstock-volatility`, server local (`mlflow server --backend-store-uri sqlite:///mlruns/mlflow.db
 --artifacts-destination mlruns/artifacts`, cách chạy ở README khối ML).
 
-- Có 16 run cha (8 mô hình × 2 vai, tag `scope` = `universe` hoặc `top50`) và 96 run con, tổng 112.
-- Mọi run có 4 tag lineage (đã qua `validate_tags`), tag `role`, `model`, `run_kind`, version 10 thư viện (`lib.*`),
-  và 28 params (toàn bộ cấu hình `ml:` + tham số HAR + `kpi_base`).
-- Run cha có thêm bảng `summary` làm artifact; run của HAR có thêm `har_grid_val`, run của GARCH thêm `garch_fits`.
-- Run `harlog_pool_wls_w250` vai `test` (`a529b965de7941168bbed2deb1af2804`) chứa model `pyfunc`. Signature là
-  `cc5, cc20, cc60` (double) → σ̂, với hệ số của lần fit ngày 03/12/2026.
-- `git_commit` của các run này mang hậu tố `-dirty`, vì code M3 chạy trước khi commit. Sau khi commit cần chạy lại một lần
-  để có run chính thức với commit sạch. Run `-dirty` giữ làm bản nháp.
+**Bộ run chính thức** có `git_commit` = `ead6f08d186ca60169a727921ab7f0863ad43f5f`, là commit M3, không có `-dirty`.
+Bộ này chạy lại sau khi commit, mất 324 giây.
+
+- **Số run.** 16 run cha (8 mô hình × 2 vai, tag `scope` = `universe` hoặc `top50`) và 96 run con, tổng 112.
+- **Tag.**
+  - Cả 112 run có 4 tag lineage, đọc lại từ server vẫn qua `validate_tags`.
+  - Ngoài lineage có tag `role`, `model`, `run_kind`, `scope`, `fold` và version 10 thư viện (`lib.*`).
+- **Params chỉ ghi ở run cha, vì các fold dùng chung một cấu hình.**
+  - 14 run cha có 23 params: toàn bộ cấu hình `ml:` + `kpi_base` = `naive_cal`.
+  - 2 run HAR-log có 28 params, thêm `har.form`, `har.pooled`, `har.wls`, `har.window`, `har.regressors`.
+  - Run con chỉ có tag và 8 metric của fold.
+- **Artifact.** Run cha có thêm bảng `summary`. Run của HAR có thêm `har_grid_val`, run của GARCH thêm `garch_fits`.
+- **Model `pyfunc`.**
+  - Nằm ở run `harlog_pool_wls_w250` vai `test`: `4b44fccd272d44e482b11b5acb5a6b6f`, logged model
+    `m-5ca8560b099b4b6fad9e4cca00f6b354`.
+  - Signature là `cc5, cc20, cc60` (double) → σ̂. Hệ số lấy từ lần fit ngày 03/12/2026.
+- **Run ID theo mô hình** (run cha, `scope` = `universe`):
+
+  | Mô hình | Run vai `val` | Run vai `test` |
+  |---|---|---|
+  | `naive` | `e782d2c2fdf040abb909310a86c4dcbc` | `c24d4aa6edbe452e85f7e4d97dbaa2d8` |
+  | `naive_cal` | `16ecc7aa48234633a7818c7b87a0749f` | `a43be67dacc04690a58ee294925d6b88` |
+  | `ewma` | `5ff25424272a45edbf391138460edd91` | `67aeb5e1da0a4293a5eb663f255623f0` |
+  | `ewma_cal` | `eccba4f1690c4d5ea7d8f1ebda5bddfa` | `c6550f2c0442472b91ab07187ddf4f65` |
+  | `harlog_pool_wls_w250` | `cc6136a29b5f4056944c9d26a6b9e103` | `4b44fccd272d44e482b11b5acb5a6b6f` |
+  | `har_lvl` | `fe95dcf49abe4764bfedb9ebcf3cf058` | `32b9c2a2e8d14acca864e8efb836cfa4` |
+
+  Với `scope` = `top50`:
+
+  | Mô hình | Run vai `val` | Run vai `test` |
+  |---|---|---|
+  | `garch` | `d02c0af33d6a4acbb8519069e3bde3b6` | `579e3e87648a4b51a2c5b20e9fe18cde` |
+  | `gjr` | `f2a0a5a44f6d4be7aa310c3c809967c0` | `fe149cc112dc4978a3f3ad24460566a5` |
+
+- **Tái lập.**
+  - Lần chạy trước commit sinh 112 run có `git_commit` mang hậu tố `-dirty`, khi đó run HAR test là
+    `a529b965de7941168bbed2deb1af2804`.
+  - So 11 bảng kết quả của hai lần chạy: lệch tuyệt đối lớn nhất bằng 0, chữ và vị trí NaN trùng hết.
+  - Vậy mọi số ở log này đúng với commit `ead6f08`. Các run `-dirty` giữ làm bản nháp; lọc bộ chính thức trên UI bằng
+    `tags.git_commit = 'ead6f08d186ca60169a727921ab7f0863ad43f5f'`.
+- **Kết quả theo từng dòng.** Lần chạy chính thức ghi thêm `data/processed/ml_baselines/predictions.parquet`. T063 (DM
+  theo từng mã) dùng file này. File nằm trong `data/` nên không vào git.
+  - Mỗi dòng gồm mã, phiên, ngày, fold, y và dự báo của 8 mô hình.
+  - Có 69.388 dòng: 37.431 validation + 31.957 phần chấm.
+  - 7 dòng phần chấm có y = NaN, vì cửa sổ nhãn có `bad_return`/`is_jump`. Các dòng này không được chấm, nên bảng kết quả
+    có 31.950 ô.
+  - Cột `garch`, `gjr` chỉ có giá trị ở 50 mã lớn: 12.580 dòng.
 - Trước khi chạy đã thử ghi thẳng vào file SQLite nhưng phải dừng giữa chừng: experiment tạo từ T006 lưu artifact ở
   `mlflow-artifacts:/1`, loại địa chỉ chỉ ghi được qua server. Vì vậy lần chạy chính đi qua server local.
 
