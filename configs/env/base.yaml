@@ -165,14 +165,31 @@ batch:
     volume_tol_pct: 5.0           # lệch KL > 5 %
     alert_ratio: 0.05             # > 5 % số mã so được bị lệch → #stock-ops
 
-ml:
+ml:                               # khối ML — ADR-0013; đọc qua vnstock_ml.config.MLConfig
   tracking_uri: http://mlflow:5000
   experiment: vnstock-volatility
+  seed: 20261210                  # seed duy nhất cho mọi thứ ngẫu nhiên (LightGBM, bootstrap, xáo nhãn)
+  data:                           # nguồn nến ngày (T031)
+    source: delta                 # delta = gold.bars_1d trên lake | parquet = file export gold | dnse_crawl = bản kéo trên máy DS
+    path: data/interim/dnse_bars_1d_stock.parquet          # cho parquet / dnse_crawl; tương đối với gốc repo
+    exchange_history: data/interim/ml_exchange_history_approx.parquet  # sàn tại từng ngày, gần đúng (EDA 06) — chờ bảng của DE
+    last_good: data/interim/ml_last_good.json              # snapshot qua DQ gate gần nhất (T033)
+  dq:                             # DQ gate (T032, T034); số liệu chọn ngưỡng: docs/log/2026-12-11-ml-eda.md
+    price_tol: 0.005              # dung sai làm tròn khi so lợi suất với biên độ (0,5 điểm %)
+    tick_vnd: 100                 # ngày giá chỉ nhích một bước 100 đồng luôn hợp lệ
+    min_coverage: 0.5             # phiên có số mã < 50 % trung vị 21 phiên quanh nó = nguồn thiếu cả thị trường
+    max_stale_sessions: 0         # phiên cuối của dữ liệu được trễ bao nhiêu phiên so với lịch giao dịch
+  universe:                       # mã được chấm tại ngày t (ADR-0013 mục 3, T012)
+    min_value_vnd: 1000000000     # GTGD trung vị 20 phiên ≥ 1 tỷ
+    min_traded_ratio: 0.9         # khớp lệnh ≥ 90 % số phiên trong 20 phiên
+    min_history: 60               # ≥ 60 phiên đã khớp
+  label:
+    floor: 0.001                  # y = max(σ 5 phiên, 0,001): tránh log(0) với mã không khớp cả 5 phiên
   training:                       # vnstock_ml.train — walk-forward (working-agreement §4 DS)
     years: 4                      # cửa sổ dữ liệu
     folds: 6                      # số cửa sổ test liên tiếp
-    fold_days: 21                 # phiên mỗi cửa sổ (~1 tháng)
-    min_value_vnd: 1000000000     # bỏ mã có GTGD TB 20 phiên < 1 tỷ (biến động 0 giả tạo)
+    fold_days: 21                 # phiên mỗi cửa sổ (~1 tháng); khoảng trống giữa train và test = horizon_days
+    har_windows: [250, 500, 750, 1000]   # cửa sổ cuộn của HAR-log, chọn trên fold validation (ADR-0013 mục 5)
   registry:
     volatility_model: vnstock-volatility
     champion_alias: champion
