@@ -196,6 +196,7 @@ paths:
                   meta: {type: object}
                   data: {type: array, items: {$ref: "#/components/schemas/NewsItem"}}
         "401": {$ref: "#/components/responses/Unauthorized"}
+        "503": {description: "Dịch vụ tìm kiếm tin tức tạm thời chưa sẵn sàng."}
 
   /api/v1/watchlists:
     get:

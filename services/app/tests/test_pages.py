@@ -92,6 +92,24 @@ def test_formatters():
     assert common.event_terms({"cash_per_share": 2850.0}) == "2.850 đ/cp"
 
 
+def test_news_with_empty_tracked_list(monkeypatch):
+    news_requests = []
+
+    def fetch(path, params):
+        if path == "/tracked":
+            return {"data": []}
+        news_requests.append(path)
+        return fake_fetch(path, params)
+
+    monkeypatch.setattr(common, "_cached", fetch)
+    at = AppTest.from_string("from vnstock_app.views import Ctx, news\nnews.render(Ctx())").run()
+    news_requests.clear()
+    at.radio[0].set_value("Tin danh mục").run()
+    assert not at.exception and not at.error
+    assert any("Chưa có mã nào" in info.value for info in at.info)
+    assert not news_requests
+
+
 def test_entry_script_with_navigation_and_login(monkeypatch):
     from pathlib import Path
 

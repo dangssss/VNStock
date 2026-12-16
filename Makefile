@@ -46,13 +46,13 @@ format: ## Tự sửa lint/format
 	uv run ruff format .
 
 test: ## Unit test toàn workspace (bỏ test integration)
-	uv run pytest -m "not integration"
+	uv run python -m pytest -m "not integration"
 
 contracts: ## Validate contracts/ (schema + tham chiếu chéo)
-	uv run vnstock-contracts validate
+	uv run python -m vnstock_common.contracts validate
 
 catalog: ## Sinh lại docs/02-data-layer/data-catalog.md từ contracts/
-	uv run vnstock-contracts catalog > docs/02-data-layer/data-catalog.md
+	uv run python -X utf8 -m vnstock_common.contracts catalog > docs/02-data-layer/data-catalog.md
 
 check: lint contracts test ## Mọi thứ CI chạy — chạy trước khi push
 

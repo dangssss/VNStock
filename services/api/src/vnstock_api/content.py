@@ -6,7 +6,9 @@ from __future__ import annotations
 from datetime import timedelta
 from typing import Literal
 
-from fastapi import APIRouter, Depends, Query
+from elasticsearch import ConnectionError as ESConnectionError
+from elasticsearch import ConnectionTimeout
+from fastapi import APIRouter, Depends, HTTPException, Query
 
 from vnstock_api.deps import cached, db, es, now_vn, require_key, respond
 from vnstock_api.market import known_symbols
@@ -43,9 +45,19 @@ def news(
         query["bool"]["minimum_should_match"] = 1
 
     def compute() -> dict:
-        r = es().search(index="vnstock-news", query=query, size=limit, track_total_hits=True, sort=None if q else [{"published_at": "desc"}],
-                        source=["article_id", "title", "summary", "url", "published_at", "symbols", "topics", "seed_symbol"],
-                        highlight={"fields": {"summary": {"fragment_size": 160, "number_of_fragments": 1}}} if q else None)  # fmt: skip
+        try:
+            r = es().search(
+                index="vnstock-news",
+                ignore_unavailable=True,  # The sink creates the index when the first article arrives.
+                query=query,
+                size=limit,
+                track_total_hits=True,
+                sort=None if q else [{"published_at": "desc"}],
+                source=["article_id", "title", "summary", "url", "published_at", "symbols", "topics", "seed_symbol"],
+                highlight={"fields": {"summary": {"fragment_size": 160, "number_of_fragments": 1}}} if q else None,
+            )
+        except (ESConnectionError, ConnectionTimeout) as exc:
+            raise HTTPException(503, "Dịch vụ tìm kiếm tin tức tạm thời chưa sẵn sàng.") from exc
         items = [
             {**h["_source"], "snippet": (h.get("highlight", {}).get("summary") or [None])[0]} for h in r["hits"]["hits"]
         ]

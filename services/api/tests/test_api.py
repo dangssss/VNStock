@@ -77,6 +77,31 @@ def test_health_is_public_and_reports_layers(client):
     assert r["status"] == "ok" and r["layers"]["speed"] and r["layers"]["batch"] and r["layers"]["news"]
 
 
+def test_news_before_first_index(client, monkeypatch):
+    def search(**kwargs):
+        assert kwargs["index"] == "vnstock-news" and kwargs["ignore_unavailable"]
+        return {"hits": {"total": {"value": 0}, "hits": []}}
+
+    monkeypatch.setattr(deps.es(), "search", search)
+    for params in ({"days": 7, "limit": 10, "symbols": "FPT"}, {"q": "hoa phat"}):
+        response = client.get("/api/v1/news", params=params, headers=KEY)
+        assert response.status_code == 200
+        assert response.json()["data"] == [] and response.json()["meta"]["total"] == 0
+    health = client.get("/api/v1/health").json()
+    assert health["status"] == "ok" and health["layers"]["news"] is None
+
+
+def test_news_when_search_service_is_offline(client, monkeypatch):
+    from elasticsearch import ConnectionError as ESConnectionError
+
+    def search(**kwargs):
+        raise ESConnectionError("unavailable")
+
+    monkeypatch.setattr(deps.es(), "search", search)
+    assert client.get("/api/v1/news", headers=KEY).status_code == 503
+    assert client.get("/api/v1/health").json()["status"] == "degraded"
+
+
 def test_api_key_required(client):
     assert client.get("/api/v1/rankings/gainers").status_code == 401
     assert client.get("/api/v1/rankings/gainers", headers={"X-API-Key": "wrong"}).status_code == 401
