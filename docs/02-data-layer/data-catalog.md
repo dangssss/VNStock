@@ -68,4 +68,3 @@
 | `news.tagged.v1` | silver.news_tagged | article_id | `pipelines/batch/enrichment/news_processor` | pipelines/batch/sinks/es_sink, pipelines/speed/streaming |
 | `ops.deadletter.v1` | - | source_topic | `*` | services/notifier |
 | `senses.top_search.v1` | bronze.senses_top_search | list | `pipelines/ingestion/news_crawler` | pipelines/batch/sinks/hdfs_sink, pipelines/batch/sinks/mongo_sink |
-
