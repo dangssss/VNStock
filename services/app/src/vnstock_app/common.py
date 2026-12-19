@@ -158,7 +158,10 @@ def panel(title: str, fn: Callable[[], Any]) -> None:
         try:
             fn()
         except httpx.HTTPError as e:
-            st.error(f"Không tải được dữ liệu: {e}")
+            if isinstance(e, httpx.HTTPStatusError) and e.response.status_code == 503:
+                st.warning("Dịch vụ dữ liệu tạm thời chưa sẵn sàng. Vui lòng thử lại sau.")
+            else:
+                st.error(f"Không tải được dữ liệu: {e}")
         except Exception as e:  # noqa: BLE001
             st.error(f"Lỗi hiển thị: {type(e).__name__}: {e}")
 

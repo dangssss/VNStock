@@ -22,6 +22,9 @@ def render(ctx: Ctx) -> None:
 
     def body() -> None:
         s = ",".join(api("/tracked")["data"]) if mode == "Tin danh mục" else syms
+        if mode == "Tin danh mục" and not s:
+            st.info("Chưa có mã nào đang được theo dõi realtime.")
+            return
         j = api("/news", symbols=s, topic=topic, q=q, days=int(days), limit=40)
         st.caption(
             f"{j['meta']['total']} tin · nguồn {j['meta']['source']} · tìm trong tiêu đề + tóm tắt (không lưu toàn văn — ADR-0009)"

@@ -4,16 +4,24 @@ repos:
     rev: v5.0.0
     hooks:
       - id: trailing-whitespace
+        entry: python -m pre_commit_hooks.trailing_whitespace_fixer
         exclude: \.md$
       - id: end-of-file-fixer
+        entry: python -m pre_commit_hooks.end_of_file_fixer
       - id: check-yaml
+        entry: python -m pre_commit_hooks.check_yaml
         args: [--allow-multiple-documents]
         exclude: ^infra/compose/   # YAML anchors/merge keys
       - id: check-json
+        entry: python -m pre_commit_hooks.check_json
       - id: check-toml
+        entry: python -m pre_commit_hooks.check_toml
       - id: check-merge-conflict
+        entry: python -m pre_commit_hooks.check_merge_conflict
       - id: detect-private-key
+        entry: python -m pre_commit_hooks.detect_private_key
       - id: check-added-large-files
+        entry: python -m pre_commit_hooks.check_added_large_files
         args: [--maxkb=1024]          # dữ liệu → DVC, không vào Git
         exclude: ^docs/03-architecture/diagrams/
 
@@ -31,7 +39,7 @@ repos:
         types: [python]
       - id: contracts
         name: validate contracts
-        entry: uv run vnstock-contracts validate
+        entry: uv run python -m vnstock_common.contracts validate
         language: system
         pass_filenames: false
         files: ^contracts/

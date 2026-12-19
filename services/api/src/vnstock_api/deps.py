@@ -47,7 +47,7 @@ def es() -> Any:
     if "es" not in _handles:
         from elasticsearch import Elasticsearch
 
-        _handles["es"] = Elasticsearch(settings()["serving"]["elasticsearch"]["url"], request_timeout=10)
+        _handles["es"] = Elasticsearch(settings()["serving"]["elasticsearch"]["url"], request_timeout=5, max_retries=0)
     return _handles["es"]
 
 

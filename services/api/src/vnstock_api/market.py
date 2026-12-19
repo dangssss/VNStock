@@ -194,7 +194,13 @@ def health() -> dict:
     except Exception:  # noqa: BLE001 — health must answer even when Mongo is down
         layers, status = {}, "down"
     try:
-        r = es().search(index="vnstock-news", size=1, sort=[{"published_at": "desc"}], source=["published_at"])
+        r = es().search(
+            index="vnstock-news",
+            ignore_unavailable=True,
+            size=1,
+            sort=[{"published_at": "desc"}],
+            source=["published_at"],
+        )
         hits = r["hits"]["hits"]
         layers["news"] = hits[0]["_source"]["published_at"] if hits else None
     except Exception:  # noqa: BLE001
