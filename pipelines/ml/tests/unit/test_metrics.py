@@ -73,3 +73,11 @@ def test_dm_chuoi_giong_nhau_va_loss_theo_ngay():
     assert len(la) == 30
     r = diebold_mariano(la, lb, horizon=5)
     assert r.stat < 0 and r.p_less < 0.01
+
+
+def test_dm_hai_du_bao_trung_tuyet_doi():
+    """Chênh lệch ≡ 0 (feature thêm vào mà cây không dùng, T062): t = 0, p hai phía 1, p một phía 0,5, không NaN."""
+    la = pd.Series(np.random.default_rng(4).gamma(2, 0.3, 40))
+    with np.errstate(all="raise"):
+        r = diebold_mariano(la, la.copy(), horizon=5)
+    assert (r.stat, r.p_value, r.p_less, r.mean_diff, r.n) == (0.0, 1.0, 0.5, 0.0, 40)

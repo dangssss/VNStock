@@ -10,6 +10,18 @@ Quy tắc:
 
 | Ngày | Loại | Mục |
 |---|---|---|
+| 2026-12-20 | Số đo | [Spark ML GBT so với LightGBM trên cùng 12 fold: QLIKE phần chấm 0,6187 so với 0,5844 (DM p = 0,006), fit chậm 20 lần, RAM gấp 5,7 lần; không vào `@challenger` (M4: T068)](2026-12-20-ml-spark-gbt-t068.md) |
+| 2026-12-20 | Số đo | [Registry `@challenger`/`@champion`/`@previous`: đăng ký, promote, rollback không train lại; HAR-log lên champion đầu tiên trên registry dev, LightGBM vào `@challenger` (M4: T072)](2026-12-20-ml-registry-t072.md) |
+| 2026-12-20 | Số đo | [Cổng duyệt G1–G8 dạng policy-as-code, model card 19 mục tự sinh, đối chiếu file ↔ bảng của run; kết quả: từ chối vì commit dirty và registry rỗng (M4: T071)](2026-12-20-ml-governance-t071.md) |
+| 2026-12-17 | Số đo | [Permutation importance theo fold chấm, theo nhóm, Kendall W, đối chiếu bỏ rồi fit lại, hình F6 (M4: T067)](2026-12-17-ml-importance-t067.md) |
+| 2026-12-17 | Số đo | [Năng lực xếp hạng: Spearman, precision@top 10 %, so sánh cặp, trong từng sàn, cửa sổ stress; kết luận H10 (M4: T066)](2026-12-17-ml-ranking-t066.md) |
+| 2026-12-17 | Số đo | [Hiệu chuẩn: Mincer–Zarnowitz trên phương sai (OLS, GLS, Driscoll–Kraay), decile, cửa sổ stress; kết luận H9 (M4: T065)](2026-12-17-ml-calibration-t065.md) |
+| 2026-12-17 | Số đo | [Độ ổn định theo fold, sàn, thanh khoản, chế độ biến động + cửa sổ stress 2022; kết luận H8 (M4: T064)](2026-12-17-ml-stability-t064.md) |
+| 2026-12-17 | Quan sát | [Khối ML so với luồng chung (Lambda, Spark): kiểm kê, thứ tự nối sau M4](2026-12-17-ml-integration-gap.md) |
+| 2026-12-17 | Số đo | [Kiểm định thống kê: DM gộp và từng mã, MCS 90 %, bootstrap khối; kết luận H6, H7 (M4: T063)](2026-12-17-ml-inference-t063.md) |
+| 2026-12-16 | Số đo | [Ablation theo nhóm feature, giữ bộ v1 (M4: T062)](2026-12-16-ml-ablation-t062.md) |
+| 2026-12-16 | Số đo | [Tinh chỉnh tham số cây LightGBM trên fold validation (M4: T061)](2026-12-16-ml-lgbm-tuning-t061.md) |
+| 2026-12-15 | Số đo | [LightGBM, ứng viên chính (M4: T060)](2026-12-15-ml-lightgbm-t060.md) |
 | 2026-12-15 | Số đo | [Walk-forward, thước đo, mốc naive/EWMA/HAR/GARCH, sanity (M3: T050–T055)](2026-12-15-ml-walk-forward-baselines.md) |
 | 2026-12-15 | Số đo | [Lưới phiên, nhãn, 19 feature v1 + test point-in-time (M2: T040–T043)](2026-12-15-ml-features-labels.md) |
 | 2026-12-15 | Số đo | [DQ gate khối ML trên bản kéo DNSE (M1: T030–T034)](2026-12-15-ml-dq-gate.md) |

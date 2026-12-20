@@ -21,6 +21,9 @@ train = [
   "scipy>=1.14",
   "matplotlib>=3.9",              # hình cho model card, EDA, chương 7
 ]
+spark = [
+  "pyspark==4.2.0",               # Spark ML trong image vnstock/spark (ADR-0013 mục 4): GBT T068; cùng pin với batch/speed
+]
 
 [tool.uv.sources]
 vnstock-common = { workspace = true }

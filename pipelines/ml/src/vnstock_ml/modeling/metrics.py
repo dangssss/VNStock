@@ -103,6 +103,10 @@ def diebold_mariano(loss_a: pd.Series, loss_b: pd.Series, horizon: int = 1) -> D
     if n < 3:
         raise ValueError("Diebold–Mariano cần ít nhất 3 phiên")
     x = d.to_numpy("float64")
+    if not x.any():
+        # hai dự báo trùng tuyệt đối (vd. feature thêm vào mà cây không dùng tới, T062): không có chênh lệch nào,
+        # t = 0 theo giới hạn thay vì 0/0
+        return DMResult(stat=0.0, p_value=1.0, p_less=0.5, mean_diff=0.0, n=n)
     m = x.mean()
     e = x - m
     gam = [float(e @ e) / n] + [float(e[k:] @ e[:-k]) / n for k in range(1, horizon)]
@@ -119,6 +123,14 @@ def diebold_mariano(loss_a: pd.Series, loss_b: pd.Series, horizon: int = 1) -> D
         mean_diff=float(m),
         n=n,
     )
+
+
+def compare(s: pd.DataFrame, a: str, b: str, horizon: int) -> dict:
+    """``a`` so với ``b`` trên cùng ô: QLIKE gộp, skill (1 − a/b), DM trên QLIKE theo phiên, p một phía a tốt hơn."""
+    qa, qb = float(qlike(s["y"], s[a]).mean()), float(qlike(s["y"], s[b]).mean())
+    dm = diebold_mariano(daily_loss(s, a), daily_loss(s, b), horizon)
+    out = {"qlike": qa, "qlike_ref": qb, "skill": 1 - qa / qb, "dm_stat": dm.stat}
+    return out | {"p_less": dm.p_less, "p_two": dm.p_value, "n_sessions": dm.n}
 
 
 def by_fold(frame: pd.DataFrame, preds: list[str], fold: str = "fold") -> pd.DataFrame:

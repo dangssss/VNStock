@@ -1,6 +1,7 @@
 """Fixture chung cho test đơn vị khối ML.
 
 ``synth``: dữ liệu giả cho test M2 — nến ngày của 5 mã HOSE, đi ngẫu nhiên nhưng không bao giờ chạm biên độ.
+``vol``: panel biến động mô phỏng cho test LightGBM (T060) và tinh chỉnh (T061).
 """
 
 from __future__ import annotations
@@ -13,6 +14,7 @@ import pytest
 
 from vnstock_ml.data.quality import clean_bars
 from vnstock_ml.features import add_universe, build_grid
+from vnstock_ml.modeling.split import assign_folds, walk_forward
 
 SESS = pd.bdate_range("2025-01-06", periods=160)
 SYMS = ("AAA", "BBB", "CCC", "DDD", "EEE")
@@ -70,3 +72,46 @@ def make_grid(raw: pd.DataFrame) -> pd.DataFrame:
 @pytest.fixture(scope="session")
 def synth() -> SimpleNamespace:
     return SimpleNamespace(SESS=SESS, SYMS=SYMS, KW=KW, UNIVERSE=UNIVERSE, make_raw=make_raw, make_grid=make_grid)
+
+
+def make_vol_panel(
+    n_sym: int, n_sess: int, horizon: int, floor: float, folds: int = 2, val_folds: int = 1
+) -> tuple[pd.DataFrame, list]:
+    """Panel mô phỏng: σ thật theo AR(1) trên log, feature = σ quá khứ có nhiễu, nhãn = σ tương lai × nhiễu Gamma.
+
+    Walk-forward: ``folds`` fold × 21 phiên, cửa sổ train 300 phiên, ``val_folds`` fold đầu là validation.
+    """
+    rng = np.random.default_rng(7)
+    rows = []
+    for k in range(n_sym):
+        ls = np.empty(n_sess)
+        ls[0] = -4.0
+        for t in range(1, n_sess):
+            ls[t] = -4.0 + 0.97 * (ls[t - 1] + 4.0) + 0.08 * rng.normal()
+        sig = np.exp(ls)
+        cc = {w: pd.Series(sig).rolling(w, min_periods=1).mean().to_numpy() for w in (5, 20, 60)}
+        fut = pd.Series(sig).shift(-horizon).to_numpy()
+        y = np.maximum(fut * np.sqrt(rng.gamma(4, 0.25, n_sess)), floor)
+        rows.append(
+            pd.DataFrame(
+                {
+                    "symbol": f"S{k:02d}",
+                    "sess": np.arange(n_sess),
+                    "in_universe": True,
+                    "cc5": cc[5] * np.exp(0.05 * rng.normal(size=n_sess)),
+                    "cc20": cc[20],
+                    "cc60": cc[60],
+                    "ex_code": float(k % 3),
+                    "y": np.where(np.arange(n_sess) < n_sess - horizon, y, np.nan),
+                }
+            )
+        )
+    f = pd.concat(rows, ignore_index=True)
+    wf = walk_forward(n_sess, horizon, folds=folds, fold_days=21, train_sessions=300, val_folds=val_folds)
+    f["fold"] = assign_folds(f["sess"], wf)
+    return f, wf
+
+
+@pytest.fixture(scope="session")
+def vol() -> SimpleNamespace:
+    return SimpleNamespace(make=make_vol_panel)

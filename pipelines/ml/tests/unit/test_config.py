@@ -27,6 +27,26 @@ def test_doc_dung_gia_tri_base(settings):
     assert cfg.data.path.is_absolute()
     assert cfg.experiment == experiment_name(settings)
     assert cfg.registered_model == registered_model_name(settings)
+    assert cfg.lgbm_tuning.n_configs == 30
+    assert list(cfg.lgbm_tuning.space()) == ["num_leaves", "min_data_in_leaf", "learning_rate", "feature_fraction"]
+    g = cfg.governance  # T071: ngưỡng cổng (ADR-0013 mục 5) và monitoring (mục 9)
+    assert (g.min_skill_kpi, g.alpha, g.min_worst_fold_skill) == (0.10, 0.05, 0.0)
+    assert (g.monitoring.psi_watch, g.monitoring.psi_alert) == (0.1, 0.25)
+    assert cfg.strict_promote is False  # T072: registry dev trên laptop DS (log T072 mục 1.3)
+    sp, lg = cfg.spark_gbt, cfg.lgbm  # T068: tham số Spark dịch từ LightGBM (log T068 mục 1.3)
+    assert (sp.step_size, sp.subsampling_rate, float(sp.feature_subset)) == (
+        lg.learning_rate,
+        lg.bagging_fraction,
+        lg.feature_fraction,
+    )
+    assert sp.min_instances_per_node == lg.min_data_in_leaf and sp.master == f"local[{lg.num_threads}]"
+    assert (sp.max_depth, sp.max_iter, sp.validation_tol, sp.max_bins) == (6, 1000, 0.0, 255)
+
+
+@pytest.mark.parametrize("env", ["staging", "prod"])
+def test_registry_dung_chung_doi_pr(env):
+    """T072: staging/prod giữ ``strict_promote`` của base.yaml — promote phải có URL PR và run cổng sạch."""
+    assert load_config(load_settings(env, environ={})).strict_promote is True
 
 
 def test_bien_moi_truong_ghi_de(settings):
@@ -44,6 +64,20 @@ def test_bien_moi_truong_ghi_de(settings):
         (("training", "har_windows"), [20]),
         (("dq", "min_coverage"), 1.5),
         (("label", "floor"), 0),
+        (("lgbm_tuning", "n_configs"), 31),  # trần 30 của kế hoạch T061
+        (("lgbm_tuning", "num_leaves"), [7, 7]),
+        (("lgbm_tuning", "learning_rate"), [0.05, 1.5]),
+        (("governance", "owner"), " "),  # T071: card phải có chủ model
+        (("governance", "min_skill_kpi"), 1.0),
+        (("governance", "alpha"), 0),
+        (("governance", "monitoring", "psi_alert"), 0.05),  # cảnh báo phải trên ngưỡng theo dõi
+        (("governance", "monitoring", "live_window_sessions"), 0),
+        (("registry", "strict_promote"), "yes"),  # T072: phải là true/false
+        (("spark_gbt", "max_depth"), 31),  # T068: Spark giới hạn độ sâu 30
+        (("spark_gbt", "validation_tol"), -0.1),
+        (("spark_gbt", "feature_subset"), "nửa"),
+        (("spark_gbt", "feature_subset"), "1.5"),
+        (("spark_gbt", "master"), "yarn"),  # local mode (ADR-0013)
     ],
 )
 def test_cau_hinh_sai_bi_chan(settings, path, value):
@@ -60,6 +94,7 @@ def test_as_params_phang_va_la_chuoi(settings):
     p = load_config(settings).as_params()
     assert p["training.folds"] == "6"
     assert p["training.har_windows"] == "250,500,750,1000"
+    assert p["lgbm_tuning.num_leaves"] == "7,15,31,63,127,255"
     assert all(isinstance(v, str) for v in p.values())
 
 

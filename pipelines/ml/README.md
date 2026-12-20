@@ -88,6 +88,295 @@ Mốc của KPI là `naive_cal` (naive nhân hằng số tối ưu QLIKE fit tr�
 10 %. Test: `test_split.py` (C03), `test_metrics.py` (C04), `test_baselines.py` (C12), `tests/model/test_garch_sanity.py`
 (C10), `test_mlflow_io.py` (T054). Số đo: [log 15/12/2026](../../docs/log/2026-12-15-ml-walk-forward-baselines.md).
 
+## LightGBM (M4: T060, ADR-0013 mục 1, 4, 5)
+
+Chạy sau `baselines`, vì stage này đọc dự báo của các mốc để chấm trên cùng tập ô:
+
+```powershell
+.venv\Scripts\python.exe -m vnstock_ml.train lgbm   # bảng ra data/processed/ml_lgbm/, MLflow model "lgbm"
+```
+
+- `baselines` ghi thêm `predictions.meta.json` cạnh `predictions.parquet`, gồm `data_version`, `feature_set_version` và
+  biến thể HAR đã chọn. `lgbm` dừng nếu `data_version` hoặc bộ feature khác lần chạy hiện tại.
+- Mô hình: `objective="gamma"` trên y² (½ deviance = QLIKE), 19 feature v1, `ex_code` là biến danh mục. Fit một lần mỗi
+  fold; dự báo σ̂ = √(dự báo phương sai), có sàn như nhãn.
+- Early stopping trên 126 phiên cuối cửa sổ train. Phần fit kết thúc trước đoạn đó H phiên (luật `s + H < t`). Sau đó
+  fit lại trên cả cửa sổ với số cây tốt nhất (`ml.lgbm.refit_full`).
+- Tái lập (C08): `seed` = `ml.seed`, `deterministic`, `force_col_wise`. `ml.lgbm.num_threads` chỉ đổi tốc độ (1, 4 và 8
+  luồng cho dự báo trùng tuyệt đối), đặt 4 để job không chiếm hết CPU.
+- Cấu hình nằm ở `configs/env/base.yaml`, khối `ml.lgbm`. Ghi đè được bằng biến môi trường, ví dụ
+  `VNSTOCK__ML__LGBM__REFIT_FULL=false`.
+
+| Module | Việc |
+|---|---|
+| `modeling/lgbm.py` | `lgbm_forecast`: fit + chấm từng fold, early stopping có gap, bảng thông tin fold (số cây, QLIKE đoạn dừng sớm) |
+| `modeling/lgbm_model.py` | LightGBM dạng `mlflow.pyfunc`; Booster lưu dạng chuỗi, đầu ra σ̂ như `HarModel` |
+| `train.py` | điểm vào `lgbm`: kiểm meta của dự báo mốc, chấm cùng ô, skill và DM so với HAR đã chọn (H7), ghi MLflow |
+| `modeling/tuning.py` | T061: rút cấu hình (`lhs_configs`), chạy trên fold validation (`tune_lgbm`), luật chọn (`select_config`) |
+
+Test: `test_lgbm.py` (gap của early stopping, point-in-time, C08, metric dừng sớm = QLIKE, pyfunc, chặn dự báo mốc lệch
+dữ liệu). Số đo: [log T060](../../docs/log/2026-12-15-ml-lightgbm-t060.md).
+
+### Tinh chỉnh tham số cây (T061)
+
+```powershell
+.venv\Scripts\python.exe -m vnstock_ml.train lgbm-tune   # bảng ra data/processed/ml_lgbm_tune/, MLflow run_kind=tuning
+```
+
+- Chỉ chạy 6 fold validation; fold chấm không fit, không chấm (ADR-0013 mục 4).
+- 30 cấu hình (`ml.lgbm_tuning`): cấu hình 0 là `ml.lgbm` đang dùng, 29 cấu hình còn lại rút kiểu Latin hypercube rời rạc
+  trên lưới của `num_leaves`, `min_data_in_leaf`, `learning_rate`, `feature_fraction`.
+- Luật chọn (giống luật chọn HAR): QLIKE gộp trên ô validation nhỏ nhất, bằng nhau thì giữ bản đang dùng.
+- Đầu ra: `tuning_val.csv` (một dòng mỗi cấu hình), `tuning_val_by_fold.csv`, `tuning_folds.csv` (số cây mỗi fold),
+  `selected.json`. Stage không tự sửa cấu hình: đưa cấu hình chọn vào `ml.lgbm` bằng tay, rồi chạy `train lgbm`.
+- MLflow: run cha `lgbm-<feature_set_version>-tune` + một run con mỗi cấu hình (tag `config`), QLIKE từng fold ở metric
+  `qlike_fold` (step = fold). Chọn các run con rồi bấm Compare để so.
+
+Test: `test_tuning.py` (rút cấu hình tái lập và phủ đều, không đọc fold chấm, cấu hình 0 trùng T060, luật chọn),
+`test_mlflow_io.py::test_run_tinh_chinh`. Số đo: [log T061](../../docs/log/2026-12-16-ml-lgbm-tuning-t061.md).
+
+### Ablation theo nhóm feature (T062)
+
+```powershell
+.venv\Scripts\python.exe -m vnstock_ml.train lgbm-ablation --role val    # luật đổi bộ feature → decision.json
+.venv\Scripts\python.exe -m vnstock_ml.train lgbm-ablation --role test   # chấm 21 bộ một lần, chỉ để báo cáo
+```
+
+- 21 bộ feature, mỗi bộ một run, cùng cấu hình `ml.lgbm` và cùng ô chấm:
+  - chuỗi thêm dần nhóm: lag HAR → biến động khác → thanh khoản → chiều giá → trần/sàn (= v1) → thị trường → sự kiện;
+  - 16 thay đổi so với v1: thêm/bỏ một nhóm, thêm một feature ứng viên, bỏ `pk5`, `ex_code`, `ret20` + `dist_ma20`.
+- Feature ứng viên ở `features/candidates.py`, chỉ tính khi `build_panel(cfg, candidates=True)`:
+  - nhóm thị trường (trung bình đều trên universe tại t), sự kiện có lịch (mùa BCTC, đáo hạn VN30F);
+  - `gk20`, `ovn`, `log_price`, `traded20`, `zero20`, `bb_width`.
+- Luật (ghi trước khi chạy, log T062 mục 1): giữ v1, trừ khi một thay đổi có QLIKE validation thấp hơn **và** p DM một
+  phía qua Holm–Bonferroni 5 % trên họ 16 thay đổi.
+- `--role test` dừng nếu chưa có `decision.json`, hoặc nếu dữ liệu, cấu hình LightGBM hay định nghĩa bộ khác lúc quyết
+  định. Stage không tự đổi bộ feature của mô hình chính.
+- Đầu ra ở `data/processed/ml_ablation/`: `ablation_<vai>.csv` (một dòng mỗi bộ), `_steps` (chuỗi thêm dần, so với bước
+  trước), `_hypotheses` (H11–H13), `_by_fold`, `_folds`, `predictions_<vai>.parquet`; vai val thêm `ablation_val_rule.csv`
+  và `decision.json`.
+- MLflow: run cha `lgbm-<feature_set_version>-ablation-<vai>` (`run_kind=ablation`) + một run con mỗi bộ (tag
+  `feature_set`, `kind`, `feature_set_version` của chính bộ đó).
+
+| Module | Việc |
+|---|---|
+| `features/candidates.py` | feature ứng viên ngoài v1 (point-in-time, C02) |
+| `modeling/ablation.py` | định nghĩa 21 bộ (`ablation_sets`), Holm (`holm`), luật nhận (`decide`), bộ gộp (`combine`), chạy (`run_sets`) |
+
+Test: `test_candidates.py` (C02, lịch đáo hạn, nhóm thị trường), `test_ablation.py` (định nghĩa bộ, Holm khớp
+statsmodels, luật nhận, chạy từng vai, chặn chấm khi chưa chốt), `test_mlflow_io.py::test_run_ablation`. Số đo:
+[log T062](../../docs/log/2026-12-16-ml-ablation-t062.md).
+
+### Kiểm định thống kê (T063)
+
+```powershell
+.venv\Scripts\python.exe -m vnstock_ml.train inference   # bảng ra data/processed/ml_inference/, MLflow run_kind=inference
+```
+
+- Không fit mô hình nào: đọc dự báo đã chấm của `baselines` và `lgbm`, kiểm hai file meta khớp `data_version`, bộ feature
+  và HAR, kiểm nhãn trùng, rồi chấm trên cùng tập ô. `train lgbm` ghi `predictions_lgbm.meta.json` (dữ liệu, bộ feature,
+  tham số LightGBM) cho bước này.
+- Phép kiểm trên mỗi vai (kết luận đọc trên phần chấm):
+  - DM trên QLIKE theo phiên cho các cặp của H6, H7;
+  - DM từng mã (mã có ≥ 63 phiên): tỉ lệ thắng / thua có ý nghĩa, như bảng 10 của Kılıç (2025);
+  - khoảng tin cậy 95 % của skill: stationary bootstrap trên phiên, khối theo Politis–White (sàn H), 10.000 lần, kèm độ
+    nhạy với khối 5 / 10 / 21;
+  - Model Confidence Set 90 % (`arch.bootstrap.MCS`) trên cả 7 mô hình và trên 6 mốc.
+- MLflow: một run mỗi vai `lgbm-<feature_set_version>-inference-<vai>` (`log_report`), mọi bảng làm artifact.
+
+| Module | Việc |
+|---|---|
+| `modeling/inference.py` | `daily_sums`, `skill_ci`, `per_stock_dm`, `model_confidence_set`, `block_length` |
+
+Test: `test_inference.py` (C13: DM khớp statsmodels HAC kernel đều và Bartlett; bootstrap đúng skill gộp; DM từng mã; MCS;
+stage đầu-cuối; chặn meta lệch), `test_mlflow_io.py::test_run_bao_cao_kiem_dinh`. Số đo:
+[log T063](../../docs/log/2026-12-17-ml-inference-t063.md).
+
+### Độ ổn định (T064)
+
+```powershell
+.venv\Scripts\python.exe -m vnstock_ml.train stability   # bảng ra data/processed/ml_stability/, hình F5 vào docs/log/
+```
+
+- Skill QLIKE (kèm khoảng tin cậy bootstrap) của LightGBM so với `naive_cal` và HAR-log, tính riêng trong từng nhóm:
+  - fold;
+  - sàn tại ngày t;
+  - tercile ADV20 cắt trong từng phiên;
+  - chế độ biến động thị trường biết tại t (`mkt_cc20`, 1/3 số phiên cao nhất).
+- **Cửa sổ stress:** khối 126 phiên có `mkt_cc20` trung bình cao nhất trong quá khứ, chọn theo luật trong log. Mốc và
+  LightGBM được fit lại với cấu hình đã chốt, không chọn lại gì.
+- Luật H8 viết trước khi chạy (log T064 mục 1.6). MLflow: `run_kind=stability`, một run mỗi vai.
+
+| Module | Việc |
+|---|---|
+| `modeling/stability.py` | `liquidity_tercile`, `vol_regime`, `group_table`, `stress_window`, `plot_forest` |
+
+Test: `test_stability.py`. Số đo: [log T064](../../docs/log/2026-12-17-ml-stability-t064.md).
+
+### Hiệu chuẩn (T065)
+
+```powershell
+.venv\Scripts\python.exe -m vnstock_ml.train calibration   # bảng ra data/processed/ml_calibration/, hình vào docs/log/
+```
+
+- Hồi quy Mincer–Zarnowitz **trên phương sai** cho LightGBM và 6 mốc, cùng tập ô như T063:
+  - MZ-OLS `y² = a + b·σ̂²` (dạng của kế hoạch);
+  - MZ-GLS `y²/σ̂² = a/σ̂² + b` (Patton & Sheppard 2009), ít bị vài ô biến động rất cao chi phối.
+- Sai số chuẩn Driscoll–Kraay: cộng điểm số theo phiên rồi Newey–West, trễ 5; độ nhạy trễ 10 và 21. Khoảng tin cậy
+  t(T − 1), Wald `a = 0, b = 1` F(2, T − 1), với T là số phiên.
+- Bảng decile mean(y²)/mean(σ̂²) và hình hiệu chuẩn, trên validation, phần chấm và cửa sổ stress của T064.
+- Không fit mô hình nào (khoảng 10 giây). Luật H9 viết trước khi chạy (log T065 mục 1.6). MLflow:
+  `run_kind=calibration`, một run mỗi vai.
+
+| Module | Việc |
+|---|---|
+| `modeling/calibration.py` | `mz`, `decile_table`, `session_codes`, `plot_reliability` |
+
+Test: `test_calibration.py`. Số đo: [log T065](../../docs/log/2026-12-17-ml-calibration-t065.md).
+
+### Năng lực xếp hạng (T066)
+
+```powershell
+.venv\Scripts\python.exe -m vnstock_ml.train ranking   # bảng ra data/processed/ml_ranking/
+```
+
+- Câu Q3 là bài toán xếp hạng cắt ngang. Trong mỗi phiên tính:
+  - Spearman giữa σ̂ và y;
+  - precision@top 10 % (k = ⌈0,1·n⌉, mức ngẫu nhiên k/n; bằng nhau thì xếp theo mã nên không phụ thuộc thứ tự dòng).
+- Lấy trung bình theo phiên, khoảng tin cậy bằng stationary bootstrap trên phiên (khối 5).
+- So sánh cặp (LightGBM so với HAR, EWMA, naive…): hiệu trung bình + DM một phía trên −thước đo.
+- Thêm Spearman **trong từng sàn**, để kiểm Spearman gộp có phải chỉ nhờ chênh lệch mức biến động giữa các sàn không.
+- Validation, phần chấm và cửa sổ stress của T064. Sàn tại t lấy từ panel, nên stage này dựng lại panel.
+- Luật H10 viết trước khi chạy (log T066 mục 1.6). MLflow: `run_kind=ranking`, một run mỗi vai.
+
+| Module | Việc |
+|---|---|
+| `modeling/ranking.py` | `daily_ranks`, `mean_ci`, `paired` |
+
+Test: `test_ranking.py`. Số đo: [log T066](../../docs/log/2026-12-17-ml-ranking-t066.md).
+
+### Giải thích mô hình: permutation importance (T067)
+
+```powershell
+.venv\Scripts\python.exe -m vnstock_ml.train importance   # bảng ra data/processed/ml_importance/, hình F6 vào log
+```
+
+- Fit lại LightGBM cho 6 fold chấm với cấu hình đã chốt, giữ Booster. Dự báo phải trùng tuyệt đối với
+  `predictions_lgbm.parquet`, không thì dừng. Kiểm hai lần: dự báo do `lgbm_forecast` trả về, và hàm dự báo dùng khi
+  xáo (chạy trên dữ liệu chưa xáo, theo từng fold).
+- Trên ô chấm của từng fold: importance của feature j = QLIKE sau khi xáo j / QLIKE gốc − 1, lặp 10 hoán vị.
+- Xáo thêm **theo nhóm** (cùng một hoán vị dòng cho mọi cột trong nhóm). Lý do: các feature biến động quá khứ tương
+  quan mạnh với nhau, nên con số xáo từng feature không được đọc một mình.
+- Độ ổn định thứ hạng giữa 6 fold: Kendall W, Spearman giữa các cặp fold, số fold mỗi feature nằm trong top 5. Tiêu chí
+  "top feature ổn định" viết trước khi chạy (log T067 mục 1.6).
+- Đối chiếu với phép bỏ rồi fit lại của T062 (đọc `ml_ablation/ablation_test.csv`). Gain của LightGBM chỉ báo kèm.
+- MLflow: `run_kind=importance`, một run vai `test`, hình F6 là artifact.
+
+| Module | Việc |
+|---|---|
+| `modeling/importance.py` | `permutation_importance`, `kendall_w`, `rank_stability`, `plot_importance` |
+
+Test: `test_importance.py`. Số đo: [log T067](../../docs/log/2026-12-17-ml-importance-t067.md).
+
+### Spark ML GBT so với LightGBM (T068)
+
+Spark 4.2 cần Java 17 nên job Spark chạy trong image `vnstock/spark` (ADR-0013), không chạy trên venv Windows. Image cài
+thêm phần lõi `vnstock-ml` (numpy, pandas) vì `pyspark.ml` cần numpy.
+
+```powershell
+docker build -f infra/docker/spark.Dockerfile -t vnstock/spark:dev .
+.venv\Scripts\python.exe -m vnstock_ml.train spark-prepare        # panel.parquet + job.json → data/processed/ml_spark/
+$repo = (Get-Location).Path
+$mounts = @("-v", "${repo}:/work:ro", "-v", "${repo}\data\processed\ml_spark:/work/data/processed/ml_spark", "-w", "/work", "-e", "PYTHONPATH=/work/pipelines/ml/src")
+docker run --rm --cpus 4 --memory 4g @mounts vnstock/spark:dev python -m vnstock_ml.modeling.spark_gbt --self-check
+docker run --rm --cpus 4 --memory 4g @mounts vnstock/spark:dev python -m vnstock_ml.modeling.spark_gbt data/processed/ml_spark/job.json
+docker run --rm --cpus 4 --memory 4g @mounts --entrypoint python vnstock/ml:dev -m vnstock_ml.modeling.bench lgbm data/processed/ml_spark/job.json
+.venv\Scripts\python.exe -m vnstock_ml.train spark-compare        # bảng so sánh + run MLflow model=spark_gbt
+```
+
+- **Mô hình:** `Imputer` (median) → `OneHotEncoder(ex_code)` → `VectorAssembler` → `GBTRegressor`, loss squared trên
+  `ln y²`.
+  - Phương sai dự báo là `c · exp(m)`, với `c = mean(y²/exp(m))` trên đoạn early stopping (smearing Duan 1983, cũng là
+    hằng số làm QLIKE nhỏ nhất).
+  - Tham số dịch từ `ml.lgbm` và nằm ở `ml.spark_gbt`.
+- **Early stopping:** dùng cơ chế của Spark (`validationIndicatorCol`) trên đúng đoạn của LightGBM, rồi fit lại trên cả
+  cửa sổ.
+- **Job Spark chạy lại được:** chạy lại thì bỏ qua fold đã có đầu ra. `--fold val0` chỉ chạy một fold, `--force` chạy
+  lại cả fold đã xong.
+- **Cùng điều kiện đo:** LightGBM chạy trong container `vnstock/ml` trên cùng panel, cùng `--cpus 4 --memory 4g`.
+  - `spark-compare` dừng nếu dự báo của nó lệch T060 quá 1e−6 tương đối.
+  - Bảng tài nguyên ghi thời gian, số cây, RSS đỉnh (`VmHWM`) và `memory.peak` của cgroup.
+
+| Module | Việc |
+|---|---|
+| `modeling/spark_gbt.py` | pipeline Spark, early stopping, smearing, fit lại, `--self-check` |
+| `modeling/bench.py` | RSS đỉnh từ `/proc`, `memory.peak`; runner LightGBM trong container |
+
+Test: `test_spark_gbt.py`. Phần Spark bỏ qua khi máy không có pyspark và Java 17; trong image thì chạy bằng
+`--self-check`. Số đo: [log T068](../../docs/log/2026-12-20-ml-spark-gbt-t068.md).
+
+### Cổng duyệt và model card (T071)
+
+```powershell
+$env:VNSTOCK__ML__TRACKING_URI = "http://127.0.0.1:5000"
+.venv\Scripts\python.exe -m vnstock_ml.train governance               # LightGBM; card + kết quả ra data/processed/ml_governance/
+.venv\Scripts\python.exe -m vnstock_ml.train governance --model har   # HAR-log, chế độ champion đầu tiên (T072)
+```
+
+Muốn chép card làm bản mẫu trong log thì thêm `--sample docs/log/<ngày>-<chủ-đề>/model-card-<model>.md`. Mặc định
+không chép, để chạy lại cổng không đè bản mẫu của task trước.
+
+- Gom số từ bảng T060–T067, tìm run ứng viên và run báo cáo trong MLflow, đọc registry, sinh model card 19 mục
+  (notebook MLOps §52), rồi chạy cổng G1–G8 (ADR-0013 mục 5). Cổng **không promote**: cho qua nghĩa là đủ điều kiện
+  mở PR promote.
+- Một luật trượt là từ chối. Ngưỡng nằm trong `ml.governance` (KPI 10 % so với `naive_cal`, α 0,05, fold tệ nhất ≥ 0).
+  Bảng luật và căn cứ: log T071 mục 1.3.
+- File trên đĩa phải trùng bảng mà run được dẫn đã ghi làm artifact (G2, rủi ro K10). Card in cột đối chiếu này trong
+  bảng "Nguồn số liệu".
+- `run_kind=governance`, một run vai `test`: tag `gate_decision`, `gate_failed`, `candidate_run_id`; card và JSON là
+  artifact.
+- Chế độ "champion đầu tiên" (G5, G6, G8 không áp dụng) chỉ dành cho HAR-log (`--model har`, T072). Stage không mở chế
+  độ này cho `lgbm`. HAR-log dùng bộ báo cáo riêng: T052 cộng T063, T065, T066 (log T072 mục 1.4).
+
+| Module | Việc |
+|---|---|
+| `governance/policy.py` | `evaluate`: luật G1–G8, hàm thuần, không đọc file hay MLflow |
+| `governance/model_card.py` | 19 mục, `render`, `missing_sections`, câu chữ cố định từ ADR-0013 |
+| `governance/evidence.py` | đọc bảng T060–T067, `find_run`, `registry_state`, `tables_mismatch` |
+| `governance/evidence_har.py` | số của HAR-log từ bảng T052, hệ số của lần fit cuối đọc từ model đã log |
+
+Test: `test_governance_policy.py`, `test_model_card.py`, `test_governance_evidence.py`. Kết quả và bản mẫu card:
+[log T071](../../docs/log/2026-12-20-ml-governance-t071.md), [log T072](../../docs/log/2026-12-20-ml-registry-t072.md).
+
+### Registry: đăng ký, promote, rollback (T072)
+
+```powershell
+$env:VNSTOCK__ML__TRACKING_URI = "http://127.0.0.1:5000"
+.venv\Scripts\python.exe -m vnstock_ml.train registry show                    # bảng version, alias, bản ghi duyệt
+.venv\Scripts\python.exe -m vnstock_ml.train registry register --run <run ứng viên>
+.venv\Scripts\python.exe -m vnstock_ml.train registry promote --version <v> --gate-run <run cổng> --approval "<URL PR>"
+.venv\Scripts\python.exe -m vnstock_ml.train registry rollback --reason "<lý do>"
+```
+
+- `register`: version mới trỏ tới model đã log của run (`models:/m-…`), không copy, không train lại. Version mới nhận
+  `@challenger` và `status = candidate`. Challenger cũ không giữ alias nào khác thì thành `retired`.
+- `promote`: chỉ chạy khi cổng của đúng run và đúng model cho qua, registry chưa đổi từ lúc chạy cổng và có bản ghi
+  duyệt. Champion cũ thành `@previous`; `@previous` cũ thành `retired`.
+- `rollback`: `@champion` quay về `@previous`, bản bị hạ thành `retired` kèm lý do. Không train lại, không thêm run.
+  Chưa có `@previous` (champion đầu tiên) thì từ chối: predict dùng fallback naive `vol_20` (ADR-0013 mục 7).
+- `ml.registry.strict_promote`: `true` ở registry dùng chung (`--approval` phải là URL PR GitHub, run cổng phải trên
+  commit sạch); `false` ở dev (ghi chú tự do, run cổng được `-dirty`).
+- Bản ghi duyệt nằm trên tag của version: `approval`, `gate_run_id`, `gate_git_commit`, `promoted_at`, `demoted_at`,
+  `retired_at`, `retired_reason`, `restored_at`, `restored_reason`. Thứ tự ghi được chọn để lệnh bị ngắt giữa chừng
+  không làm mất champion.
+
+| Module | Việc |
+|---|---|
+| `tracking/registry.py` | `view`, `register`, `load_gate`, `promote`, `rollback`, `format_view` |
+
+Test: `test_registry.py`; một test chạy MLflow thật (sqlite tạm) qua CLI và kiểm rollback không thêm run. Trạng thái
+registry dev và ảnh alias: [log T072](../../docs/log/2026-12-20-ml-registry-t072.md).
+
 ## Quy ước MLflow (task T006, ADR-0013 mục 4, 6, 8)
 
 Code: [`vnstock_ml.tracking`](src/vnstock_ml/tracking/conventions.py). Test: `uv run pytest pipelines/ml/tests`.
