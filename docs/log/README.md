@@ -10,6 +10,7 @@ Quy tắc:
 
 | Ngày | Loại | Mục |
 |---|---|---|
+| 2026-12-20 | Quyết định | [Contract của khối ML: thêm `gold.ml_features`, `gold.ml_monitoring`; `gold.price_predictions` 1.1.0 (7 field tuỳ chọn, `merge`); luật vượt dải `ml_band_breach`; API `model_alias` (M5: T084)](2026-12-20-ml-contracts-t084.md) |
 | 2026-12-20 | Số đo | [Spark ML GBT so với LightGBM trên cùng 12 fold: QLIKE phần chấm 0,6187 so với 0,5844 (DM p = 0,006), fit chậm 20 lần, RAM gấp 5,7 lần; không vào `@challenger` (M4: T068)](2026-12-20-ml-spark-gbt-t068.md) |
 | 2026-12-20 | Số đo | [Registry `@challenger`/`@champion`/`@previous`: đăng ký, promote, rollback không train lại; HAR-log lên champion đầu tiên trên registry dev, LightGBM vào `@challenger` (M4: T072)](2026-12-20-ml-registry-t072.md) |
 | 2026-12-20 | Số đo | [Cổng duyệt G1–G8 dạng policy-as-code, model card 19 mục tự sinh, đối chiếu file ↔ bảng của run; kết quả: từ chối vì commit dirty và registry rỗng (M4: T071)](2026-12-20-ml-governance-t071.md) |
