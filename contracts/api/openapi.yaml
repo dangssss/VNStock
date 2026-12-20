@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: VNStock Serving API
-  version: 1.1.0
+  version: 1.2.0
   summary: Lớp serving của kiến trúc Lambda — ghép batch view + realtime view cho Streamlit và các role khác.
   description: |
     **Contract-first**: sửa file này trước, review bởi role tiêu thụ (DA cho dashboard, DS cho predictions),
@@ -384,9 +384,13 @@ paths:
       tags: [ml]
       operationId: listPredictions
       summary: Dự báo mới nhất từ gold.price_predictions (serving_batch.predictions, model @champion).
+      description: >-
+        Không truyền model_alias thì trả bản phát hành của ngày mới nhất: champion, hoặc fallback khi champion lỗi
+        (ADR-0013 mục 7–8). model_alias=challenger trả bản chấm bóng.
       parameters:
         - {name: symbol, in: query, schema: {type: string}}
         - {name: target, in: query, schema: {type: string, enum: [volatility, direction]}}
+        - {name: model_alias, in: query, schema: {type: string, enum: [champion, challenger, fallback]}}
       responses:
         "200":
           description: OK
@@ -599,8 +603,15 @@ components:
       properties:
         symbol: {type: string}
         target: {type: string, enum: [volatility, direction]}
-        score: {type: number}
+        score: {type: number, description: "target = volatility: biến động năm hoá dự báo cho H phiên tới (%)"}
         horizon_days: {type: integer}
         model_name: {type: string}
         model_version: {type: string}
         prediction_date: {type: string, format: date}
+        model_alias: {type: string, enum: [champion, challenger, fallback]}
+        sigma_1d: {type: number, description: "σ̂ ngày (tỉ lệ); score = sigma_1d × √252 × 100"}
+        baseline_score: {type: number, description: "Mốc naive cc20 năm hoá (%), để so với score"}
+        score_rank: {type: number, minimum: 0, maximum: 1, description: "Phân vị của score trong ngày"}
+        feature_date: {type: string, format: date}
+        feature_set_version: {type: string}
+        run_id: {type: [string, "null"]}

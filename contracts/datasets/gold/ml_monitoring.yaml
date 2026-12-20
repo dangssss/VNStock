@@ -1,0 +1,43 @@
+apiVersion: vnstock/v1
+kind: Dataset
+metadata:
+  name: gold.ml_monitoring
+  layer: gold
+  version: 1.0.0
+  owner: data-science
+  consumers: [data-engineering]
+  status: draft
+  description: >-
+    Kết quả monitoring 5 lớp của khối ML sau mỗi lần predict (ADR-0013 mục 9): hệ thống, chất lượng dữ liệu, drift, hiệu
+    năng trên nhãn trễ, nghiệp vụ. Dạng dài: một dòng = một chỉ số của một đối tượng trong một ngày, nên thêm chỉ số
+    không phải đổi schema. status là trạng thái thô của từng chỉ số; luật chỉ cảnh báo khi drift đi kèm hiệu năng xấu
+    nằm ở monitor (T082).
+spec:
+  upstream: [gold.ml_features, gold.price_predictions]
+  producer: pipelines/ml (vnstock_ml.monitor, T082)
+  storage: {system: hdfs-delta, location: /lake/gold/ml_monitoring, write_mode: merge}   # ~60 dòng/ngày: không partition
+  serving:
+    - {system: elasticsearch, target: vnstock-ml-monitoring, refresh: daily}   # Kibana, báo #stock-ops
+  primary_key: [run_date, layer, metric, subject]
+  schema:
+    - {name: run_date, type: date, required: true, description: "Ngày chạy monitor (= prediction_date của lần predict)"}
+    - {name: layer, type: string, required: true, description: "Lớp monitoring",
+       allowed_values: [system, data_quality, drift, performance, business]}
+    - {name: metric, type: string, required: true, example: psi,
+       description: "Tên chỉ số, vd psi, missing_share, freshness_sessions, qlike_20, mae_20, n_scored, n_ml_signal, task_seconds"}
+    - {name: subject, type: string, required: true, example: ewma,
+       description: "Đối tượng: tên feature, score, alias model (champion, challenger, fallback, naive), task Airflow, hoặc all"}
+    - {name: value, type: double, description: "Giá trị; trống khi chưa tính được (vd nhãn trễ chưa về đủ H phiên)"}
+    - {name: threshold_watch, type: double, description: "Ngưỡng theo dõi (PSI: ml.governance.monitoring.psi_watch)"}
+    - {name: threshold_alert, type: double, description: "Ngưỡng cảnh báo (PSI: ml.governance.monitoring.psi_alert)"}
+    - {name: status, type: string, required: true, description: "So value với hai ngưỡng",
+       allowed_values: [ok, watch, alert, unknown]}
+    - {name: window_sessions, type: int, description: "Số phiên của cửa sổ trượt (vd 20 cho QLIKE trượt)"}
+    - {name: reference, type: string, description: "Kỳ tham chiếu (vd cửa sổ train của model cho PSI)"}
+    - {name: model_name, type: string, description: "Registered model trong MLflow"}
+    - {name: model_version, type: string, description: "Version của model được đo"}
+    - {name: feature_set_version, type: string, description: "Phiên bản feature của lần chấm"}
+    - {name: details, type: json, description: "Chi tiết thêm (vd bin của PSI)"}
+    - {name: created_at, type: timestamp, required: true, description: "Thời điểm ghi"}
+  sla: {freshness: P1D}
+  retention: {lake: forever, serving: P180D}

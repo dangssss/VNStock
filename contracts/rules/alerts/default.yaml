@@ -2,14 +2,15 @@ apiVersion: vnstock/v1
 kind: AlertRuleSet
 metadata:
   name: default
-  version: 1.1.0
+  version: 1.2.0
   owner: data-analysis
   consumers: [data-engineering]
   status: active
   description: >-
     Luật cảnh báo mặc định (PRD-03): scope watchlist áp cho mọi mã trong watchlist bất kỳ (ngưỡng riêng của watchlist ở
     Mongo app.watchlists ghi đè theo tên luật hoặc loại); scope symbols áp cho các mã liệt kê. Luật tự đặt của user ở
-    Mongo app.alert_rules. 1.1.0: bổ sung các luật mặc định của v1 (khối ngoại, sự kiện, KQKD, VNINDEX).
+    Mongo app.alert_rules. 1.1.0: bổ sung các luật mặc định của v1 (khối ngoại, sự kiện, KQKD, VNINDEX). 1.2.0: luật ML
+    ml_high_volatility (ngưỡng score ≥ 0,8, chưa từng bật) thay bằng luật vượt dải ml_band_breach (ADR-0013 mục 10).
 spec:
   inputs: [bronze.dnse_tick, bronze.dnse_foreign, bronze.dnse_index, silver.news_tagged, bronze.business_results,
            silver.corp_events, gold.market_snapshot, gold.price_predictions]
@@ -39,5 +40,5 @@ spec:
        channel: [slack_alerts, dashboard], description: "VNINDEX thay đổi vượt mỗi bậc ±1,5% so với phiên trước"}
     - {name: vnindex_breadth_70, type: breadth_down, threshold: 70, scope: symbols, symbols: [VNINDEX], severity: warning,
        channel: [slack_alerts, dashboard], description: "Hơn 70% mã của VNINDEX giảm giá"}
-    - {name: ml_high_volatility, type: ml_signal, threshold: 0.8, scope: watchlist, severity: info, channel: [dashboard], enabled: false,
-       description: "Model dự báo biến động cao (score ≥ 0.8) — bật khi model đạt tiêu chí champion"}
+    - {name: ml_band_breach, type: ml_signal, threshold: 2, scope: watchlist, severity: info, channel: [dashboard], enabled: false,
+       description: "|giá khớp / tham chiếu − 1| > threshold × sigma_1d (k = 2); sigma_1d của bản champion/fallback trong serving_batch.predictions — bật sau T081 (predict) và T085 (alert engine)"}

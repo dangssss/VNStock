@@ -1,0 +1,44 @@
+apiVersion: vnstock/v1
+kind: QualityRuleSet
+metadata:
+  name: gold_price_predictions
+  version: 1.0.0
+  owner: data-science
+  consumers: [data-engineering, data-analysis]
+  status: draft
+  description: >-
+    Kiểm điểm số trước khi publish (ADR-0013 mục 7). Lỗi thì producer chấm lại bằng fallback, không publish bản lỗi.
+    Ngưỡng có bằng chứng ở log 2026-12-20-ml-contracts-t084 mục 1.4.
+spec:
+  dataset: gold.price_predictions
+  run_on: write
+  on_failure: block
+  checks:
+    - {name: pk_unique, type: unique, columns: [symbol, prediction_date, model_version], severity: error}
+    - {name: keys_present, type: not_null,
+       columns: [symbol, prediction_date, horizon_days, target, score, model_name, model_version, created_at], severity: error}
+    - name: score_domain
+      type: range
+      columns: [score]
+      params: {min: 1.58, max: 400}
+      severity: error
+      description: >-
+        %/năm. Dưới: sàn nhãn 0,001 × √252 × 100 = 1,587. Trên: σ̂ ngày 0,25; nhãn lớn nhất của panel T068 là 0,2214
+        (351 %), σ̂ LightGBM trên 69.381 ô nằm trong 9,3–108,3 %.
+    - name: score_matches_sigma
+      type: expression
+      columns: [score, sigma_1d]
+      params: {expr: "sigma_1d is null or abs(score - sigma_1d * sqrt(252) * 100) <= 1e-6 * score"}
+      severity: error
+      description: score và sigma_1d phải là cùng một dự báo.
+    - {name: alias_known, type: accepted_values, columns: [model_alias], params: {values: [champion, challenger, fallback]},
+       severity: error}
+    - {name: rank_unit, type: range, columns: [score_rank], params: {min: 0, max: 1}, severity: error}
+    - name: point_in_time
+      type: expression
+      columns: [feature_date, prediction_date]
+      params: {expr: "feature_date is null or feature_date <= prediction_date"}
+      severity: error
+    - {name: enough_symbols, type: row_count,
+       params: {min_per_partition: 150, partition: prediction_date, where: "model_alias in ('champion', 'fallback')"},
+       severity: warn, description: "Như luật universe của gold_ml_features (nhỏ nhất 210 mã/phiên trên panel T068)"}

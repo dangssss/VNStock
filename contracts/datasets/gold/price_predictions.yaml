@@ -3,27 +3,51 @@ kind: Dataset
 metadata:
   name: gold.price_predictions
   layer: gold
-  version: 1.0.0
+  version: 1.1.0
   owner: data-science
   consumers: [data-engineering, data-analysis]
   status: draft
-  description: Kết quả batch prediction (biến động giá/ngành) — giao diện giữa DS và serving/alert.
+  description: >-
+    Kết quả batch prediction (biến động giá) — giao diện giữa DS và serving/alert. Mỗi ngày: bản champion (hoặc fallback
+    khi không nạp được model hay DQ lỗi) và bản chấm bóng challenger (ADR-0013 mục 7). 1.1.0: thêm field lineage và
+    phục vụ (tuỳ chọn), write_mode merge, upstream gold.ml_features, ghi rõ đơn vị score.
 spec:
-  upstream: [gold.bars_1d, gold.sector_volatility]
+  upstream: [gold.ml_features]
   topic: ml.predictions.v1
   producer: pipelines/ml/predict
-  storage: {system: hdfs-delta, location: /lake/gold/price_predictions, partition_by: [prediction_date], write_mode: append}
+  storage: {system: hdfs-delta, location: /lake/gold/price_predictions, partition_by: [prediction_date], write_mode: merge}
   serving:
     - {system: mongo, target: serving_batch.predictions, refresh: daily}
   primary_key: [symbol, prediction_date, model_version]
   schema:
     - {name: symbol, type: string, required: true, description: "Mã"}
     - {name: prediction_date, type: date, required: true, description: "Ngày chạy dự báo — partition"}
-    - {name: horizon_days, type: int, required: true, description: "Số phiên dự báo phía trước"}
+    - {name: horizon_days, type: int, required: true, description: "Số phiên dự báo phía trước (H = 5)"}
     - {name: target, type: string, required: true, description: "Biến mục tiêu", allowed_values: [volatility, direction]}
-    - {name: score, type: double, required: true, description: "Giá trị dự báo / xác suất"}
-    - {name: model_name, type: string, required: true, description: "Tên model trong MLflow registry"}
-    - {name: model_version, type: string, required: true, description: "Version MLflow (alias @champion tại thời điểm chạy)"}
+    - name: score
+      type: double
+      required: true
+      unit: "%"
+      description: >-
+        Giá trị dự báo. target = volatility: σ̂ × √252 × 100 (%/năm), với σ̂ là RMS log-lợi suất ngày dự báo cho H phiên
+        tới; cùng hệ số năm hoá với metric volatility_20d
+    - {name: model_name, type: string, required: true, description: "Tên registered model trong MLflow; fallback: naive_cc20"}
+    - {name: model_version, type: string, required: true,
+       description: "Version MLflow của model tại thời điểm chạy; fallback ghi 'fallback'"}
     - {name: created_at, type: timestamp, required: true, description: "Thời điểm ghi"}
+    # — 1.1.0 (ADR-0013 mục 7, 8), đều tuỳ chọn
+    - {name: model_alias, type: string, allowed_values: [champion, challenger, fallback],
+       description: "champion = bản phát hành; challenger = chấm bóng; fallback = naive khi champion lỗi"}
+    - {name: sigma_1d, type: double, description: "σ̂ ngày (tỉ lệ) của dự báo; luật cảnh báo vượt dải dùng cột này"}
+    - name: baseline_score
+      type: double
+      unit: "%"
+      description: >-
+        Mốc naive để so: cc20 × √252 × 100 tại feature_date (RMS 20 phiên trên lưới phiên, trung bình 0, như nhãn).
+        Khác metric volatility_20d (stddev_samp trên 20 dòng nến)
+    - {name: score_rank, type: double, description: "Phân vị của score trong cùng prediction_date và model_alias, 0–1"}
+    - {name: feature_date, type: date, description: "Phiên của feature dùng để chấm (≤ prediction_date)"}
+    - {name: feature_set_version, type: string, description: "Phiên bản feature (gold.ml_features)"}
+    - {name: run_id, type: string, description: "MLflow run của model; trống khi fallback"}
   sla: {freshness: P1D}
   retention: {lake: forever, kafka: P7D}

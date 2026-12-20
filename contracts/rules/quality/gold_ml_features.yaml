@@ -1,0 +1,47 @@
+apiVersion: vnstock/v1
+kind: QualityRuleSet
+metadata:
+  name: gold_ml_features
+  version: 1.0.0
+  owner: data-science
+  consumers: []
+  status: draft
+  description: >-
+    Kiểm bảng feature trước khi train/predict đọc (ADR-0013 mục 2, 3). Lỗi thì chặn ghi; predict thấy feature cũ thì chấm
+    bằng fallback. Ngưỡng có bằng chứng ở log 2026-12-20-ml-contracts-t084 mục 1.2.
+spec:
+  dataset: gold.ml_features
+  run_on: write
+  on_failure: block
+  checks:
+    - {name: pk_unique, type: unique, columns: [symbol, trade_date, feature_set_version], severity: error}
+    - {name: keys_present, type: not_null, columns: [symbol, trade_date, feature_set_version, in_universe, computed_at],
+       severity: error}
+    - name: universe_core_features
+      type: expression
+      columns: [in_universe, cc5, cc20, cc60, ewma, vol_ratio, r1, ret5, ret20, vol_surp, log_adv]
+      params:
+        expr: >-
+          not in_universe or (cc5 is not null and cc20 is not null and cc60 is not null and ewma is not null
+          and vol_ratio is not null and r1 is not null and ret5 is not null and ret20 is not null
+          and vol_surp is not null and log_adv is not null)
+      severity: error
+      description: Dòng universe phải có 10 feature lõi (0 NaN trên 399.068 dòng universe của panel T068).
+    - {name: nonnegative, type: range, columns: [cc5, cc20, cc60, ewma, pk5, pk20, range1, abs_pctb, rel_tick],
+       params: {min: 0}, severity: error, description: "Căn bậc hai, trị tuyệt đối, tỉ số dương: không âm theo định nghĩa"}
+    - {name: hit_flags_binary, type: accepted_values, columns: [hit_up, hit_dn], params: {values: [0, 1]}, severity: error}
+    - {name: ex_code_known, type: accepted_values, columns: [ex_code], params: {values: [0, 1, 2]}, severity: error}
+    - name: hit_null_iff_no_band
+      type: expression
+      columns: [hit_up, hit_dn, ex_code]
+      params: {expr: "(hit_up is null) = (ex_code is null or ex_code = 2) and (hit_dn is null) = (hit_up is null)"}
+      severity: error
+      description: Chỉ HOSE, HNX có biên độ để so; UPCoM và sàn không rõ thì để trống (đúng 0 % / 100 % trên panel T068).
+    - {name: enough_universe, type: row_count, params: {min_per_partition: 150, partition: trade_date, where: in_universe},
+       severity: warn, description: "Mỗi phiên ≥ 150 mã universe (panel T068: nhỏ nhất 210, trung vị 309 trên 1.257 phiên)"}
+    - name: fresh_vs_calendar
+      type: freshness
+      columns: [trade_date]
+      params: {max_delay: P1D, calendar: market_calendar}
+      severity: error
+      description: Phiên mới nhất so với lịch giao dịch, không so với ngày lớn nhất trong dữ liệu (ADR-0013 mục 2).
