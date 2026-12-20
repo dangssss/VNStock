@@ -41,6 +41,15 @@ def test_doc_dung_gia_tri_base(settings):
     )
     assert sp.min_instances_per_node == lg.min_data_in_leaf and sp.master == f"local[{lg.num_threads}]"
     assert (sp.max_depth, sp.max_iter, sp.validation_tol, sp.max_bins) == (6, 1000, 0.0, 255)
+    pr = cfg.prediction  # T081: ngưỡng của batch prediction (log T081 mục 1.4, 1.8)
+    assert (pr.lookback_days, pr.ref_sessions, pr.max_median_shift, pr.min_coverage) == (1100, 20, 2.0, 0.99)
+    assert pr.out_dir.is_absolute() and pr.sinks == ("parquet",)  # dev: laptop không có lake/Mongo
+
+
+@pytest.mark.parametrize("env", ["staging", "prod"])
+def test_predict_ghi_lake_va_mongo(env):
+    """T081: ngoài dev, predict ghi Delta + Mongo theo contract gold.price_predictions."""
+    assert load_config(load_settings(env, environ={})).prediction.sinks == ("delta", "mongo")
 
 
 @pytest.mark.parametrize("env", ["staging", "prod"])
@@ -78,6 +87,13 @@ def test_bien_moi_truong_ghi_de(settings):
         (("spark_gbt", "feature_subset"), "nửa"),
         (("spark_gbt", "feature_subset"), "1.5"),
         (("spark_gbt", "master"), "yarn"),  # local mode (ADR-0013)
+        (("prediction", "lookback_days"), 300),  # T081: dưới số phiên HAR 250 + H + 1 + 60 + 20 cần
+        (("prediction", "max_median_shift"), 1.0),
+        (("prediction", "min_coverage"), 0),
+        (("prediction", "ref_sessions"), 0),
+        (("prediction", "sinks"), ["kafka"]),
+        (("prediction", "sinks"), ["parquet", "parquet"]),
+        (("prediction", "sinks"), []),
     ],
 )
 def test_cau_hinh_sai_bi_chan(settings, path, value):

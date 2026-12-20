@@ -55,10 +55,20 @@ def roll(df: pd.DataFrame, col: str | pd.Series, n: int, fn: str = "mean", min_p
     return getattr(r, fn)().reset_index(level=0, drop=True).sort_index()
 
 
-def build_grid(bars: pd.DataFrame, calendar: TradingCalendar) -> pd.DataFrame:
-    """Lưới (mã × phiên) từ nến đã qua DQ gate (cần cột ``sess``, ``r``, cờ của gate)."""
+def build_grid(
+    bars: pd.DataFrame, calendar: TradingCalendar, extend_to: int | None = None, extend_within: int = UNIVERSE_WINDOW
+) -> pd.DataFrame:
+    """Lưới (mã × phiên) từ nến đã qua DQ gate (cần cột ``sess``, ``r``, cờ của gate).
+
+    ``extend_to`` (chỉ predict, T081): mã có nến cuối trong ``extend_within`` phiên trước ``extend_to`` được kéo dòng
+    tới ``extend_to``. Lúc train, phiên mã không khớp nằm giữa hai nến nên có dòng (``is_traded = False``). Ở phiên cuối
+    của dữ liệu thì chưa có nến sau, nên không kéo thì mã nghỉ đúng phiên đó bị bỏ khỏi lần chấm dù vẫn thuộc universe.
+    """
     b = bars[bars["sess"] >= 0][_BAR_COLS]
     span = b.groupby("symbol")["sess"].agg(["min", "max"])
+    if extend_to is not None:
+        near = span["max"].between(extend_to - extend_within, extend_to - 1)
+        span.loc[near, "max"] = extend_to
     lens = (span["max"] - span["min"] + 1).to_numpy()
     grid = pd.DataFrame(
         {

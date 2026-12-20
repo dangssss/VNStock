@@ -244,6 +244,13 @@ ml:                               # khối ML — ADR-0013; đọc qua vnstock_m
   prediction:
     horizon_days: 5
     # lịch: DAG vnstock_ml_daily chạy khi gold.bars_1d của ngày được ghi (asset), không theo giờ cố định
+    # T081 (vnstock_ml.predict) — số liệu chọn ngưỡng: docs/log/2026-12-21-ml-predict-t081.md mục 1.4, 1.8
+    lookback_days: 1100           # ngày lịch đọc nến (~750 phiên): cần ≥ 336 phiên (HAR 250 + H + 1, cc60, 20 phiên kiểm)
+    ref_sessions: 20              # kiểm phân phối: so trung vị σ̂ (tương đối naive) với 20 phiên trước
+    max_median_shift: 2.0         # trung vị σ̂/naive: lệch tối đa so với 1 và so với 20 phiên trước; quan sát ≤ 1,53 (mục 1.4)
+    min_coverage: 0.99            # tỉ lệ dòng universe có điểm hữu hạn; quan sát 0 NaN trên 69.388 ô
+    out_dir: data/processed/ml_predictions   # sink Parquet cục bộ + manifest (tương đối với gốc repo)
+    sinks: [delta, mongo]         # delta = /lake/gold/price_predictions (delta-rs), mongo = serving_batch.predictions
 
 alerts:
   rules_path: contracts/rules/alerts

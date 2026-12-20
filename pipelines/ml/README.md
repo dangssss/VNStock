@@ -377,6 +377,49 @@ $env:VNSTOCK__ML__TRACKING_URI = "http://127.0.0.1:5000"
 Test: `test_registry.py`; một test chạy MLflow thật (sqlite tạm) qua CLI và kiểm rollback không thêm run. Trạng thái
 registry dev và ảnh alias: [log T072](../../docs/log/2026-12-20-ml-registry-t072.md).
 
+## Batch prediction (M5: T081, ADR-0013 mục 7–8)
+
+```powershell
+$env:VNSTOCK__ML__TRACKING_URI = "http://127.0.0.1:5000"
+.venv\Scripts\python.exe -m vnstock_ml.predict                     # prediction_date = phiên cuối của dữ liệu
+.venv\Scripts\python.exe -m vnstock_ml.predict --no-challenger     # không chấm bóng @challenger
+.venv\Scripts\python.exe -m vnstock_ml.predict --no-registry       # phát hành thẳng fallback naive
+```
+
+Trong stack: `make job J=ml-predict` (compose `ml-predict`, giới hạn 2g theo số đo).
+
+- **Luồng:**
+  1. Đọc registry một lần, ghim version của `@champion` / `@challenger`.
+  2. Đọc nến `ml.prediction.lookback_days` ngày (kéo dài nếu HAR cần) và chấm DQ gate. Gate fail thì thoát mã 1, không
+     ghi gì.
+  3. Dựng lưới, universe, feature bằng đúng hàm của train.
+  4. Kiểm DQ feature ngày cuối, chấm champion, kiểm điểm số. Hỏng ở bước nào cũng phát hành fallback `naive_cc20`.
+  5. Chấm bóng challenger.
+  6. Kiểm bản ghi theo contract `gold.price_predictions` 1.1.0.
+  7. Ghi các sink, rồi ghi `manifest.json`.
+- **Champion HAR** được fit lại mỗi phiên bằng `har_forecast` (cửa sổ kết thúc t − H − 1), giống walk-forward.
+  **LightGBM** dùng booster đã lưu.
+- **Kiểm điểm số:**
+  - `feature_set_version` khớp;
+  - miền `score` [1,58; 400] %/năm, đọc từ luật của contract;
+  - độ phủ ≥ 0,99;
+  - trung vị σ̂/naive lệch không quá 2 lần, so với 1 (`median_level`) và so với 20 phiên trước (`median_shift`).
+- **Sink** (`ml.prediction.sinks`): `delta` (`/lake/gold/price_predictions`, delta-rs) và `mongo`
+  (`serving_batch.predictions`) ở staging/prod; `parquet` ở dev
+  (`data/processed/ml_predictions/prediction_date=…/`). Mỗi lần chạy thay trọn các dòng của ngày đó.
+- **`manifest.json`** (cùng thư mục Parquet): dữ liệu, version đã ghim, kết quả từng phép kiểm, lý do fallback, hệ số
+  HAR, kết quả luật contract.
+
+| Module | Việc |
+|---|---|
+| `predict.py` | CLI, `predict`, `run`, `publish` |
+| `serving/scoring.py` | `resolve`, `evaluate`, `check_scores`, `domain_check`, `feature_dq`, `naive_sigma` |
+| `serving/records.py` | `build`, `schema_errors`, `rule_results`, ngưỡng đọc từ contract |
+| `serving/sinks.py` | `write_delta`, `write_mongo`, `write_parquet` |
+
+Test: `test_predict.py` (C15: thiếu model hoặc model hỏng → fallback). Số đo, cửa sổ đọc so với toàn bộ dữ liệu, bộ nhớ:
+[log T081](../../docs/log/2026-12-21-ml-predict-t081.md).
+
 ## Quy ước MLflow (task T006, ADR-0013 mục 4, 6, 8)
 
 Code: [`vnstock_ml.tracking`](src/vnstock_ml/tracking/conventions.py). Test: `uv run pytest pipelines/ml/tests`.

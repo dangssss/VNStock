@@ -25,6 +25,7 @@ from vnstock_common.settings import load_settings, repo_root
 from vnstock_ml.modeling.split import SESSIONS_PER_YEAR
 
 SOURCES = ("delta", "parquet", "dnse_crawl")
+SINKS = ("delta", "mongo", "parquet")
 
 
 @dataclass(frozen=True)
@@ -132,6 +133,18 @@ class GovernanceConfig:
 
 
 @dataclass(frozen=True)
+class PredictionConfig:
+    """T081: batch prediction (ADR-0013 mục 7). Ngưỡng có bằng chứng ở log 2026-12-21-ml-predict-t081 mục 1.4, 1.8."""
+
+    lookback_days: int
+    ref_sessions: int
+    max_median_shift: float
+    min_coverage: float
+    out_dir: Path
+    sinks: tuple[str, ...]
+
+
+@dataclass(frozen=True)
 class MLConfig:
     tracking_uri: str
     experiment: str
@@ -147,6 +160,7 @@ class MLConfig:
     lgbm_tuning: LgbmTuningConfig
     spark_gbt: SparkGbtConfig
     governance: GovernanceConfig
+    prediction: PredictionConfig
     #: T072: promote đòi URL PR và run cổng trên commit sạch (staging, prod); ``False`` ở dev (log T072 mục 1.3).
     strict_promote: bool
 
@@ -199,6 +213,7 @@ def load_config(settings: Mapping | None = None, root: Path | None = None) -> ML
     gv = ml["governance"]
     mo = gv["monitoring"]
     sg = ml["spark_gbt"]
+    pr = ml["prediction"]
     cfg = MLConfig(
         tracking_uri=str(ml["tracking_uri"]),
         experiment=str(ml["experiment"]),
@@ -273,6 +288,14 @@ def load_config(settings: Mapping | None = None, root: Path | None = None) -> ML
                 psi_alert=float(mo["psi_alert"]),
                 live_window_sessions=int(mo["live_window_sessions"]),
             ),
+        ),
+        prediction=PredictionConfig(
+            lookback_days=int(pr["lookback_days"]),
+            ref_sessions=int(pr["ref_sessions"]),
+            max_median_shift=float(pr["max_median_shift"]),
+            min_coverage=float(pr["min_coverage"]),
+            out_dir=_resolve(pr["out_dir"], root),
+            sinks=tuple(str(x) for x in pr["sinks"]),
         ),
         strict_promote=ml["registry"]["strict_promote"],
     )
@@ -358,6 +381,22 @@ def load_config(settings: Mapping | None = None, root: Path | None = None) -> ML
         0 < gov.monitoring.psi_watch < gov.monitoring.psi_alert and gov.monitoring.live_window_sessions >= 1,
         "ml.governance.monitoring: 0 < psi_watch < psi_alert, live_window_sessions ≥ 1",
     )
+    pc = cfg.prediction
+    _check(
+        pc.ref_sessions >= 1 and pc.max_median_shift > 1 and 0 < pc.min_coverage <= 1,
+        "ml.prediction: ref_sessions ≥ 1, max_median_shift > 1, min_coverage trong (0; 1]",
+    )
+    _check(
+        len(pc.sinks) >= 1 and len(set(pc.sinks)) == len(pc.sinks) and set(pc.sinks) <= set(SINKS),
+        f"ml.prediction.sinks: ít nhất một sink, không trùng, thuộc {SINKS}",
+    )
+    need = min(cfg.training.har_windows) + cfg.horizon_days + 1 + 60 + pc.ref_sessions
+    _check(
+        pc.lookback_days * 5 // 7 >= need,
+        f"ml.prediction.lookback_days quá ngắn: ~{pc.lookback_days * 5 // 7} phiên < {need} phiên cần"
+        " (cửa sổ HAR nhỏ nhất + H + 1 + 60 phiên cho cc60 + ref_sessions). Champion HAR cửa sổ lớn hơn thì predict tự"
+        " đọc dài hơn",
+    )
     return cfg
 
 
@@ -381,4 +420,5 @@ def to_dict(cfg: MLConfig) -> dict[str, Any]:
     d = asdict(cfg)
     for k in ("path", "exchange_history", "last_good"):
         d["data"][k] = str(d["data"][k])
+    d["prediction"]["out_dir"] = str(d["prediction"]["out_dir"])
     return d

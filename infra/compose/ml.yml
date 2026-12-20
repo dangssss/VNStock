@@ -67,11 +67,14 @@ services:
         resources: {limits: {memory: 4g}}
     command: ["python", "-m", "vnstock_ml.train", "baselines", "--garch-top", "50", "--sanity"]
 
-  ml-predict:                     # batch prediction (job) — chạy: make job J=ml-predict
+  ml-predict:                     # batch prediction (job, T081) — chạy: make job J=ml-predict
     <<: *ml-job
     command: ["python", "-m", "vnstock_ml.predict"]
     deploy:
-      resources: {limits: {memory: 1g}}
+      # đo 21/12/2026 trên host (dnse_crawl, cửa sổ 1.100 ngày = 741 phiên, lưới 1,04 triệu ô): RSS đỉnh 1,13 GiB
+      # (DQ gate và dựng feature; pyarrow đọc cả file rồi mới lọc ngày). 1g sẽ bị OOM-kill.
+      # Log: docs/log/2026-12-21-ml-predict-t081.md mục 2
+      resources: {limits: {memory: 2g}}
 
 volumes:
   mlflow-artifacts:

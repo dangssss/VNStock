@@ -19,3 +19,6 @@ ml:
     # Registry dev (MLflow trên laptop DS) dựng và kiểm luồng promote trước khi có PR: approval là ghi chú, run cổng được
     # mang -dirty. Cổng vẫn phải cho qua và run nguồn của version vẫn phải sạch (G3). Log 2026-12-20-ml-registry-t072.
     strict_promote: false
+  prediction:
+    # Laptop DS không có lake/Mongo: predict ghi Parquet cục bộ (log 2026-12-21-ml-predict-t081 mục 1.7)
+    sinks: [parquet]
