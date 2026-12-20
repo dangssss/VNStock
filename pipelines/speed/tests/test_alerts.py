@@ -40,7 +40,7 @@ def test_contract_defaults_apply_to_watchlist_symbols_and_vnindex():
     fast = next(r for r in rules["FPT"] if r.type == "fast_move")
     assert fast.window_s == 300 and fast.cooldown_s == 900 and fast.severity == "warning"
     assert {r.name for r in rules["VNINDEX"]} == {"vnindex_move_1_5", "vnindex_breadth_70"}
-    assert "ml_high_volatility" not in names  # enabled: false in the contract
+    assert "ml_band_breach" not in names  # enabled: false in the contract (chờ T081, T085)
 
 
 def test_merge_takes_most_sensitive_threshold_and_can_disable():

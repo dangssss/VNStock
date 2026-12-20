@@ -1,0 +1,60 @@
+apiVersion: vnstock/v1
+kind: Dataset
+metadata:
+  name: gold.ml_features
+  layer: gold
+  version: 1.0.0
+  owner: data-science
+  consumers: []
+  status: draft
+  description: >-
+    Feature store offline của khối ML (ADR-0013 mục 3): một dòng cho mỗi (mã, phiên) trên lưới phiên, tính bằng Spark trong
+    batch layer. train và predict cùng đọc bảng này. Mọi feature tại phiên t chỉ dùng dữ liệu của các phiên ≤ t. Nhãn
+    không nằm ở đây. Ngày cả thị trường nghỉ không có dòng; không reindex về lịch ngày liên tục rồi forward-fill.
+spec:
+  upstream: [gold.bars_1d]
+  producer: pipelines/ml (job Spark vnstock_ml features, T080)
+  # partition theo phiên bản feature: v1, v2 cùng tồn tại khi so sánh, train chỉ đọc một partition.
+  # Không partition theo ngày: ~1.700 mã × mỗi phiên = hàng nghìn file nhỏ (xem gold.sector_volatility)
+  storage: {system: hdfs-delta, location: /lake/gold/ml_features, partition_by: [feature_set_version], write_mode: merge}
+  primary_key: [symbol, trade_date, feature_set_version]
+  schema:
+    - {name: symbol, type: string, required: true, description: "Mã"}
+    - {name: trade_date, type: date, required: true, description: "Phiên t trên lịch giao dịch (event time)"}
+    - {name: feature_set_version, type: string, required: true, example: "v1-01f8bd04",
+       description: "v<số>-<8 hex sha256 của danh sách feature + tham số>; đổi công thức hay tham số là ra giá trị mới"}
+    - {name: in_universe, type: boolean, required: true,
+       description: "Thuộc universe tại t: ADV20 ≥ 1 tỷ đồng, khớp lệnh ≥ 90 % số phiên trong 20 phiên, ≥ 60 phiên lịch sử"}
+    # — biến động quá khứ: σ của log-lợi suất ngày (tỉ lệ, không năm hoá); phiên không khớp lệnh có r = 0 như nhãn
+    - {name: cc5, type: double, description: "RMS log-lợi suất 5 phiên gần nhất (trung bình 0). Trống khi chưa đủ lịch sử"}
+    - {name: cc20, type: double, description: "RMS log-lợi suất 20 phiên. Là dự báo naive và nền của fallback"}
+    - {name: cc60, type: double, description: "RMS log-lợi suất 60 phiên"}
+    - {name: ewma, type: double, description: "σ EWMA của log-lợi suất, λ = 0,94 (RiskMetrics 1996)"}
+    - {name: pk5, type: double, description: "σ Parkinson 5 phiên (tối thiểu 3 phiên có nến), bỏ nến bị sửa high/low"}
+    - {name: pk20, type: double, description: "σ Parkinson 20 phiên (tối thiểu 15 phiên có nến)"}
+    - {name: range1, type: double, description: "ln(high/low) của phiên t. Trống khi phiên t không khớp lệnh"}
+    - {name: vol_ratio, type: double, description: "ln(cc5) − ln(cc60), mỗi σ chặn dưới 0,001"}
+    # — chiều giá
+    - {name: r1, type: double, description: "Log-lợi suất phiên t; phiên không khớp hoặc lợi suất bị đánh dấu sai = 0"}
+    - {name: ret5, type: double, description: "Tổng log-lợi suất 5 phiên"}
+    - {name: ret20, type: double, description: "Tổng log-lợi suất 20 phiên"}
+    - {name: dist_ma20, type: double, description: "close / MA20(close) − 1 (tối thiểu 15 phiên)"}
+    - {name: abs_pctb, type: double, description: "|%B − 0,5| của dải Bollinger 20 phiên, 2σ"}
+    # — trần/sàn theo sàn và biên độ tại ngày t
+    - {name: hit_up, type: double, allowed_values: [0, 1],
+       description: "1 nếu phiên t đóng ở giá trần (dung sai 0,003 log). Trống khi sàn tại t là UPCoM hoặc không rõ"}
+    - {name: hit_dn, type: double, allowed_values: [0, 1],
+       description: "1 nếu phiên t đóng ở giá sàn. Trống như hit_up"}
+    # — thanh khoản, sàn
+    - {name: vol_surp, type: double, description: "ln((GTGD_t + ε) / (trung vị GTGD 20 phiên + ε)), GTGD theo tỷ đồng, ε = 0,001"}
+    - {name: log_adv, type: double, description: "ln(ADV20 theo tỷ đồng), chặn dưới 0,001"}
+    - {name: rel_tick, type: double, description: "Bước giá / giá đóng cửa. Trống khi phiên t không khớp lệnh"}
+    - name: ex_code
+      type: double
+      allowed_values: [0, 1, 2]
+      description: >-
+        Sàn tại ngày t: 0 HOSE, 1 HNX, 2 UPCoM (biến phân loại). Trống khi lịch sử sàn ghi nhiều sàn (vd HNX|UPCoM). Tạm
+        lấy từ bảng gần đúng ml_exchange_history_approx (ADR-0013 mục 2) cho tới khi DE có bảng lịch sử sàn
+    - {name: computed_at, type: timestamp, required: true, description: "Thời điểm job ghi dòng"}
+  sla: {freshness: P1D}
+  retention: {lake: forever}
