@@ -105,6 +105,8 @@ def test_news_when_search_service_is_offline(client, monkeypatch):
 def test_api_key_required(client):
     assert client.get("/api/v1/rankings/gainers").status_code == 401
     assert client.get("/api/v1/rankings/gainers", headers={"X-API-Key": "wrong"}).status_code == 401
+    # non-ASCII key (vd dính comment tiếng Việt từ .env) → 401, không phải 500
+    assert client.get("/api/v1/rankings/gainers", headers={"X-API-Key": "dev # khoá".encode()}).status_code == 401
 
 
 def test_rankings_merge_speed_over_batch(client):
