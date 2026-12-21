@@ -38,7 +38,11 @@ def parquet_path(root: Path, prediction_date: str) -> Path:
 
 
 def write_parquet(dataset: Contract, records: Sequence[Mapping[str, Any]], root: Path, prediction_date: str) -> Path:
-    path = parquet_path(root, prediction_date)
+    return write_parquet_file(dataset, records, parquet_path(root, prediction_date))
+
+
+def write_parquet_file(dataset: Contract, records: Sequence[Mapping[str, Any]], path: Path) -> Path:
+    """Ghi file tạm rồi ``os.replace``: người đọc không thấy file ghi dở."""
     path.parent.mkdir(parents=True, exist_ok=True)
     tmp = path.with_suffix(".parquet.tmp")
     pq.write_table(to_table(dataset, records), tmp)

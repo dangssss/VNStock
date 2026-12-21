@@ -348,15 +348,15 @@ def test_cua_so_doc_theo_model(base_cfg):
 
 def test_parquet_thay_ca_ngay_va_chay_lai_giong_het(cfg, reg, checked, settings, lgbm):
     cands = {"champion": cand("champion", har_model()), "challenger": cand("challenger", lgbm, "2", kind="lgbm")}
-    first = pr.predict(cfg, settings=settings, reg=reg, cands=cands, loader=lambda s: checked)
+    first = pr.predict(cfg, settings=settings, reg=reg, cands=cands, loader=lambda s, e: checked)
     path = sinks.parquet_path(cfg.prediction.out_dir, first.prediction_date.isoformat())
     t1 = pq.read_table(path)
     assert t1.schema.field("prediction_date").type == "date32[day]" and t1.num_rows == len(first.records)
-    again = pr.predict(cfg, settings=settings, reg=reg, cands=cands, loader=lambda s: checked)
+    again = pr.predict(cfg, settings=settings, reg=reg, cands=cands, loader=lambda s, e: checked)
     t2 = pq.read_table(path)
     cols = [c for c in t1.column_names if c != "created_at"]
     assert t1.select(cols).equals(t2.select(cols)) and again.published == "champion"
-    pr.predict(cfg, settings=settings, reg=reg, cands={}, loader=lambda s: checked)  # lần sau hỏng → fallback
+    pr.predict(cfg, settings=settings, reg=reg, cands={}, loader=lambda s, e: checked)  # lần sau hỏng → fallback
     t3 = pq.read_table(path).to_pandas()
     assert set(t3["model_alias"]) == {"fallback"}  # không còn dòng champion/challenger cũ của cùng ngày
     man = json.loads(path.with_name("manifest.json").read_text(encoding="utf-8"))

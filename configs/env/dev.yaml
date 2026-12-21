@@ -22,3 +22,6 @@ ml:
   prediction:
     # Laptop DS không có lake/Mongo: predict ghi Parquet cục bộ (log 2026-12-21-ml-predict-t081 mục 1.7)
     sinks: [parquet]
+  monitor:
+    sinks: [parquet]
+    notify: false                 # máy dev không gửi kênh chung của nhóm

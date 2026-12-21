@@ -415,10 +415,56 @@ Trong stack: `make job J=ml-predict` (compose `ml-predict`, giới hạn 2g theo
 | `predict.py` | CLI, `predict`, `run`, `publish` |
 | `serving/scoring.py` | `resolve`, `evaluate`, `check_scores`, `domain_check`, `feature_dq`, `naive_sigma` |
 | `serving/records.py` | `build`, `schema_errors`, `rule_results`, ngưỡng đọc từ contract |
-| `serving/sinks.py` | `write_delta`, `write_mongo`, `write_parquet` |
+| `serving/sinks.py` | `write_delta`, `write_mongo`, `write_parquet`, `write_parquet_file` |
 
 Test: `test_predict.py` (C15: thiếu model hoặc model hỏng → fallback). Số đo, cửa sổ đọc so với toàn bộ dữ liệu, bộ nhớ:
 [log T081](../../docs/log/2026-12-21-ml-predict-t081.md).
+
+## Monitor (M5: T082, ADR-0013 mục 9)
+
+```powershell
+$env:VNSTOCK__ML__TRACKING_URI = "http://127.0.0.1:5000"
+.venv\Scripts\python.exe -m vnstock_ml.monitor --asof 2026-12-10            # đo prediction_date mới nhất trong log
+.venv\Scripts\python.exe -m vnstock_ml.monitor --date 2026-12-09 --no-notify # đo lại một ngày, không gửi Slack
+.venv\Scripts\python.exe -m vnstock_ml.predict --feature-date 2026-11-05     # chấm bù một phiên (manifest: backfill)
+```
+
+Trong stack: `make job J=ml-monitor` (compose `ml-monitor`, giới hạn 2g theo số đo), chạy sau `ml-predict`.
+
+- **Luồng:**
+  1. Đọc prediction log `gold.price_predictions` tới ngày cần đo (Delta nếu predict ghi Delta, không thì Parquet).
+  2. Nạp đúng version đã phát hành ngày đó.
+  3. Đọc nến ít nhất `ml.prediction.lookback_days` như predict, dựng feature và nhãn bằng hàm của train.
+  4. Tính 5 lớp, kiểm bản ghi theo contract `gold.ml_monitoring`, ghi sink, báo #stock-ops.
+- **5 lớp** (dạng dài, ~65 dòng/ngày):
+  - **Hệ thống:** `published_fallback`, `alias_rejected` (từ `manifest.json` của predict), `task_seconds`.
+  - **Chất lượng dữ liệu:** `missing_share` từng feature; `rule_violations` từng luật của `gold_ml_features`;
+    `freshness_sessions` (cần `--asof`).
+  - **Drift:** `psi` của 19 feature và `score`.
+    - Tham chiếu là cửa sổ train của bản phát hành: HAR là cửa sổ fit của phiên đó; LightGBM là 250 phiên cuối tới
+      `fit_session`; fallback là naive trên 250 phiên.
+    - Ngưỡng 0,1 / 0,25 của `ml.governance.monitoring`.
+  - **Hiệu năng trên nhãn trễ:** `qlike_20`, `mae_20`, `calib_ratio_20` của champion, challenger, fallback, naive.
+    Thêm `skill_20` của champion và `skill_vs_champion_20` của challenger. Chưa đủ 20 phiên có nhãn thì `unknown`.
+  - **Nghiệp vụ:** `n_scored`; `n_ml_signal` (chờ T085).
+- **Luật cảnh báo** (`performance / ml_alert`):
+  - cảnh báo khi `skill_20` < 0, hoặc PSI `score` > 0,25 và `skill_20` < 0,10;
+  - drift một mình không bao giờ cảnh báo;
+  - Slack (`ml.monitor.notify`, tắt ở dev) gửi `ml_alert` và các dòng alert của lớp hệ thống, chất lượng dữ liệu,
+    nghiệp vụ.
+- **Sink** (`ml.monitor.sinks`): `delta` (`/lake/gold/ml_monitoring`, merge theo khoá) ở staging/prod; `parquet` ở dev
+  (`data/processed/ml_monitoring/run_date=…/`).
+
+| Module | Việc |
+|---|---|
+| `monitor.py` | CLI, `monitor`, `run`, `reference`, các lớp, `publish`, `notify` |
+| `monitoring/psi.py` | `psi` (ô ngoài cùng mở, ô NaN, biến rời rạc), `expected_noise` |
+| `monitoring/live_eval.py` | `attach_labels`, `performance`, `ml_alert` |
+| `monitoring/quality.py` | bộ luật `gold_ml_features` chấm bằng pandas |
+| `monitoring/report.py` | `Metric`, `grade`, `to_records` |
+
+Test: `test_monitor.py` (C16: PSI đúng). Thiết kế, ngưỡng, số đo:
+[log T082](../../docs/log/2026-12-21-ml-monitor-t082.md).
 
 ## Quy ước MLflow (task T006, ADR-0013 mục 4, 6, 8)
 

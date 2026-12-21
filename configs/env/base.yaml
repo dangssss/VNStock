@@ -251,6 +251,12 @@ ml:                               # khối ML — ADR-0013; đọc qua vnstock_m
     min_coverage: 0.99            # tỉ lệ dòng universe có điểm hữu hạn; quan sát 0 NaN trên 69.388 ô
     out_dir: data/processed/ml_predictions   # sink Parquet cục bộ + manifest (tương đối với gốc repo)
     sinks: [delta, mongo]         # delta = /lake/gold/price_predictions (delta-rs), mongo = serving_batch.predictions
+  monitor:
+    # T082 (vnstock_ml.monitor) — ngưỡng PSI, cửa sổ trượt ở governance.monitoring; số liệu: log 2026-12-21-ml-monitor-t082
+    reference_sessions: 250       # cửa sổ tham chiếu PSI khi champion không fit lại theo cửa sổ cuộn (LightGBM, fallback)
+    out_dir: data/processed/ml_monitoring    # sink Parquet cục bộ (tương đối với gốc repo)
+    sinks: [delta]                # delta = /lake/gold/ml_monitoring (merge theo khoá)
+    notify: true                  # gửi #stock-ops (SLACK_WEBHOOK_OPS) khi có cảnh báo theo luật kết hợp hoặc lớp hệ thống/DQ/nghiệp vụ
 
 alerts:
   rules_path: contracts/rules/alerts

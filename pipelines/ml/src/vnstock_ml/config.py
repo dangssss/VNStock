@@ -26,6 +26,7 @@ from vnstock_ml.modeling.split import SESSIONS_PER_YEAR
 
 SOURCES = ("delta", "parquet", "dnse_crawl")
 SINKS = ("delta", "mongo", "parquet")
+MONITOR_SINKS = ("delta", "parquet")
 
 
 @dataclass(frozen=True)
@@ -145,6 +146,16 @@ class PredictionConfig:
 
 
 @dataclass(frozen=True)
+class MonitorConfig:
+    """T082: monitor (ADR-0013 mục 9). Ngưỡng PSI và cửa sổ trượt ở ``governance.monitoring``."""
+
+    reference_sessions: int
+    out_dir: Path
+    sinks: tuple[str, ...]
+    notify: bool
+
+
+@dataclass(frozen=True)
 class MLConfig:
     tracking_uri: str
     experiment: str
@@ -161,6 +172,7 @@ class MLConfig:
     spark_gbt: SparkGbtConfig
     governance: GovernanceConfig
     prediction: PredictionConfig
+    monitor: MonitorConfig
     #: T072: promote đòi URL PR và run cổng trên commit sạch (staging, prod); ``False`` ở dev (log T072 mục 1.3).
     strict_promote: bool
 
@@ -214,6 +226,7 @@ def load_config(settings: Mapping | None = None, root: Path | None = None) -> ML
     mo = gv["monitoring"]
     sg = ml["spark_gbt"]
     pr = ml["prediction"]
+    mn = ml["monitor"]
     cfg = MLConfig(
         tracking_uri=str(ml["tracking_uri"]),
         experiment=str(ml["experiment"]),
@@ -296,6 +309,12 @@ def load_config(settings: Mapping | None = None, root: Path | None = None) -> ML
             min_coverage=float(pr["min_coverage"]),
             out_dir=_resolve(pr["out_dir"], root),
             sinks=tuple(str(x) for x in pr["sinks"]),
+        ),
+        monitor=MonitorConfig(
+            reference_sessions=int(mn["reference_sessions"]),
+            out_dir=_resolve(mn["out_dir"], root),
+            sinks=tuple(str(x) for x in mn["sinks"]),
+            notify=bool(mn["notify"]),
         ),
         strict_promote=ml["registry"]["strict_promote"],
     )
@@ -397,6 +416,14 @@ def load_config(settings: Mapping | None = None, root: Path | None = None) -> ML
         " (cửa sổ HAR nhỏ nhất + H + 1 + 60 phiên cho cc60 + ref_sessions). Champion HAR cửa sổ lớn hơn thì predict tự"
         " đọc dài hơn",
     )
+    mc = cfg.monitor
+    _check(
+        mc.reference_sessions >= 60
+        and len(mc.sinks) >= 1
+        and len(set(mc.sinks)) == len(mc.sinks)
+        and set(mc.sinks) <= set(MONITOR_SINKS),
+        f"ml.monitor: reference_sessions ≥ 60 (cửa sổ dài nhất của feature), sinks thuộc {MONITOR_SINKS}, không trùng",
+    )
     return cfg
 
 
@@ -421,4 +448,5 @@ def to_dict(cfg: MLConfig) -> dict[str, Any]:
     for k in ("path", "exchange_history", "last_good"):
         d["data"][k] = str(d["data"][k])
     d["prediction"]["out_dir"] = str(d["prediction"]["out_dir"])
+    d["monitor"]["out_dir"] = str(d["monitor"]["out_dir"])
     return d

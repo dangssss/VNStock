@@ -246,18 +246,28 @@ def predict(
     use_registry: bool = True,
     chosen_sinks: tuple[str, ...] | None = None,
     today: date | None = None,
+    feature_date: date | None = None,
 ) -> Outcome:
-    """Cả lần chạy: nạp model, đọc nến, chấm, ghi. ``cands``/``loader`` thay được trong test."""
+    """Cả lần chạy: nạp model, đọc nến, chấm, ghi. ``cands``/``loader(start, end)`` thay được trong test.
+
+    ``feature_date``: chấm lại một ngày quá khứ (chỉ đọc nến tới ngày đó), để có lịch sử dự báo cho lớp hiệu năng của
+    monitor khi chạy thử (T082). Model vẫn là version hiện tại của alias, nên đây là chấm bù, không phải bản đã phát
+    hành ngày đó; manifest ghi ``backfill = true``.
+    """
     reg = reg or load_registry()
     aliases = (CHAMPION, CHALLENGER) if challenger else (CHAMPION,)
     if cands is None:
         cands = load_candidates(cfg, aliases) if use_registry else {
             CHAMPION: sc.Candidate(CHAMPION, error="--no-registry: không đọc registry")
         }  # fmt: skip
-    start, need = lookback_start(cfg, cands, today or date.today())
-    log.info("đọc nến từ %s (cần ~%s phiên)", start or "đầu dữ liệu", need or "toàn bộ")
-    checked = (loader or (lambda s: load_checked_bars(cfg, start=s, asof=asof)))(start)
+    start, need = lookback_start(cfg, cands, feature_date or today or date.today())
+    log.info("đọc nến từ %s tới %s (cần ~%s phiên)", start or "đầu dữ liệu", feature_date or "hết", need or "toàn bộ")
+    checked = (loader or (lambda s, e: load_checked_bars(cfg, start=s, end=e, asof=asof)))(start, feature_date)
     outcome = run(cfg, reg, cands, checked, model_name=cfg.registered_model, prediction_date=prediction_date)
+    if feature_date is not None:
+        if outcome.feature_date != feature_date:
+            raise PredictError(f"--feature-date {feature_date} không phải phiên (phiên cuối {outcome.feature_date})")
+        outcome.manifest["backfill"] = True
     written = publish(outcome, cfg, reg, settings, chosen_sinks or cfg.prediction.sinks)
     log.info("xong: %s, %d dòng → %s", outcome.published, len(outcome.records), ", ".join(written))
     return outcome
@@ -267,6 +277,7 @@ def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(prog="python -m vnstock_ml.predict", description=__doc__.splitlines()[0])
     ap.add_argument("--date", type=date.fromisoformat, help="prediction_date (mặc định = feature_date, phiên cuối)")
     ap.add_argument("--asof", type=date.fromisoformat, help="ngày của lịch để DQ gate kiểm độ tươi (DAG truyền vào)")
+    ap.add_argument("--feature-date", type=date.fromisoformat, help="chấm bù một phiên quá khứ (đọc nến tới ngày đó)")
     ap.add_argument("--sink", action="append", choices=SINKS, help="ghi đè ml.prediction.sinks (lặp được)")
     ap.add_argument("--no-challenger", action="store_true", help="không chấm bóng @challenger")
     ap.add_argument("--no-registry", action="store_true", help="không đọc registry: phát hành thẳng fallback")
@@ -286,6 +297,7 @@ def main(argv: list[str] | None = None) -> int:
             challenger=not a.no_challenger,
             use_registry=not a.no_registry,
             chosen_sinks=tuple(dict.fromkeys(a.sink)) if a.sink else None,
+            feature_date=a.feature_date,
         )
     except DQGateError as e:
         log.error("DQ gate của nến fail, không ghi dự báo: %s", e)

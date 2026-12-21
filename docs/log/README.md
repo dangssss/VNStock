@@ -10,6 +10,7 @@ Quy tắc:
 
 | Ngày | Loại | Mục |
 |---|---|---|
+| 2026-12-21 | Số đo | [Monitor `vnstock_ml.monitor`: PSI (C16), hiệu năng trên nhãn trễ, luật cảnh báo kết hợp; PSI hằng ngày và skill trượt trên một năm; chấm bù 24 phiên, skill_20 champion 0,320 khớp tập đánh giá; lệch 2,7 % dòng LightGBM do tổng trượt ±1e-18 (M5: T082)](2026-12-21-ml-monitor-t082.md) |
 | 2026-12-21 | Số đo | [Batch prediction `vnstock_ml.predict`: champion HAR fit lại khi chấm, chấm bóng challenger, fallback naive; kiểm điểm số theo contract; sink Delta/Mongo/Parquet; cửa sổ 1.100 ngày khớp toàn bộ dữ liệu; RAM `ml-predict` 2g (M5: T081)](2026-12-21-ml-predict-t081.md) |
 | 2026-12-20 | Quyết định | [Contract của khối ML: thêm `gold.ml_features`, `gold.ml_monitoring`; `gold.price_predictions` 1.1.0 (7 field tuỳ chọn, `merge`); luật vượt dải `ml_band_breach`; API `model_alias` (M5: T084)](2026-12-20-ml-contracts-t084.md) |
 | 2026-12-20 | Số đo | [Spark ML GBT so với LightGBM trên cùng 12 fold: QLIKE phần chấm 0,6187 so với 0,5844 (DM p = 0,006), fit chậm 20 lần, RAM gấp 5,7 lần; không vào `@challenger` (M4: T068)](2026-12-20-ml-spark-gbt-t068.md) |
