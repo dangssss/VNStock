@@ -175,6 +175,8 @@ class MLConfig:
     monitor: MonitorConfig
     #: T072: promote đòi URL PR và run cổng trên commit sạch (staging, prod); ``False`` ở dev (log T072 mục 1.3).
     strict_promote: bool
+    #: Số ngày tối thiểu một ``@challenger`` được chấm bóng trước khi train tuần thay nó (T083).
+    challenger_hold_days: int
 
     @property
     def gap_days(self) -> int:
@@ -317,8 +319,10 @@ def load_config(settings: Mapping | None = None, root: Path | None = None) -> ML
             notify=bool(mn["notify"]),
         ),
         strict_promote=ml["registry"]["strict_promote"],
+        challenger_hold_days=int(ml["registry"]["challenger_hold_days"]),
     )
     _check(isinstance(cfg.strict_promote, bool), "ml.registry.strict_promote phải là true/false")
+    _check(cfg.challenger_hold_days >= 14, "ml.registry.challenger_hold_days ≥ 14 (ADR-0013 mục 11: ≥ 2 tuần)")
     _check(cfg.data.source in SOURCES, f"ml.data.source phải thuộc {SOURCES}, đang là {cfg.data.source!r}")
     _check(cfg.horizon_days >= 1, "ml.prediction.horizon_days ≥ 1")
     _check(cfg.label_floor > 0, "ml.label.floor > 0 (nhãn đi qua log và QLIKE)")

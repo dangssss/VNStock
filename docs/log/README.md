@@ -10,6 +10,7 @@ Quy tắc:
 
 | Ngày | Loại | Mục |
 |---|---|---|
+| 2026-12-21 | Số đo | [DAG `vnstock_ml_daily` (predict → monitor theo asset `bars_1d`) và `vnstock_ml_training` (challenger hằng tuần, giữ 21 ngày chấm bóng); ngày của run kích bằng asset, volume `ml-state`, RAM và thời gian trong container (M5: T083)](2026-12-21-ml-dags-t083.md) |
 | 2026-12-21 | Số đo | [Monitor `vnstock_ml.monitor`: PSI (C16), hiệu năng trên nhãn trễ, luật cảnh báo kết hợp; PSI hằng ngày và skill trượt trên một năm; chấm bù 24 phiên, skill_20 champion 0,320 khớp tập đánh giá; lệch 2,7 % dòng LightGBM do tổng trượt ±1e-18 (M5: T082)](2026-12-21-ml-monitor-t082.md) |
 | 2026-12-21 | Số đo | [Batch prediction `vnstock_ml.predict`: champion HAR fit lại khi chấm, chấm bóng challenger, fallback naive; kiểm điểm số theo contract; sink Delta/Mongo/Parquet; cửa sổ 1.100 ngày khớp toàn bộ dữ liệu; RAM `ml-predict` 2g (M5: T081)](2026-12-21-ml-predict-t081.md) |
 | 2026-12-20 | Quyết định | [Contract của khối ML: thêm `gold.ml_features`, `gold.ml_monitoring`; `gold.price_predictions` 1.1.0 (7 field tuỳ chọn, `merge`); luật vượt dải `ml_band_breach`; API `model_alias` (M5: T084)](2026-12-20-ml-contracts-t084.md) |

@@ -254,6 +254,7 @@ def predict(
     monitor khi chạy thử (T082). Model vẫn là version hiện tại của alias, nên đây là chấm bù, không phải bản đã phát
     hành ngày đó; manifest ghi ``backfill = true``.
     """
+    t0 = time.time()
     reg = reg or load_registry()
     aliases = (CHAMPION, CHALLENGER) if challenger else (CHAMPION,)
     if cands is None:
@@ -268,6 +269,7 @@ def predict(
         if outcome.feature_date != feature_date:
             raise PredictError(f"--feature-date {feature_date} không phải phiên (phiên cuối {outcome.feature_date})")
         outcome.manifest["backfill"] = True
+    outcome.manifest["seconds_before_sinks"] = round(time.time() - t0, 2)
     written = publish(outcome, cfg, reg, settings, chosen_sinks or cfg.prediction.sinks)
     log.info("xong: %s, %d dòng → %s", outcome.published, len(outcome.records), ", ".join(written))
     return outcome

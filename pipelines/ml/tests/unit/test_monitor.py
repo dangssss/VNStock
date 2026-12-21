@@ -454,6 +454,9 @@ def test_predict_cham_bu_mot_phien(cfg, reg, settings, checked):
     out = pr.predict(cfg, settings=settings, reg=reg, cands=champion(har()), loader=lambda s, e: upto(checked, k),
                      feature_date=d, chosen_sinks=("parquet",))  # fmt: skip
     assert out.feature_date == d and out.manifest["backfill"] is True
+    # T083: monitor lấy thời gian của task predict từ manifest đã ghi
+    (task,) = [m for m in mo.system_metrics(mo.read_manifest(cfg, d), "champion") if m.metric == "task_seconds"]
+    assert task.status == mo.OK and task.value >= task.details["seconds_scoring"] >= 0
     with pytest.raises(pr.PredictError, match="không phải phiên"):
         pr.predict(cfg, settings=settings, reg=reg, cands=champion(har()), loader=lambda s, e: upto(checked, k),
                    feature_date=date(2026, 12, 13), chosen_sinks=("parquet",))  # fmt: skip

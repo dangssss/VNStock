@@ -25,6 +25,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
+from zoneinfo import ZoneInfo
 
 from vnstock_ml.tracking.conventions import ALIASES, ALL_FOLDS, validate_tags
 
@@ -158,6 +159,36 @@ def register(client, name: str, run_id: str) -> RegisterResult:
         _retire(client, name, prev_ch.version, f"challenger mới: version {new}")
         retired.append(prev_ch.version)
     return RegisterResult(new, True, tuple(retired))
+
+
+#: Trùng cả bốn thì model train lại sẽ y hệt (seed cố định).
+SAME_MODEL_TAGS: tuple[str, ...] = ("model", "data_version", "feature_set_version", "git_commit")
+_VN = ZoneInfo("Asia/Ho_Chi_Minh")
+
+
+def hold_reason(reg: RegistryView, tags: Mapping[str, str], hold_days: int, now: datetime | None = None) -> str | None:
+    """Lý do train tuần chưa được thay ``@challenger`` hiện tại; ``None`` = đăng ký được (log T083 mục 1.5).
+
+    - Challenger chấm bóng chưa đủ ``hold_days``: thay mỗi tuần thì không bản nào đạt "≥ 2 tuần" của ADR-0013 mục 11.
+      Đếm theo ngày lịch Việt Nam, để hai lần chạy cùng giờ cách nhau đúng ``hold_days`` ngày không bị thiếu vài phút.
+    - ``tags`` của run mới trùng :data:`SAME_MODEL_TAGS` với challenger. Commit ``-dirty`` không tính là trùng, vì hai
+      lần chạy có thể khác code.
+
+    ``register`` bằng tay không qua luật này.
+    """
+    ch = reg.by_alias(CHALLENGER)
+    if ch is None:
+        return None
+    commit = tags.get("git_commit", "")
+    if not commit.endswith("-dirty") and all(ch.tags.get(k) == tags.get(k) for k in SAME_MODEL_TAGS):
+        return f"@challenger (version {ch.version}) đã train trên cùng dữ liệu, feature và commit"
+    if not (at := ch.tags.get("registered_at")):
+        return None
+    today = (now or datetime.now(UTC)).astimezone(_VN).date()
+    age = (today - datetime.fromisoformat(at).astimezone(_VN).date()).days
+    if age < hold_days:
+        return f"@challenger (version {ch.version}) mới chấm bóng {age} ngày, cần {hold_days}"
+    return None
 
 
 def _retire(client, name: str, version: str, reason: str) -> None:

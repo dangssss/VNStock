@@ -352,7 +352,7 @@ def system_metrics(manifest: dict | None, published: str) -> list[Metric]:
                 details={"kind": s.get("kind"), "model": s.get("model"), "reason": s.get("reason", "")},
             )
         )
-    sec = manifest.get("seconds_scoring")
+    sec = manifest.get("seconds_before_sinks")
     out.append(
         Metric(
             "system",
@@ -360,7 +360,10 @@ def system_metrics(manifest: dict | None, published: str) -> list[Metric]:
             "predict",
             sec,
             OK if finite(sec) else UNKNOWN,
-            details={"part": "chấm điểm, không gồm đọc nến (manifest seconds_scoring)"},
+            details={
+                "part": "nạp model, đọc nến, chấm; không gồm ghi sink (manifest seconds_before_sinks)",
+                "seconds_scoring": manifest.get("seconds_scoring"),
+            },
         )
     )
     return out

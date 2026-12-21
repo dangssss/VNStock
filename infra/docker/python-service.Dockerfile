@@ -31,6 +31,9 @@ RUN apt-get update && apt-get install -y --no-install-recommends tini curl \
 COPY --from=build /opt/venv /opt/venv
 COPY contracts/ /opt/vnstock/contracts/
 COPY configs/ /opt/vnstock/configs/
+# Chỗ ghi của job (ML: manifest, snapshot DQ gate). Volume Docker mới lấy quyền sở hữu của thư mục này, nên user app
+# ghi được khi Airflow gắn volume ml-state vào đây (vnstock_common_tasks.ml_job).
+RUN install -d -o app -g app /opt/vnstock/data
 ENV PATH=/opt/venv/bin:$PATH PYTHONUNBUFFERED=1 PYTHONDONTWRITEBYTECODE=1 \
     VNSTOCK_HOME=/opt/vnstock TZ=Asia/Ho_Chi_Minh
 WORKDIR /opt/vnstock

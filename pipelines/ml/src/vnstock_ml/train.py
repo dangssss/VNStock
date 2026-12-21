@@ -1877,6 +1877,36 @@ def run_registry(
     return {"result": result, "view": reg, "table": text}
 
 
+def run_challenger(cfg: MLConfig, work_dir: Path) -> dict:
+    """T083: train tuần (DAG ``vnstock_ml_training``; ADR-0013 mục 11): mốc → LightGBM → ``@challenger``.
+
+    - Mốc không có GARCH, sanity và không ghi MLflow: chỉ cần file dự báo để chấm LightGBM. Bảng ``summary`` của run
+      LightGBM đã có số của các mốc.
+    - Đăng ký qua :func:`~vnstock_ml.tracking.registry.hold_reason`; chưa được thay challenger thì run vẫn nằm trong
+      MLflow, đăng ký tay được bằng ``train registry register --run``. Không bao giờ đụng ``@champion``.
+    """
+    import gc
+
+    import mlflow
+    import pyarrow as pa
+
+    from vnstock_ml.tracking import registry as rg
+
+    mlflow.set_tracking_uri(cfg.tracking_uri)
+    client = mlflow.MlflowClient()
+    rg.view(client, cfg.registered_model)  # server hoặc tài khoản lỗi thì dừng ngay, không train rồi mới biết
+    run_baselines(cfg, work_dir / "baselines", log_mlflow=False)
+    gc.collect()
+    pa.default_memory_pool().release_unused()  # trả RAM của panel thứ nhất trước khi dựng panel cho LightGBM
+    run_id = run_lgbm(cfg, work_dir / "lgbm", work_dir / "baselines")["run_ids"]["test"]
+    before = rg.view(client, cfg.registered_model)
+    reason = rg.hold_reason(before, client.get_run(run_id).data.tags, cfg.challenger_hold_days)
+    result = None if reason else rg.register(client, cfg.registered_model, run_id)
+    client.set_tag(run_id, "challenger_decision", reason or f"đăng ký version {result.version}")
+    after = rg.view(client, cfg.registered_model)
+    return {"run_id": run_id, "held": reason, "result": result, "view": after, "table": rg.format_view(after)}
+
+
 # --- T068: Spark ML GBT so với LightGBM ------------------------------------------------------------------------------
 
 SPARK_DIR = Path("data/processed/ml_spark")
@@ -2193,6 +2223,8 @@ def main(argv: list[str] | None = None) -> None:
     sc.add_argument("--base", type=Path, default=Path("data/processed/ml_baselines"), help="thư mục kết quả baselines")
     sc.add_argument("--lgbm", type=Path, default=Path("data/processed/ml_lgbm"), help="thư mục kết quả lgbm")
     sc.add_argument("--no-mlflow", action="store_true")
+    ch = sub.add_parser("challenger", help="T083: train tuần: mốc → LightGBM → @challenger (không promote)")
+    ch.add_argument("--work", type=Path, default=Path("data/processed/ml_training"), help="thư mục bảng trung gian")
     common = argparse.ArgumentParser(add_help=False)
     common.add_argument("--out", type=Path, default=None, help="ghi bảng trạng thái registry (markdown)")
     rg = sub.add_parser("registry", help="T072: Model Registry @challenger/@champion/@previous")
@@ -2209,6 +2241,12 @@ def main(argv: list[str] | None = None) -> None:
     a = ap.parse_args(argv)
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
     cfg = load_config()
+    if a.stage == "challenger":
+        res = run_challenger(cfg, a.work)
+        done = f"giữ challenger cũ: {res['held']}" if res["held"] else f"đăng ký version {res['result'].version}"
+        print(f"run {res['run_id']} → {done}")
+        print(res["table"])
+        return
     if a.stage == "registry":
         from vnstock_ml.tracking.registry import RegistryError
 

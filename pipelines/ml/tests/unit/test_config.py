@@ -33,6 +33,7 @@ def test_doc_dung_gia_tri_base(settings):
     assert (g.min_skill_kpi, g.alpha, g.min_worst_fold_skill) == (0.10, 0.05, 0.0)
     assert (g.monitoring.psi_watch, g.monitoring.psi_alert) == (0.1, 0.25)
     assert cfg.strict_promote is False  # T072: registry dev trên laptop DS (log T072 mục 1.3)
+    assert cfg.challenger_hold_days == 21  # T083: 14 ngày của ADR-0013 mục 11 + 7 ngày duyệt PR
     sp, lg = cfg.spark_gbt, cfg.lgbm  # T068: tham số Spark dịch từ LightGBM (log T068 mục 1.3)
     assert (sp.step_size, sp.subsampling_rate, float(sp.feature_subset)) == (
         lg.learning_rate,
@@ -82,6 +83,7 @@ def test_bien_moi_truong_ghi_de(settings):
         (("governance", "monitoring", "psi_alert"), 0.05),  # cảnh báo phải trên ngưỡng theo dõi
         (("governance", "monitoring", "live_window_sessions"), 0),
         (("registry", "strict_promote"), "yes"),  # T072: phải là true/false
+        (("registry", "challenger_hold_days"), 7),  # T083: ADR-0013 đòi chấm bóng ≥ 2 tuần
         (("spark_gbt", "max_depth"), 31),  # T068: Spark giới hạn độ sâu 30
         (("spark_gbt", "validation_tol"), -0.1),
         (("spark_gbt", "feature_subset"), "nửa"),

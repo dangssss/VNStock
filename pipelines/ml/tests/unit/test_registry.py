@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import json
 import re
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from types import SimpleNamespace as Ns
 
@@ -175,6 +176,47 @@ def test_register_challenger_moi_cho_ban_cu_nghi(two_runs):
     assert c.aliases() == {"challenger": "2"}
     assert c.tags(1)["status"] == "retired" and "challenger mới" in c.tags(1)["retired_reason"]
     assert c.tags(2)["git_commit"].endswith("-dirty")  # challenger được phép dirty; cổng chặn ở promote
+
+
+# --- T083: train tuần chỉ thay @challenger khi đã chấm bóng đủ ngày ---------------------------------------------------
+
+
+def _challenger(registered_at: str, **tags) -> rg.RegistryView:
+    t = run_tags("lgbm") | {"registered_at": registered_at} | tags
+    return rg.RegistryView(NAME, True, (rg.VersionInfo("2", "r2", ("challenger",), t),))
+
+
+NEW_DATA = run_tags("lgbm") | {"data_version": "delta:gold.bars_1d@v43"}
+SUNDAY = datetime(2026, 12, 5, 20, 12, tzinfo=UTC)  # 03:12 Chủ nhật 06/12 giờ Việt Nam
+
+
+@pytest.mark.parametrize(
+    ("now", "held"),
+    [
+        (SUNDAY + timedelta(days=7), "mới chấm bóng 7 ngày, cần 21"),
+        (SUNDAY + timedelta(days=14), "mới chấm bóng 14 ngày, cần 21"),
+        (SUNDAY + timedelta(days=21, minutes=-9), None),  # chạy nhanh hơn 9 phút: vẫn là đủ 21 ngày lịch
+        (SUNDAY + timedelta(days=28), None),
+    ],
+)
+def test_hold_theo_ngay_lich(now, held):
+    reason = rg.hold_reason(_challenger(SUNDAY.isoformat()), NEW_DATA, 21, now)
+    assert reason is None if held is None else held in reason
+
+
+def test_hold_khong_co_challenger_thi_dang_ky():
+    empty = rg.RegistryView(NAME, False)
+    champion_only = rg.RegistryView(NAME, True, (rg.VersionInfo("1", "r1", ("champion",), run_tags("lgbm")),))
+    assert rg.hold_reason(empty, NEW_DATA, 21) is None
+    assert rg.hold_reason(champion_only, NEW_DATA, 21) is None
+
+
+def test_hold_khi_train_lai_y_het():
+    late = SUNDAY + timedelta(days=60)
+    same = _challenger(SUNDAY.isoformat())
+    assert "cùng dữ liệu, feature và commit" in rg.hold_reason(same, run_tags("lgbm"), 21, late)
+    dirty = _challenger(SUNDAY.isoformat(), git_commit=SHA + "-dirty")
+    assert rg.hold_reason(dirty, run_tags("lgbm", commit=SHA + "-dirty"), 21, late) is None
 
 
 def test_register_khong_cho_ban_dang_la_champion_nghi(two_runs):
@@ -431,3 +473,48 @@ def test_rollback_that_khong_train_lai(store, capsys):
         main(["registry", "rollback", "--reason", "lần hai"])
     out = capsys.readouterr().out
     assert "@champion" in out and "retired" in out
+
+
+def test_train_tuan_dang_ky_roi_giu_challenger(store, monkeypatch, capsys, tmp_path):
+    """T083, CLI ``train challenger``: lần đầu thành ``@challenger``; lần sau có dữ liệu mới nhưng bản cũ chưa đủ 21
+    ngày thì chỉ ghi run. ``@champion`` không đổi. Mốc chạy với ``log_mlflow=False``."""
+    from vnstock_ml import train
+
+    client, exp = store
+    r_har = _log(exp, "harlog_pool_wls_w250", 1.0)
+    train.main(["registry", "register", "--run", r_har])
+    g = _gate(exp, "harlog_pool_wls_w250", r_har, champion=None, first=True)
+    train.main(["registry", "promote", "--version", "1", "--gate-run", g, "--approval", "dev: test"])
+    calls = []
+    monkeypatch.setattr(train, "run_baselines", lambda cfg, out, **kw: calls.append((out.name, kw)))
+
+    def fake_lgbm(cfg, out, base):
+        run = _log(exp, "lgbm", float(len(calls)))
+        client.set_tag(run, "data_version", f"delta:gold.bars_1d@v{len(calls)}")
+        calls.append((out.name, base.name))
+        return {"run_ids": {"test": run}}
+
+    monkeypatch.setattr(train, "run_lgbm", fake_lgbm)
+
+    def aliases() -> dict[str, str]:
+        return {k: str(v) for k, v in client.get_registered_model(NAME).aliases.items()}
+
+    train.main(["challenger", "--work", str(tmp_path / "w")])
+    assert calls == [("baselines", {"log_mlflow": False}), ("lgbm", "baselines")]
+    assert aliases() == {"champion": "1", "challenger": "2"}
+    train.main(["challenger", "--work", str(tmp_path / "w")])
+    assert aliases() == {"champion": "1", "challenger": "2"}
+    out = capsys.readouterr().out
+    assert "→ đăng ký version 2" in out and "→ giữ challenger cũ: @challenger (version 2) mới chấm bóng 0 ngày" in out
+    decided = {r.data.tags.get("challenger_decision", "") for r in client.search_runs([exp])}
+    assert "đăng ký version 2" in decided and any("mới chấm bóng 0 ngày" in d for d in decided)
+
+
+def test_train_tuan_dung_ngay_khi_mlflow_loi(monkeypatch, tmp_path):
+    """Server lỗi thì dừng trước khi train, không để train vài phút rồi mới biết."""
+    from vnstock_ml import train
+
+    monkeypatch.setattr(rg, "view", lambda *a: (_ for _ in ()).throw(ConnectionError("MLflow tắt")))
+    monkeypatch.setattr(train, "run_baselines", lambda *a, **k: pytest.fail("không được train"))
+    with pytest.raises(ConnectionError):
+        train.run_challenger(train.load_config(), tmp_path)

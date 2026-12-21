@@ -386,7 +386,8 @@ $env:VNSTOCK__ML__TRACKING_URI = "http://127.0.0.1:5000"
 .venv\Scripts\python.exe -m vnstock_ml.predict --no-registry       # phát hành thẳng fallback naive
 ```
 
-Trong stack: `make job J=ml-predict` (compose `ml-predict`, giới hạn 2g theo số đo).
+Trong stack: DAG `vnstock_ml_daily` (mục [DAG](#dag-m5-t083-adr-0013-mục-7-9-11)); chạy tay ở dev: `make job J=ml-predict`.
+Giới hạn 2g theo số đo.
 
 - **Luồng:**
   1. Đọc registry một lần, ghim version của `@champion` / `@challenger`.
@@ -429,7 +430,7 @@ $env:VNSTOCK__ML__TRACKING_URI = "http://127.0.0.1:5000"
 .venv\Scripts\python.exe -m vnstock_ml.predict --feature-date 2026-11-05     # chấm bù một phiên (manifest: backfill)
 ```
 
-Trong stack: `make job J=ml-monitor` (compose `ml-monitor`, giới hạn 2g theo số đo), chạy sau `ml-predict`.
+Trong stack: DAG `vnstock_ml_daily`, sau `predict`; chạy tay ở dev: `make job J=ml-monitor`. Giới hạn 2g theo số đo.
 
 - **Luồng:**
   1. Đọc prediction log `gold.price_predictions` tới ngày cần đo (Delta nếu predict ghi Delta, không thì Parquet).
@@ -465,6 +466,24 @@ Trong stack: `make job J=ml-monitor` (compose `ml-monitor`, giới hạn 2g theo
 
 Test: `test_monitor.py` (C16: PSI đúng). Thiết kế, ngưỡng, số đo:
 [log T082](../../docs/log/2026-12-21-ml-monitor-t082.md).
+
+## DAG (M5: T083, ADR-0013 mục 7, 9, 11)
+
+| DAG | Lịch | Lệnh |
+|---|---|---|
+| `vnstock_ml_daily` | asset `bars_1d` | `vnstock_ml.predict --asof <ngày>` → `vnstock_ml.monitor --asof <ngày>` |
+| `vnstock_ml_training` | 03:00 Chủ nhật (`batch.schedules.ml_training`) | `vnstock_ml.train challenger` |
+
+- **`train challenger`** chạy mốc (không GARCH, không ghi MLflow) → LightGBM walk-forward → đăng ký `@challenger`.
+  Không đụng `@champion`: promote vẫn là `train governance` → PR → `train registry promote`.
+- **Giữ challenger đủ thời gian chấm bóng:** bản hiện tại chưa đủ `ml.registry.challenger_hold_days` (21) ngày, hoặc lần
+  train mới trùng dữ liệu, feature và commit, thì chỉ ghi run. Lý do nằm ở tag `challenger_decision` của run. Muốn thay
+  sớm thì đăng ký tay: `train registry register --run <id>`.
+- **Ngày truyền vào task** là ngày của run `vnstock_batch_daily` đã ghi nến, nên chạy bù sáng hôm sau vẫn đúng phiên.
+- **Bộ feature** hiện do `predict` tự dựng; khi có job Spark `gold.ml_features` (T080) thì thêm một task trước `predict`.
+
+Test: `pipelines/orchestration/tests/test_ml_dags.py`, `test_registry.py`. Thiết kế, số đo:
+[log T083](../../docs/log/2026-12-21-ml-dags-t083.md).
 
 ## Quy ước MLflow (task T006, ADR-0013 mục 4, 6, 8)
 

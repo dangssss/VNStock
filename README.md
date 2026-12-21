@@ -14,7 +14,7 @@ Dữ liệu lấy từ DNSE (WebSocket, REST, Senses).
 | Ingestion | Python collectors → **Kafka 4.3** (KRaft), topic khai báo trong `contracts/topics.yaml` |
 | Speed layer | **Spark 4.2 Structured Streaming** → Delta `silver.tick` + Mongo `serving_rt` + cảnh báo |
 | Batch layer | **HDFS 3.4 + Delta Lake 4.4** (bronze/silver/gold) · Spark batch · DQ + đối soát speed ↔ batch |
-| Orchestration | **Airflow 3.4**: 7 DAG cho cả 4 lớp (DAG ML trở lại ở M5), nối nhau bằng Asset, chặn ngày nghỉ, pool `spark` 1 slot |
+| Orchestration | **Airflow 3.4**: 9 DAG cho cả 4 lớp, nối nhau bằng Asset, chặn ngày nghỉ, pool `spark` 1 slot |
 | Serving | MongoDB 9 · Elasticsearch/Kibana 8.19 · **FastAPI** |
 | ML | **MLflow 3.18** (tracking + registry) · **DVC** (remote dùng chung) |
 | Output | **Streamlit** · Slack (#stock-alerts, #stock-ops) · Kibana (admin) |
@@ -85,11 +85,11 @@ Bản đồ đầy đủ ("cần gì → đọc đâu"): [docs/README.md](docs/R
 Đã có đủ các tầng: ingestion, batch, speed, serving (API + Streamlit + cảnh báo), Kibana và ML (dự báo biến động 5 phiên,
 MLflow `@champion`).
 
-Airflow 3.4 điều phối cả 4 lớp bằng 7 DAG ([pipelines/orchestration](pipelines/orchestration/README.md),
+Airflow 3.4 điều phối cả 4 lớp bằng 9 DAG ([pipelines/orchestration](pipelines/orchestration/README.md),
 vận hành: [runbook Airflow](docs/runbook/airflow.md)):
 - **Ingestion:** REST DNSE hằng ngày. Vòng lặp `rest-ingest` cũ chuyển sang profile `rest-loop`, chỉ dùng khi không có Airflow.
 - **Batch:** bars/market/volatility trong phiên và chốt phiên; quality và đối soát speed ↔ batch (`reconcile`).
-- **Serving:** ML predict theo Asset ngay khi gold được ghi xong — DAG `vnstock_ml_daily` tạm gỡ khi dựng lại khối ML, trở lại ở M5 (ADR-0013).
+- **Serving:** ML predict rồi monitor theo Asset ngay khi `gold.bars_1d` được ghi xong; train lại `@challenger` hằng tuần (ADR-0013).
 - **Speed:** giám sát độ tươi `serving_rt` và lag Kafka mỗi 5 phút trong phiên.
 
 Còn thiếu: trang Dự báo trên Streamlit.

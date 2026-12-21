@@ -40,6 +40,7 @@ services:
       VNSTOCK_HOME: /opt/vnstock
       VNSTOCK_ENV: ${VNSTOCK_ENV:-dev}
       VNSTOCK_DOCKER_NETWORK: ${COMPOSE_PROJECT_NAME:-vnstock}_default
+      VNSTOCK_ML_VOLUME: ${COMPOSE_PROJECT_NAME:-vnstock}_ml-state   # manifest predict → monitor; Docker tự tạo ở lần chạy đầu
       MONGO_URI: mongodb://${MONGO_ROOT_USER:-root}:${MONGO_ROOT_PASSWORD}@mongo:27017/?authSource=admin
       PYTHONPATH: /opt/airflow/dags                   # vnstock_common_tasks.py (helper dùng chung)
       SPARK_MASTER: ${SPARK_MASTER:-local[2]}         # prod: spark://spark-master:7077

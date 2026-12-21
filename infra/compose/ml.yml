@@ -38,7 +38,8 @@ services:
     depends_on:
       postgres: {condition: service_healthy, required: false}   # chỉ khi backend Postgres
 
-  # ml-train: M3 (walk-forward + mốc naive/EWMA/HAR/GARCH + sanity → MLflow). ml-predict: có lại ở M5 (ADR-0013).
+  # ml-train: M3 (walk-forward + mốc naive/EWMA/HAR/GARCH + sanity → MLflow). Prod chạy predict, monitor và train tuần
+  # bằng DAG vnstock_ml_daily, vnstock_ml_training (cùng image, cùng trần RAM; test_ml_dags.py so hai bên).
   # Code mới chỉ vào image khi build lại: make build S=ml-train rồi make job J=ml-train.
   ml-train:                       # chạy: make job J=ml-train — bảng kết quả ra data/processed/ml_baselines
     <<: &ml-job
