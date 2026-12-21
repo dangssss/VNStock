@@ -19,6 +19,7 @@ Tra theo triệu chứng. Khi gặp lỗi mới đã có cách sửa, thêm mộ
 |---|---|---|
 | Producer/consumer báo topic không tồn tại | Kafka tắt auto-create topic | `make topics` (staging: `make stg-up` tự chạy) |
 | Bản ghi biến mất khỏi luồng | Không khớp contract, đã vào dead-letter | Xem topic `ops.deadletter.v1` (trường `error`) |
+| Trang Tin tức: "Dịch vụ dữ liệu tạm thời chưa sẵn sàng" | API trả `503`: không kết nối được Elasticsearch | `docker compose ps elasticsearch`, bật lại ES (hoặc `make mem` nếu bị kill vì RAM). Index chưa có tin thì trang chỉ trống, không lỗi |
 | Nến 1D của hôm nay chưa có trong phiên | API 1D của DNSE chưa trả nến ngày đang giao dịch ([log](../log/2026-11-30-dnse-observations.md)) | Đợi snapshot chốt phiên sau 15:05 |
 
 ## Airflow

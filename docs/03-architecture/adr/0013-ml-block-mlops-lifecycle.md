@@ -131,7 +131,7 @@ Chỉ cảnh báo khi drift đi kèm hiệu năng xấu đi, không cảnh báo 
 
 **10. Nối ML với speed layer: cảnh báo vượt dải dự báo.** Alert engine nạp `serving_batch.predictions` (bản
 `champion`) vào bộ nhớ mỗi 10 phút, giống cách đang nạp KL trung bình 20 phiên từ `market_snapshot`. Trong phiên, khi
-`|giá khớp / tham chiếu − 1| > k · sigma_1d` (k mặc định 2, khai trong luật) thì bắn `ml_signal`. Luật này thay
+`|giá khớp / tham chiếu − 1| > k · sigma_1d` (k mặc định 2, khai trong luật) thì bắn `ml_signal`. Luật này (`ml_band_breach`) thay
 `ml_high_volatility` (ngưỡng 0,8 đang không bao giờ kích hoạt). Đây là chỗ ML chạm realtime trên sơ đồ Lambda mà chưa
 cần online feature store: Mongo đóng vai kho phục vụ, contract đóng vai feature registry.
 
@@ -157,10 +157,12 @@ cần online feature store: Mongo đóng vai kho phục vụ, contract đóng va
 
 ## Hệ quả
 
-- **Contract (PR riêng, cần consumer duyệt):** thêm `gold.ml_features`, `gold.ml_monitoring`; `gold.price_predictions`
-  1.1.0 (field mới, optional; sửa `write_mode: append` → `merge` cho khớp code); luật `ml_high_volatility` → luật vượt
-  dải `k · sigma_1d`; alert engine thêm xử lý `ml_signal` (DE-3); đưa nến chỉ số (VNINDEX…) vào gold, vì `gold.bars_1d`
-  chỉ giữ cổ phiếu.
+- **Contract (PR riêng, cần consumer duyệt):** *đã làm ở #57 (20/12/2026)*: thêm `gold.ml_features` 1.0.0,
+  `gold.ml_monitoring` 1.0.0; `gold.price_predictions` 1.1.0 (field mới, optional; `write_mode: append` → `merge`;
+  upstream chỉ còn `gold.ml_features`); OpenAPI 1.2.0 (`/predictions` thêm tham số `model_alias` và các field mới); luật
+  `ml_high_volatility` → luật vượt dải `ml_band_breach` (k = 2, `enabled: false`), luật cảnh báo 1.2.0. **Còn lại:**
+  API lọc bản `champion`/`fallback` khi không truyền `model_alias`; alert engine thêm xử lý `ml_signal` (DE-3, T085);
+  đưa nến chỉ số (VNINDEX…) vào gold, vì `gold.bars_1d` chỉ giữ cổ phiếu.
 - **Tài liệu:** problem framing §5 đổi KPI sang QLIKE (MAE báo cáo kèm); runbook `staging-demo` và `staging-access`
   đang nhắc metric cũ `mae`, `fold_mae`, model `hgb` → sửa theo tên metric mới khi có predict (M5).
 - **Orchestration:** `vnstock_ml_daily` thành features → predict → monitor; thêm `vnstock_ml_training` (tuần);

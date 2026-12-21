@@ -27,8 +27,8 @@
 **Môi trường & nhánh** (ADR-0012): dev, staging và prod tách hẳn config, secret, dữ liệu và image. Chi tiết ở
 [guide môi trường](../guide/environments.md).
 
-- `staging` **không nhận commit hay PR trực tiếp**. Nhánh chỉ fast-forward tới `main` đã qua CI, bằng `make stg-release`
-  (không force push). Khi chốt bản bảo vệ đồ án thì gắn tag `demo-YYYYMMDD`. Lỗi phát hiện lúc demo được sửa bằng PR vào
+- `staging` **không nhận commit hay PR trực tiếp**. Nhánh chỉ fast-forward theo `main` đã qua CI, bằng `make stg-release`
+  (không force push; mỗi lần là một commit release = main bỏ `docs`, `notebooks`, `poc`). Khi chốt bản bảo vệ đồ án thì gắn tag `demo-YYYYMMDD`. Lỗi phát hiện lúc demo được sửa bằng PR vào
   `main`, rồi release lại.
 - Không có nhánh `prod`: prod chạy từ `main`. Khi cần đóng băng, dùng tag `vMAJOR.MINOR.PATCH`.
 

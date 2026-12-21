@@ -158,6 +158,8 @@ STG := $(COMPOSE) -p $(STG_PROJECT) --env-file .env --env-file $(STG_ENV)
 STG_PROFILES ?= bus store lake speed serving ml staging
 STG_ALL := --profile all --profile staging --profile staging-tunnel --profile staging-quick
 STG_WT ?= $(abspath $(CURDIR)/../$(notdir $(CURDIR))-staging)
+# thư mục chỉ dùng khi phát triển, không đưa lên nhánh staging (ADR-0012)
+STG_EXCLUDE ?= docs notebooks poc
 .PHONY: stop-main stop-stg stg-worktree stg-release stg-snapshot stg-check stg-init stg-up stg-tunnel stg-tunnel-off \
         stg-quick stg-quick-off \
         stg-down stg-reset stg-ps stg-logs stg-mem
@@ -178,12 +180,9 @@ stg-worktree: ## (máy dev, 1 lần) worktree nhánh staging ở ../<repo>-stagi
 	  [ -e "$(STG_WT)/$$f" ] || ln -s "$(CURDIR)/$$f" "$(STG_WT)/$$f"; done
 	@git -C "$(STG_WT)" status -sb | head -1; echo "→ cd $(STG_WT) && make stg-init && make stg-up"
 
-stg-release: ## Đưa staging lên đúng origin/main (fast-forward, không bao giờ force) [TAG=demo-YYYYMMDD]
-	git fetch -q origin
-	git push origin origin/main:refs/heads/staging
-	@if [ -n "$(TAG)" ]; then git tag -a $(TAG) origin/main -m "Bản demo $(TAG)" && git push origin $(TAG); fi
+stg-release: ## staging = origin/main bỏ STG_EXCLUDE: docs, notebooks, poc (commit release, fast-forward, không force) [TAG=demo-YYYYMMDD]
+	@STG_EXCLUDE="$(STG_EXCLUDE)" bash infra/scripts/stg-release.sh $(TAG)
 	@[ ! -d "$(STG_WT)" ] || git -C "$(STG_WT)" pull -q --ff-only origin staging
-	@git log -1 --format='staging = %h %s' origin/main
 
 stg-snapshot: stop-stg ## (máy dev, project vnstock có lake) chụp bars_1d 4 năm + sector_map + 1 phiên tick → data/staging
 	@mkdir -p $(STG_DIR)

@@ -98,7 +98,7 @@ Chạy trong worktree `../<repo>-staging`, trừ các lệnh ghi "thư mục dev
 
 | Lệnh | Làm gì | Ghi chú |
 |---|---|---|
-| `make stg-release [TAG=demo-YYYYMMDD]` | Đưa nhánh `staging` lên đúng `origin/main`, có thể gắn tag | 🔒 thư mục dev · ⚠ đẩy nhánh lên GitHub |
+| `make stg-release [TAG=demo-YYYYMMDD]` | Đưa nhánh `staging` lên `origin/main` bỏ `STG_EXCLUDE` (`docs notebooks poc`) bằng một commit release fast-forward, có thể gắn tag | 🔒 thư mục dev · ⚠ đẩy nhánh lên GitHub |
 | `make stg-worktree` | Tạo worktree `../<repo>-staging` | 🔒 thư mục dev, một lần |
 | `make stg-snapshot` | Chụp dữ liệu lake → `data/staging` | 🔒 thư mục dev (project `vnstock` có lake) |
 | `make stg-init` | Nạp Mongo + lake staging (train + predict bỏ tới M5, ADR-0013) | Lần đầu, ~1 phút |

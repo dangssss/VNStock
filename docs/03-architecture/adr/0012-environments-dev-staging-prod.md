@@ -18,6 +18,10 @@
    - `prod`: máy chủ chung, `.env` của máy chủ, project `vnstock`, `make up-all`.
 2. **Nhánh:** `main` (trunk, GitHub Flow như cũ) và `staging`. `staging` chỉ được *fast-forward* tới `origin/main`
    bằng `make stg-release`; không commit, không PR, không force push. Chốt bản bảo vệ thì gắn tag `demo-YYYYMMDD`.
+   *Sửa đổi 21/12/2026:* staging không chứa thư mục chỉ dùng khi phát triển (`STG_EXCLUDE` = `docs notebooks poc`).
+   `stg-release` tạo một **commit release** có cây = cây của `origin/main` trừ các thư mục đó, cha duy nhất là
+   `origin/staging` (nhánh bắt buộc lịch sử tuyến tính), nên push vẫn là fast-forward. SHA main ghi ở trailer
+   `Main-Commit:`. Không ai commit tay vào staging; cây không đổi thì lệnh không tạo commit mới.
    Không có nhánh `prod`: prod chạy từ `main`, đóng băng bằng tag `vX.Y.Z`.
 3. **Worktree:** bản staging chạy trong `git worktree` `../<repo>-staging` (`make stg-worktree`), dùng chung
    `.env*` và `data/{staging,seed}` với thư mục dev qua symlink. Dev và staging có code riêng, dùng chung một bản secret
@@ -36,4 +40,6 @@
 - Đổi tên: `.env.demo` → `.env.staging`, `make demo-*` → `make stg-*`, `configs/env/team.yaml` → `prod.yaml`,
   `infra/compose/demo.yml` → `staging.yml`, `vnstock_batch.demo` → `vnstock_batch.staging`. Volume project
   `vnstock-demo` cũ không dùng nữa; `make stg-init` tạo lại dữ liệu staging (~2 phút).
+- Từ 21/12/2026, worktree staging không có `docs/`, `notebooks/`, `poc/` (−27 MB, −133 file): đọc runbook trên `main`
+  (GitHub hoặc thư mục dev). Tag `demo-*` gắn lên commit release.
 - Quy ước chi tiết: [guide môi trường](../../guide/environments.md) và [runbook demo](../../runbook/staging-demo.md).

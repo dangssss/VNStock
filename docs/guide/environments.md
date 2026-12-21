@@ -18,8 +18,11 @@ Có ba phiên bản làm việc (ADR-0012). Mỗi bản tách hẳn config, secr
 
 ## Nhánh `staging`
 
-- `staging` chỉ di chuyển bằng **fast-forward** tới `origin/main`, thông qua `make stg-release`. Không commit, không mở PR
-  vào nó, không force push. GitHub bảo vệ nhánh này (cấm force push, cấm xoá, kể cả với admin).
+- `staging` chỉ di chuyển bằng **fast-forward**, thông qua `make stg-release`. Không commit, không mở PR vào nó, không
+  force push. GitHub bảo vệ nhánh này (cấm force push, cấm xoá, kể cả với admin).
+- Mỗi lần release là một commit `release: staging = main@<sha>` có nội dung đúng bằng `origin/main` **trừ các thư mục chỉ
+  dùng khi phát triển** (`STG_EXCLUDE`, mặc định `docs notebooks poc`), cha là staging cũ (lịch sử tuyến tính), SHA
+  main ở trailer `Main-Commit:`. Tài liệu và runbook đọc trên `main`.
 - Lỗi phát hiện lúc demo được sửa bằng một PR vào `main`, rồi chạy `make stg-release` lại.
 - Chốt bản bảo vệ đồ án bằng tag: `make stg-release TAG=demo-YYYYMMDD`.
 - Không có nhánh `prod`: prod chạy từ `main`.
@@ -29,7 +32,7 @@ Có ba phiên bản làm việc (ADR-0012). Mỗi bản tách hẳn config, secr
 Bản staging chạy trong thư mục riêng `../<repo>-staging`, nên thư mục dev không phải đổi nhánh:
 
 ```bash
-make stg-release [TAG=demo-YYYYMMDD]   # (thư mục dev) staging = origin/main
+make stg-release [TAG=demo-YYYYMMDD]   # (thư mục dev) staging = origin/main bỏ docs, notebooks, poc
 make stg-worktree                       # (thư mục dev, 1 lần) tạo ../<repo>-staging
 ```
 
