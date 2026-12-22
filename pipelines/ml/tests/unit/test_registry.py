@@ -370,6 +370,57 @@ def test_rollback_can_ly_do(two_runs):
         rg.rollback(with_champion(two_runs), NAME, " ")
 
 
+# --- cho nghỉ version khi đổi bộ feature (T080) -------------------------------------------------------------------
+
+NEW_FSV = "v1-4c9e186d"
+
+
+def test_retire_stale_bo_moi_alias_cua_bo_feature_cu(two_runs):
+    c = with_champion(two_runs)
+    c.calls.clear()
+    assert rg.retire_stale(c, NAME, NEW_FSV, "đăng ký lại trên bộ mới") == ("1", "2")
+    assert c.aliases() == {}
+    for v in ("1", "2"):
+        assert c.tags(v)["status"] == "retired" and "retired_at" in c.tags(v)
+        assert c.tags(v)["retired_reason"] == f"feature_set_version {FSV} ≠ {NEW_FSV}: đăng ký lại trên bộ mới"
+    # ghi tag trước, bỏ alias sau (bị ngắt giữa chừng thì không còn alias trỏ vào bản chưa ghi lý do)
+    first_del = next(i for i, x in enumerate(c.calls) if x[0] == "del_alias")
+    assert all(x[0] == "tag" for x in c.calls[:first_del])
+    assert c.tags(1)["approval"]  # bản ghi duyệt cũ còn nguyên
+
+
+def test_retire_stale_khong_dong_version_cung_bo_feature(two_runs):
+    c = with_champion(two_runs)
+    before = (c.aliases(), {v: dict(c.tags(v)) for v in ("1", "2")})
+    assert rg.retire_stale(c, NAME, FSV, "không có gì để làm") == ()
+    assert (c.aliases(), {v: dict(c.tags(v)) for v in ("1", "2")}) == before
+
+
+def test_retire_stale_bi_ngat_chay_lai_bo_not_alias(two_runs):
+    c = with_champion(two_runs)
+    rg._retire(c, NAME, "1", "đã ghi trước khi bị ngắt")
+    assert rg.retire_stale(c, NAME, NEW_FSV, "chạy lại") == ("1", "2")
+    assert c.aliases() == {}
+    assert c.tags(1)["retired_reason"] == "đã ghi trước khi bị ngắt"  # không ghi đè lý do đã có
+    assert rg.retire_stale(c, NAME, NEW_FSV, "lần ba") == ()
+
+
+def test_retire_stale_can_ly_do(two_runs):
+    with pytest.raises(RegistryError, match="thiếu lý do"):
+        rg.retire_stale(with_champion(two_runs), NAME, NEW_FSV, "  ")
+
+
+def test_sau_retire_stale_har_moi_di_lai_luong_champion_dau_tien(two_runs):
+    c = with_champion(two_runs)
+    rg.retire_stale(c, NAME, NEW_FSV, "đổi bộ feature")
+    c.runs["r3"] = run_tags("harlog_pool_wls_w250") | {"feature_set_version": NEW_FSV}
+    c.logged["r3"] = 1
+    assert rg.register(c, NAME, "r3") == rg.RegisterResult("3", True, ())
+    res = rg.promote(c, NAME, "3", gate("r3", "harlog_pool_wls_w250", first=True), "dev: ghi chú", strict=False)
+    assert res == rg.PromoteResult("3", None, ())
+    assert c.aliases() == {"champion": "3"}  # không có @previous trỏ về bản không chấm được
+
+
 # --- đọc cổng, in bảng --------------------------------------------------------------------------------------------
 
 

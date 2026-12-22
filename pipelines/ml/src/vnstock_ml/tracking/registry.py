@@ -5,6 +5,7 @@ Vòng đời một version (log T072 mục 1.2):
     register  → version mới giữ @challenger, status = candidate
     promote   → @champion; champion cũ → @previous; @previous cũ → retired      (chỉ khi run cổng cho qua)
     rollback  → @champion về bản @previous; xoá @previous; bản bị hạ → retired  (không train lại)
+    retire-stale → version mang feature_set_version cũ: bỏ mọi alias, retired  (sau khi đổi bộ feature, T080)
 
 - Version bất biến (notebook MLOps §45). Rollback chỉ dời alias; artifact của bản cũ còn nguyên trong store.
 - MLflow không có giao dịch nhiều bước, nên thứ tự ghi phải chịu được ngắt giữa chừng:
@@ -351,6 +352,35 @@ def rollback(client, name: str, reason: str) -> RollbackResult:
     if champ is not None:
         _retire(client, name, champ.version, f"rollback: {reason.strip()}")
     return RollbackResult(prev.version, champ.version if champ else None, False)
+
+
+# --- đổi bộ feature ---------------------------------------------------------------------------------------------------
+
+
+def retire_stale(client, name: str, fsv: str, reason: str) -> tuple[str, ...]:
+    """Cho nghỉ mọi version có ``feature_set_version`` khác ``fsv``: bỏ alias, ``status = retired`` (log T080 mục 2.9).
+
+    - Vì sao cần: đổi mã bộ feature thì predict loại mọi version cũ (``check_fsv``, T081), nên version cũ không chấm
+      được nữa dù còn giữ alias. Cổng của HAR-log chỉ chạy ở chế độ champion đầu tiên, và chế độ đó đòi registry chưa có
+      ``@champion`` (``policy.evaluate``, :func:`promote_problems`). Lệnh này đưa registry về trạng thái đó, có ghi vết.
+    - Không xoá version: artifact, run nguồn và bản ghi duyệt cũ còn nguyên (notebook MLOps §45).
+    - Ghi tag trước, bỏ alias sau. Bị ngắt giữa chừng thì chạy lại: version cũ đã ``retired`` mà còn alias vẫn được
+      xử lý tiếp.
+    """
+    if not reason.strip():
+        raise RegistryError("thiếu lý do cho nghỉ version")
+    reg = view(client, name)
+    stale = [
+        v for v in reg.versions
+        if v.tags.get("feature_set_version") != fsv and (v.status != "retired" or v.aliases)
+    ]  # fmt: skip
+    for v in stale:
+        if v.status != "retired":
+            old = v.tags.get("feature_set_version", "–")
+            _retire(client, name, v.version, f"feature_set_version {old} ≠ {fsv}: {reason.strip()}")
+        for alias in v.aliases:
+            client.delete_registered_model_alias(name, alias)
+    return tuple(v.version for v in stale)
 
 
 # --- in ---------------------------------------------------------------------------------------------------------------

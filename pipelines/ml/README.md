@@ -378,6 +378,7 @@ $env:VNSTOCK__ML__TRACKING_URI = "http://127.0.0.1:5000"
 .venv\Scripts\python.exe -m vnstock_ml.train registry register --run <run ứng viên>
 .venv\Scripts\python.exe -m vnstock_ml.train registry promote --version <v> --gate-run <run cổng> --approval "<URL PR>"
 .venv\Scripts\python.exe -m vnstock_ml.train registry rollback --reason "<lý do>"
+.venv\Scripts\python.exe -m vnstock_ml.train registry retire-stale --reason "<lý do>"   # sau khi đổi bộ feature
 ```
 
 - `register`: version mới trỏ tới model đã log của run (`models:/m-…`), không copy, không train lại. Version mới nhận
@@ -386,6 +387,10 @@ $env:VNSTOCK__ML__TRACKING_URI = "http://127.0.0.1:5000"
   duyệt. Champion cũ thành `@previous`; `@previous` cũ thành `retired`.
 - `rollback`: `@champion` quay về `@previous`, bản bị hạ thành `retired` kèm lý do. Không train lại, không thêm run.
   Chưa có `@previous` (champion đầu tiên) thì từ chối: predict dùng fallback naive `vol_20` (ADR-0013 mục 7).
+- `retire-stale` (T080): mọi version có `feature_set_version` khác bộ hiện tại thành `retired` và mất alias. Từ lúc đổi
+  bộ feature, predict đã loại các version này (`check_fsv`), nên lệnh không làm mất bản đang chấm. Registry về trạng thái
+  chưa có champion, nên HAR-log đi lại cổng ở chế độ champion đầu tiên. Version không bị xoá; artifact và bản ghi
+  duyệt cũ còn nguyên.
 - `ml.registry.strict_promote`: `true` ở registry dùng chung (`--approval` phải là URL PR GitHub, run cổng phải trên
   commit sạch); `false` ở dev (ghi chú tự do, run cổng được `-dirty`).
 - Bản ghi duyệt nằm trên tag của version: `approval`, `gate_run_id`, `gate_git_commit`, `promoted_at`, `demoted_at`,

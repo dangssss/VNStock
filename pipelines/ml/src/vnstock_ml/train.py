@@ -1867,8 +1867,8 @@ def run_registry(
     """T072: một bước của Model Registry (log T072 mục 1.2) rồi in trạng thái registry.
 
     ``action``: ``show`` | ``register`` (``run_id``) | ``promote`` (``version``, ``gate_run``, ``approval``) |
-    ``rollback`` (``reason``). Điều kiện không đạt → :class:`~vnstock_ml.tracking.registry.RegistryError`, registry
-    không đổi.
+    ``rollback`` (``reason``) | ``retire-stale`` (``reason``; T080). Điều kiện không đạt →
+    :class:`~vnstock_ml.tracking.registry.RegistryError`, registry không đổi.
     """
     import mlflow
 
@@ -1885,6 +1885,8 @@ def run_registry(
         result = rg.promote(client, name, str(version), gate, approval, strict=cfg.strict_promote)
     elif action == "rollback":
         result = rg.rollback(client, name, reason)
+    elif action == "retire-stale":
+        result = {"retired": rg.retire_stale(client, name, feature_set_version(), reason), "fsv": feature_set_version()}
     elif action != "show":
         raise ValueError(f"action không hợp lệ: {action!r}")
     reg = rg.view(client, name)
@@ -2256,6 +2258,8 @@ def main(argv: list[str] | None = None) -> None:
     r2.add_argument("--approval", required=True, help="URL PR duyệt promote (dev: ghi chú, xem ml.registry)")
     r3 = ra.add_parser("rollback", parents=[common], help="@champion về @previous, không train lại")
     r3.add_argument("--reason", required=True)
+    r4 = ra.add_parser("retire-stale", parents=[common], help="T080: cho nghỉ version mang feature_set_version cũ")
+    r4.add_argument("--reason", required=True)
     a = ap.parse_args(argv)
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
     cfg = load_config()
