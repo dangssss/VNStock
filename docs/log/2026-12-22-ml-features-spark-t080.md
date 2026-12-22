@@ -399,6 +399,53 @@ Bảng `v1-4c9e186d` (version 1) so với pandas, toàn bộ 4.171.792 dòng, 1.
   | champion | 1 → 3 | 235/235 | 2,4e-12 | 2,6e-13 | 1,000000 |
   | challenger | 2 → 4 | 235/235 | 5,6 % | 1,4 % | 0,9948 |
 
+### 2.10 Image mới, predict trong container, và RAM khi đọc bảng (23/12/2026)
+
+**Build image.** `vnstock/spark:dev` từ commit `ce491bd` (67 s), `vnstock/ml:dev` từ `29a5b6d` (31 s). Wheel Python lấy
+từ cache; lớp jar Delta và Kafka tải lại từ Maven Central, nặng 102 MB. Image spark mới, không mount code, chạy
+`job self-check` đạt: 25,6 s, lệch lớn nhất 8,9e-16, không ô NaN nào khác chỗ.
+
+**Predict trong container so với trên máy DS (kỳ vọng 7).** Cùng `--asof 2026-12-10`, cùng bảng
+`delta:gold.ml_features@v2`, cùng registry (v3 `@champion`, v4 `@challenger`), 235 mã mỗi alias.
+
+| Alias | Mã trùng từng bit | Lệch tương đối lớn nhất | Ở T083 (feature tính riêng từng máy) |
+|---|---|---|---|
+| challenger (LightGBM) | **235/235** | 0 | 233/235, hai mã MST và VHM lệch tới 7e-5 |
+| champion (HAR-log) | 233/235 | 1,1e-16 | 3e-13 |
+
+- Kết luận: chỗ lệch của T083 đúng là do feature. Hai bên đọc chung một bảng thì cây đi cùng nhánh. Hai mã còn khác ở HAR
+  lệch 1 bit cuối, từ `log`/`exp` của hai hệ điều hành.
+
+**Lỗi tìm thấy khi đo RAM.** Đọc bảng bằng `DeltaTable.to_pandas` đẩy predict và monitor tới sát trần 2 GB, dù không OOM
+trong lần thử. Mục 2.5 chỉ đo thời gian trên máy DS nên không thấy.
+
+- Nguyên nhân: job Spark ghi một file, ba row group tới 1,7 triệu dòng, sắp theo mã. Lọc theo ngày không bỏ được row
+  group nào, nên phải giải nén cả 4,17 triệu dòng để lấy 1,05 triệu. Thêm vào đó là chuỗi `source_data_version` lặp ở mọi
+  dòng, và một lần chép sâu cả bảng.
+- Sửa ở phía đọc (`store._read_rows`): đọc từng lô 65.536 dòng và lọc ngay, gom hai cột phiên bản thành một giá trị, bỏ
+  lần chép sâu. Bộ đệm đọc 1 MiB mỗi cột; để mặc định 8 KiB thì đọc mất 19,5 s.
+- Vì sao không nâng trần: lỗi nằm ở cách đọc, và nâng trần thì lần dữ liệu lớn lên lại chạm.
+
+| Task (container) | Trước T080 (log T083) | `to_pandas` | Đọc theo lô | Trần |
+|---|---|---|---|---|
+| predict | 1.189 MiB | 1.954 MiB | **1.278 MiB** | 2.048 |
+| monitor | 1.243 MiB | 1.991 MiB | **1.282 MiB** | 2.048 |
+| riêng bước đọc bảng | – | 1.814 MiB; 5,8 s | 1.199 MiB; 4,4 s | – |
+| `train challenger` | 3.471 MiB | chưa đo | 3.063 MiB; 329 s | 4.096 |
+
+  Cột "Trước T080" là đỉnh cgroup, hai cột sau là đỉnh `anon`.
+
+- Nội dung không đổi: khung đọc ra cùng hash trên 1.050.882 dòng, cùng kiểu cột. Dự báo sau khi sửa so với máy DS vẫn như
+  bảng ở trên.
+- `train challenger` chạy trọn trong container với một MLflow tạm, nên registry dev không đổi.
+- Test: thêm 3 test cho hàm đọc. Cả bộ 431 đạt, 1 bỏ qua.
+
+**Chưa làm được: chạy trọn `job build --asof` trên image spark mới.** Job bị dừng tay ở giây 116, vì ổ C của máy DS còn
+846 MB. Máy đang chạy việc khác nên bộ nhớ ảo của Windows nới tới 40 GB. Bảng không bị ảnh hưởng: vẫn ở version 2, vì
+Delta chỉ commit khi ghi xong; thư mục bảng không có file nào mới hơn 22/12. Lệnh `job build` đã chạy trọn ba lần hôm
+22/12 bằng cách mount code vào image cũ (mục 2.2; hai lần sau đúng bộ `v1-4c9e186d`), nhưng cả ba lần đều không có
+`--asof`. Phần còn chưa có bằng chứng là image mới chạy trọn dữ liệu thật, và nhánh kiểm độ tươi của `--asof`.
+
 ## 3. Kỳ vọng và việc còn lại
 
 | # | Kỳ vọng | Kết quả |
@@ -409,12 +456,13 @@ Bảng `v1-4c9e186d` (version 1) so với pandas, toàn bộ 4.171.792 dòng, 1.
 | 4 | QLIKE LightGBM 0,583 ± 0,002 | **Đạt**: 0,583339 (mục 2.8) |
 | 5 | HAR: hệ số và QLIKE lệch ≤ 1e-12 | QLIKE **đạt** (2,1e-14). Hệ số **vượt**: 5,6e-12. Mức đặt trước quên hệ số khuếch đại cond(X'X) = 4,45e3; cận trên ~1e-10 (mục 2.9) |
 | 6 | Job < 5 phút, RAM < 4 GB | **Đạt**: 135–146 s, `anon` đỉnh 2.878 MiB (mục 2.2) |
-| 7 | Predict máy DS và container trùng nhau | **Chưa chạy.** Cần model đăng ký lại và image đã build lại |
+| 7 | Predict máy DS và container trùng nhau | **Đạt** (mục 2.10): LightGBM trùng từng bit 235/235 mã; HAR lệch ≤ 1,1e-16 ở 2 mã |
 
 Việc còn lại, theo thứ tự:
 
 1. ~~Commit code T080~~: xong, `02ac262` và `639c89d` (chưa push).
 2. ~~Chạy bộ chính thức, đăng ký lại~~: xong (mục 2.9). Registry dev: v3 `@champion` HAR-log, v4 `@challenger`
    LightGBM, cả hai trên bộ feature `v1-4c9e186d`.
-3. Build lại image `vnstock/spark` và `vnstock/ml`, để DAG chạy code mới. Bước này tải jar Delta/Kafka từ Maven.
-4. Kỳ vọng 7: predict trong container so với trên máy DS.
+3. ~~Build lại image `vnstock/spark` và `vnstock/ml`~~: xong (mục 2.10).
+4. ~~Kỳ vọng 7~~: đạt. Phép đo RAM đi kèm tìm ra lỗi đọc bảng, đã sửa ở `29a5b6d`.
+5. Chạy trọn `job build --asof <phiên>` trên image spark mới, khi máy DS có chỗ trống ở ổ C.
