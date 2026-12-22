@@ -507,7 +507,9 @@ Test: `test_monitor.py` (C16: PSI đúng). Thiết kế, ngưỡng, số đo:
   train mới trùng dữ liệu, feature và commit, thì chỉ ghi run. Lý do nằm ở tag `challenger_decision` của run. Muốn thay
   sớm thì đăng ký tay: `train registry register --run <id>`.
 - **Ngày truyền vào task** là ngày của run `vnstock_batch_daily` đã ghi nến, nên chạy bù sáng hôm sau vẫn đúng phiên.
-- **Bộ feature** hiện do `predict` tự dựng; khi có job Spark `gold.ml_features` (T080) thì thêm một task trước `predict`.
+- **Bộ feature** do task `ml_features` (job Spark, T080) ghi vào `gold.ml_features` trước `predict` và trước
+  `train_challenger`; predict, monitor, train chỉ đọc bảng. Đọc theo lô nhỏ, nên predict và monitor giữ được trần 2 GB
+  (anon đỉnh 1.278 và 1.282 MiB, [log T080](../../docs/log/2026-12-22-ml-features-spark-t080.md) mục 2.10).
 
 Test: `pipelines/orchestration/tests/test_ml_dags.py`, `test_registry.py`. Thiết kế, số đo:
 [log T083](../../docs/log/2026-12-21-ml-dags-t083.md).

@@ -22,7 +22,15 @@ from vnstock_ml.data import CheckedBars, Snapshot
 from vnstock_ml.data.quality import clean_bars
 from vnstock_ml.features import FEATURES_V1, add_universe, build_features, build_grid, feature_set_version, job
 from vnstock_ml.features.grid import positions, roll
-from vnstock_ml.features.store import FeatureTableError, compare, frame_from_table, from_bars, read_table
+from vnstock_ml.features.store import (
+    TABLE_COLUMNS,
+    FeatureTableError,
+    _read_rows,
+    compare,
+    frame_from_table,
+    from_bars,
+    read_table,
+)
 
 FSV = feature_set_version()
 DV = "sha256:" + "d" * 64
@@ -179,6 +187,49 @@ def test_doc_qua_delta_loc_partition_va_ngay(checked, cfg, rows, tmp_path):
     read_table(c, {}, asof=last)  # đủ tươi
     with pytest.raises(FeatureTableError, match="trễ"):
         read_table(c, {}, asof=date(last.year + 1, 1, 15))
+
+
+def test_doc_tung_lo_trung_to_pandas_khi_bang_nhieu_file(checked, cfg, rows, tmp_path):
+    """Đọc từng lô (log T080 mục 2.10) phải ra đúng những dòng ``DeltaTable.to_pandas`` trả về, kể cả khi mỗi file có
+    từ điển mã riêng; ``computed_at`` lấy lớn nhất trên mọi file."""
+    from deltalake import DeltaTable, write_deltalake
+
+    uri = str(tmp_path / "t")
+    syms = sorted(rows["symbol"].unique())
+    late = pd.Timestamp("2027-01-01T00:00:00Z")
+    for i, s in enumerate(reversed(syms)):  # một file mỗi mã
+        part = rows[rows["symbol"] == s]
+        if i == 0:
+            part = part.assign(computed_at=late)
+        write_deltalake(uri, part, partition_by=["feature_set_version"], mode="append")
+    dt = DeltaTable(uri)
+    lo, hi = checked.calendar.sessions[40].date(), checked.calendar.sessions[120].date()
+    got, versions, computed = _read_rows(dt, FSV, lo, hi)
+    assert versions == [DV] and computed == late
+    want = dt.to_pandas()
+    want = want[want["trade_date"].between(lo, hi)]
+    keys = ["symbol", "trade_date"]
+    cols = [c for c in TABLE_COLUMNS if c not in ("source_data_version", "computed_at")]
+    assert list(got.columns) == cols and got["symbol"].nunique() == len(set(want["symbol"]))
+    a = got.assign(symbol=got["symbol"].astype(str)).sort_values(keys).reset_index(drop=True)
+    b = want[cols].assign(symbol=want["symbol"].astype(str)).sort_values(keys).reset_index(drop=True)
+    pd.testing.assert_frame_equal(a, b, check_exact=True, check_dtype=False)
+
+
+def test_bang_tron_nhieu_ban_nen_thi_tu_choi(cfg, rows, tmp_path):
+    from deltalake import write_deltalake
+
+    half = rows["symbol"] == rows["symbol"].iloc[0]
+    mixed = rows.assign(source_data_version=np.where(half, DV, "sha256:" + "f" * 64))
+    write_deltalake(str(tmp_path / "t"), mixed, partition_by=["feature_set_version"])
+    with pytest.raises(FeatureTableError, match="trộn nhiều bản nến"):
+        read_table(replace(cfg, features=replace(cfg.features, path=tmp_path / "t")), {})
+
+
+def test_frame_from_table_khong_sua_du_lieu_cua_nguoi_goi(cfg, rows):
+    before = rows.copy(deep=True)
+    frame_from_table(rows, cfg, training=False)
+    pd.testing.assert_frame_equal(rows, before, check_exact=True)
 
 
 def test_bang_chua_co_hoac_thieu_partition(cfg, rows, tmp_path):

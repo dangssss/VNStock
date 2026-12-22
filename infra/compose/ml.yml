@@ -72,17 +72,17 @@ services:
     <<: *ml-job
     command: ["python", "-m", "vnstock_ml.predict"]
     deploy:
-      # đo 21/12/2026 trên host (dnse_crawl, cửa sổ 1.100 ngày = 741 phiên, lưới 1,04 triệu ô): RSS đỉnh 1,13 GiB
-      # (DQ gate và dựng feature; pyarrow đọc cả file rồi mới lọc ngày). 1g sẽ bị OOM-kill.
-      # Log: docs/log/2026-12-21-ml-predict-t081.md mục 2
+      # đo 23/12/2026 trong container, đọc gold.ml_features (1.100 ngày = 741 phiên, 1,05 triệu dòng): anon đỉnh
+      # 1.278 MiB. 1g sẽ bị OOM-kill. Log: docs/log/2026-12-22-ml-features-spark-t080.md mục 2.10
+      # (trước T080, dựng feature từ nến: RSS đỉnh 1,13 GiB, log 2026-12-21-ml-predict-t081.md mục 2)
       resources: {limits: {memory: 2g}}
 
   ml-monitor:                     # monitor 5 lớp sau predict (job, T082) — chạy: make job J=ml-monitor
     <<: *ml-job
     command: ["python", "-m", "vnstock_ml.monitor"]
     deploy:
-      # đo 21/12/2026 trên host (cùng cửa sổ 1.100 ngày như predict, cộng prediction log 25 phiên): RSS đỉnh 1,01 GiB.
-      # Log: docs/log/2026-12-21-ml-monitor-t082.md mục 2
+      # đo 23/12/2026 trong container (cùng cửa sổ 1.100 ngày như predict, cộng prediction log 25 phiên): anon đỉnh
+      # 1.282 MiB. Log: docs/log/2026-12-22-ml-features-spark-t080.md mục 2.10
       resources: {limits: {memory: 2g}}
 
   ml-features:                    # gold.ml_features (job Spark, T080) — chạy: make job J=ml-features

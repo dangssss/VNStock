@@ -42,6 +42,8 @@ TABLE_COLUMNS = [
     "source_data_version",
     "computed_at",
 ]
+#: Đệm đọc mỗi cột của Parquet (byte).
+READ_BUFFER = 1 << 20
 FRAME_COLUMNS = ["symbol", "sess", "trade_date", "in_universe", *FEATURES_V1, "y", "r_use", "after_last_bar"]
 
 
@@ -89,11 +91,12 @@ def table_location(cfg: MLConfig, settings: Mapping) -> tuple[str, dict[str, str
 
 def frame_from_table(df: pd.DataFrame, cfg: MLConfig, *, training: bool) -> tuple[pd.DataFrame, TradingCalendar]:
     """Dòng của bảng (một ``feature_set_version``) → khung chung + lịch. Tách riêng để test không cần Delta."""
-    df = df.copy()
-    # kiểu như bản pandas: delta-rs trả chuỗi kiểu StringDtype, ex_code kiểu int khi partition không có ô trống
+    df = df.copy(deep=False)  # chỉ gán lại cột, không sửa dữ liệu của người gọi; chép sâu tốn thêm một lần bảng
+    # kiểu như bản pandas: Arrow trả symbol kiểu category hoặc chuỗi, ex_code kiểu int khi partition không có ô trống
     df["symbol"] = df["symbol"].astype(object)
-    feats = list(FEATURES_V1)
-    df[feats] = df[feats].astype("float64")
+    for c in FEATURES_V1:
+        if df[c].dtype != "float64":
+            df[c] = df[c].astype("float64")
     df["trade_date"] = pd.to_datetime(df["trade_date"]).astype("datetime64[ns]")
     cal = TradingCalendar(df["trade_date"].unique(), source=DATASET)
     df["sess"] = cal.sess_of(df["trade_date"])
@@ -118,6 +121,51 @@ def frame_from_table(df: pd.DataFrame, cfg: MLConfig, *, training: bool) -> tupl
     return df[FRAME_COLUMNS], cal
 
 
+def _read_rows(dt, fsv: str, start: date | None, end: date | None) -> tuple[pd.DataFrame, list[str], pd.Timestamp]:
+    """Dòng của partition ``fsv`` trong [start, end], các ``source_data_version`` gặp phải, ``computed_at`` lớn nhất.
+
+    Đọc từng lô và lọc ngay, không qua ``DeltaTable.to_pandas``: job Spark ghi row group tới 1,7 triệu dòng, sắp theo
+    mã, nên lọc theo ngày không bỏ được row group nào. ``to_pandas`` giữ nhiều lô đã giải nén cùng lúc và mở rộng chuỗi
+    phiên bản ở mọi dòng, làm predict chạm trần 2 GB của container (log T080 mục 2.10).
+    """
+    import pyarrow as pa
+    import pyarrow.compute as pc
+    import pyarrow.dataset as ds
+
+    keep = pc.field("feature_set_version") == fsv
+    if start is not None:
+        keep &= pc.field("trade_date") >= start
+    if end is not None:
+        keep &= pc.field("trade_date") <= end
+    opts = ds.ParquetReadOptions(dictionary_columns={"symbol", "source_data_version"})
+    scan = dt.to_pyarrow_dataset(parquet_read_options=opts).scanner(
+        columns=TABLE_COLUMNS,
+        filter=keep,
+        batch_size=65_536,
+        batch_readahead=2,
+        fragment_readahead=1,
+        # đệm 1 MiB mỗi cột: mặc định 8 KiB làm số lần đọc tăng vọt trên ổ mạng và volume của Docker Desktop
+        fragment_scan_options=ds.ParquetFragmentScanOptions(
+            use_buffered_stream=True, buffer_size=READ_BUFFER, pre_buffer=False
+        ),
+    )
+    parts, versions, computed = [], set(), []
+    for batch in scan.to_batches():
+        if batch.num_rows == 0:
+            continue
+        versions.update(v for v in pc.unique(batch.column("source_data_version")).to_pylist() if v is not None)
+        computed.append(pc.max(batch.column("computed_at")).as_py())
+        parts.append(batch.drop_columns(["source_data_version", "computed_at"]))
+    if not parts:
+        return pd.DataFrame(columns=TABLE_COLUMNS), [], pd.NaT
+    table = pa.Table.from_batches(parts).unify_dictionaries()
+    del parts
+    df = table.to_pandas(split_blocks=True, self_destruct=True)
+    del table
+    pa.default_memory_pool().release_unused()
+    return df, sorted(versions), pd.Timestamp(max(computed))
+
+
 def read_table(
     cfg: MLConfig,
     settings: Mapping,
@@ -135,18 +183,13 @@ def read_table(
     if not DeltaTable.is_deltatable(uri, storage_options=opts):
         raise FeatureTableError(f"chưa có bảng {DATASET} tại {uri}: chạy job vnstock_ml.features.job build trước")
     dt = DeltaTable(uri, storage_options=opts)
-    filters = [("feature_set_version", "=", fsv)]
-    if start is not None:
-        filters.append(("trade_date", ">=", start))
-    if end is not None:
-        filters.append(("trade_date", "<=", end))
-    df = dt.to_pandas(columns=TABLE_COLUMNS, filters=filters)
+    df, versions, computed_at = _read_rows(dt, fsv, start, end)
     if df.empty:
         raise FeatureTableError(f"{DATASET} (v{dt.version()}) không có dòng feature_set_version={fsv} trong khoảng đọc")
-    versions = sorted(df["source_data_version"].dropna().unique())
     if len(versions) != 1:
         raise FeatureTableError(f"{DATASET}: partition {fsv} trộn nhiều bản nến {versions}")
     frame, cal = frame_from_table(df, cfg, training=training)
+    del df
     if asof is not None:
         try:
             check_freshness(cal.last.date(), cal, asof, cfg.dq.max_stale_sessions)
@@ -160,7 +203,7 @@ def read_table(
         symbols=int(frame["symbol"].nunique()),
         first_date=f"{cal.first:%Y-%m-%d}",
         last_date=f"{cal.last:%Y-%m-%d}",
-        checked_at=pd.Timestamp(df["computed_at"].max()).isoformat(),
+        checked_at=computed_at.isoformat(),
     )
     return FeatureFrame(frame, cal, snap, fsv, table)
 
