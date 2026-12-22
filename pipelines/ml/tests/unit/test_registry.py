@@ -211,6 +211,14 @@ def test_hold_khong_co_challenger_thi_dang_ky():
     assert rg.hold_reason(champion_only, NEW_DATA, 21) is None
 
 
+def test_khong_giu_challenger_khac_bo_feature():
+    """T080: đổi feature_set_version thì predict thôi chấm challenger cũ (check_fsv) — giữ nó 14 ngày là chờ suông."""
+    fresh = _challenger(SUNDAY.isoformat())
+    assert "mới chấm bóng 1 ngày" in rg.hold_reason(fresh, NEW_DATA, 21, SUNDAY + timedelta(days=1))
+    new_fsv = NEW_DATA | {"feature_set_version": "v1-4c9e186d"}
+    assert rg.hold_reason(fresh, new_fsv, 21, SUNDAY + timedelta(days=1)) is None
+
+
 def test_hold_khi_train_lai_y_het():
     late = SUNDAY + timedelta(days=60)
     same = _challenger(SUNDAY.isoformat())

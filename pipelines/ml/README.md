@@ -43,12 +43,34 @@ grid = build_grid(out.bars, out.calendar)  # mã × phiên, không ffill
 grid = add_universe(grid, cfg.universe.min_value_vnd, cfg.universe.min_traded_ratio, cfg.universe.min_history)
 X = build_features(grid, cfg.label_floor)  # 19 feature v1, chỉ dùng dữ liệu ≤ t
 y = make_labels(grid, cfg.horizon_days, cfg.label_floor)  # RV 5 phiên tới, bảng riêng
-feature_set_version()  # tag MLflow, vd. v1-01f8bd04
+feature_set_version()  # tag MLflow, vd. v1-4c9e186d
 ```
 
 Nhãn không nằm trong bảng feature, mà nối theo `(symbol, sess)` lúc train. Các test `tests/unit/test_labels.py` (C01,
 C18) và `tests/unit/test_pit.py` (C02) chặn rò rỉ. Số đo trên bản kéo:
 [log 15/12/2026](../../docs/log/2026-12-15-ml-features-labels.md).
+
+## Bảng `gold.ml_features` (T080, ADR-0013 mục 3)
+
+Train, predict và monitor đọc cùng một bảng feature do job Spark ghi, thay vì mỗi nơi tự tính:
+
+```powershell
+make job J=ml-features                      # image vnstock/spark: DQ gate → Spark Window → Delta (dev: data/processed/ml_features)
+docker compose run --rm ml-features python -m vnstock_ml.features.job self-check   # Spark so với pandas trên nến giả
+.venv\Scripts\python.exe -m vnstock_ml.features.job parity                         # C11: bảng so với pandas, mọi ô
+```
+
+| Module | Việc |
+|---|---|
+| `features/spark.py` | lưới phiên, universe, 19 feature bằng `Window.partitionBy(symbol).orderBy(sess)`; cùng công thức, cùng `PARAMS` với `v1.py` |
+| `features/job.py` | `build` (gate → Parquet tạm → Spark → luật contract → ghi đè partition `feature_set_version`), `self-check`, `parity` |
+| `features/store.py` | đọc bảng (delta-rs), dựng lại lịch phiên và nhãn từ `r1`, `is_traded`, `label_excluded`; `ml.features.source: compute` thì tính bằng pandas |
+
+- Train bỏ các dòng `after_last_bar` (mã nghỉ ở cuối dữ liệu); predict, monitor giữ để mã nghỉ đúng phiên cuối vẫn được chấm.
+- Ablation (`lgbm-ablation`) vẫn tính bằng pandas vì cần các cột của lưới không có trong bảng.
+- Bản pandas tính tổng trượt theo thứ tự như Spark, độ lệch chuẩn Bollinger từ Σx, Σx², và đưa tổng log-lợi suất
+  \|x\| < 1e-12 về 0. Mã bộ feature đổi `v1-01f8bd04` → `v1-4c9e186d`. Số đo và phép so:
+  [log 22/12/2026](../../docs/log/2026-12-22-ml-features-spark-t080.md).
 
 ## Walk-forward, thước đo, mốc (M3: T050–T055, ADR-0013 mục 1, 4, 5)
 

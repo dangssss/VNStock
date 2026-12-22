@@ -51,10 +51,29 @@ class Panel:
     folds: list[Fold]
     data_version: str
     calendar: pd.Series
+    features_table: str = ""  # delta:gold.ml_features@v<n>; "" = tính bằng pandas (T080)
 
 
 def build_panel(cfg: MLConfig, *, candidates: bool = False) -> Panel:
-    """Panel cho walk-forward. ``candidates``: thêm cột feature ứng viên của ablation T062 (``features.candidates``)."""
+    """Panel cho walk-forward. ``candidates``: thêm cột feature ứng viên của ablation T062 (``features.candidates``).
+
+    T080: ``ml.features.source: table`` đọc ``gold.ml_features`` (bỏ dòng kéo sau nến cuối của mã, như lưới không kéo
+    dưới đây). Ablation cần các cột của lưới không có trong bảng nên vẫn tính bằng pandas; phép so C11 giữ hai đường
+    khớp nhau (log 2026-12-22-ml-features-spark-t080).
+    """
+    t = cfg.training
+    if cfg.features.source == "table" and not candidates:
+        from vnstock_common.settings import load_settings
+        from vnstock_ml.features.store import read_table
+
+        ff = read_table(cfg, load_settings(), training=True)
+        f = ff.frame.drop(columns="after_last_bar")
+        folds = walk_forward(
+            len(ff.calendar), cfg.horizon_days, t.folds, t.fold_days, t.years * SESSIONS_PER_YEAR, t.val_folds
+        )
+        f["fold"] = assign_folds(f["sess"], folds)
+        log.info("panel từ %s: %d dòng, %d phiên", ff.table, len(f), len(ff.calendar))
+        return Panel(f, folds, ff.snapshot.data_version, pd.Series(ff.calendar.sessions), ff.table or "")
     checked = load_checked_bars(cfg)
     grid = build_grid(checked.bars, checked.calendar)
     u = cfg.universe
@@ -67,7 +86,6 @@ def build_panel(cfg: MLConfig, *, candidates: bool = False) -> Panel:
         f = pd.concat([f, build_candidates(grid, f).set_axis(f.index)], axis=1)
     f["y"] = lab["y"].to_numpy()
     f["r_use"] = grid["r_use"].to_numpy()
-    t = cfg.training
     folds = walk_forward(
         len(checked.calendar), cfg.horizon_days, t.folds, t.fold_days, t.years * SESSIONS_PER_YEAR, t.val_folds
     )
@@ -203,7 +221,7 @@ def _log(cfg: MLConfig, p: Panel, f: pd.DataFrame, spec: bl.HarSpec, r: bl.HarRe
     from vnstock_ml.tracking.mlflow_io import Lineage, log_walk_forward
 
     mlflow.set_tracking_uri(cfg.tracking_uri)
-    lin = Lineage(p.data_version, feature_set_version(), git_commit())
+    lin = Lineage(p.data_version, feature_set_version(), git_commit(), p.features_table)
     params = cfg.as_params()
     last = r.coef.iloc[-1]
     har_model = HarModel(
@@ -335,7 +353,7 @@ def _log_lgbm(cfg: MLConfig, p: Panel, res, result: dict, last_test: str) -> dic
     from vnstock_ml.tracking.mlflow_io import Lineage, log_walk_forward
 
     mlflow.set_tracking_uri(cfg.tracking_uri)
-    lin = Lineage(p.data_version, feature_set_version(), git_commit())
+    lin = Lineage(p.data_version, feature_set_version(), git_commit(), p.features_table)
     fit = next(fo for fo in p.folds if fo.name == last_test)
     model = LgbmModel(
         res.boosters[last_test], res.features, cfg.label_floor, last_test, f"{p.calendar.iloc[fit.train_end]:%Y-%m-%d}"
@@ -492,7 +510,7 @@ def _log_tune(cfg: MLConfig, p: Panel, result: dict, har_spec: str, seconds: flo
     return log_tuning(
         experiment=cfg.experiment,
         model="lgbm",
-        lineage=Lineage(p.data_version, feature_set_version(), git_commit()),
+        lineage=Lineage(p.data_version, feature_set_version(), git_commit(), p.features_table),
         params=params,
         trials=trials,
         fold_qlike=result["fold_qlike"][["config", "k", "qlike"]],
@@ -705,7 +723,7 @@ def _log_ablation(cfg: MLConfig, p: Panel, result: dict, n_folds: int, seconds: 
     return log_tuning(
         experiment=cfg.experiment,
         model="lgbm",
-        lineage=Lineage(p.data_version, feature_set_version(), git_commit()),
+        lineage=Lineage(p.data_version, feature_set_version(), git_commit(), p.features_table),
         params=params,
         trials=trials,
         fold_qlike=result["fold_qlike"][["feature_set", "k", "qlike"]],

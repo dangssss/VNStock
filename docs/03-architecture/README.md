@@ -23,7 +23,7 @@ Quyết định công nghệ và lý do: [ADR](adr/).
 | | Spark batch jobs | `pipelines/batch/…/jobs` | `spark-master/worker` | lake | DE + DA |
 | | Airflow (9 DAG, cả 4 lớp) | `pipelines/orchestration/dags` | `airflow` | orchestration | DE |
 | ML | ml-trainer, registry (đang dựng lại, ADR-0013) | `pipelines/ml/…/tracking`; `train` ở M3 | MLflow `mlflow` | ml | DS |
-| | ml-prediction, ml-monitor | `pipelines/ml/…/predict`, `…/monitor` | `ml-predict`, `ml-monitor` (job) | jobs; Airflow `vnstock_ml_daily` | DS |
+| | ml-features, ml-prediction, ml-monitor | `pipelines/ml/…/features/job`, `…/predict`, `…/monitor` | `ml-features` (job Spark), `ml-predict`, `ml-monitor` (job) | jobs; Airflow `vnstock_ml_daily` | DS |
 | Serving | Mongo (rt + batch + app) | `contracts/datasets/*` (serving) | `mongo` | (luôn) | DE |
 | | Elasticsearch / Kibana | — | `elasticsearch`, `kibana` | search | DE |
 | | FastAPI | `services/api` | `api` | serving | DE |

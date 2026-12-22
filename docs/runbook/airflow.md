@@ -43,7 +43,8 @@ AF="docker compose --profile orchestration exec airflow airflow"
 
    Task `refs` mất khoảng 2 giờ. Chạy tay vào ngày nghỉ thì gate `is_trading_day` bỏ qua cả run (*skipped*).
 
-4. Hai DAG ML cần image `vnstock/ml` (`make build S=ml-predict`) và MLflow (profile `ml`). Registry chưa có
+4. Hai DAG ML cần image `vnstock/ml` (`make build S=ml-predict`), image `vnstock/spark` có code ML mới
+   (`make build S=ml-features`, task `ml_features` ghi `gold.ml_features`) và MLflow (profile `ml`). Registry chưa có
    `@champion` thì `predict` vẫn chạy và phát hành fallback naive. Vừa bật, `vnstock_ml_training` tự chạy bù lần Chủ nhật
    gần nhất (khoảng 6 phút, 4 GB, chiếm pool `spark`), nên không cần *Trigger* thêm; bật ngoài giờ batch.
 

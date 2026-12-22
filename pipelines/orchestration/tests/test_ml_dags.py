@@ -111,12 +111,14 @@ def test_daily_order_schedule_and_day(load):
     assert dag.kw["schedule"] == ["vnstock://lake/gold/bars_1d"]
     assert [(t.task_id, t.upstream) for t in dag.tasks] == [
         ("is_trading_day", []),
-        ("predict", ["is_trading_day"]),
+        ("ml_features", ["is_trading_day"]),
+        ("predict", ["ml_features"]),
         ("monitor", ["predict"]),
     ]
     day = "{{ run_day(dag_run, triggering_asset_events) }}"
     for task_id in ("predict", "monitor"):
         assert dag.task(task_id).kw["command"] == ["python", "-m", f"vnstock_ml.{task_id}", "--asof", day]
+    assert dag.task("ml_features").kw["command"] == ["python", "-m", "vnstock_ml.features.job", "build", "--asof", day]
     assert dag.task("is_trading_day").kw["command"][-1] == day
     assert "run_day" in dag.kw["user_defined_macros"]
 
@@ -134,26 +136,37 @@ def test_training_is_weekly_and_never_promotes(load):
     dag = load("vnstock_ml_training").dag
     base = yaml.safe_load((ROOT / "configs" / "env" / "base.yaml").read_text(encoding="utf-8"))
     assert dag.kw["schedule"] == base["batch"]["schedules"]["ml_training"] == "0 3 * * 0"
-    assert [t.kw["command"] for t in dag.tasks] == [["python", "-m", "vnstock_ml.train", "challenger"]]
+    assert [(t.task_id, t.upstream) for t in dag.tasks] == [
+        ("ml_features", []),
+        ("train_challenger", ["ml_features"]),
+    ]
+    assert [t.kw["command"] for t in dag.tasks] == [
+        ["python", "-m", "vnstock_ml.features.job", "build"],  # Sunday: no session to check freshness against
+        ["python", "-m", "vnstock_ml.train", "challenger"],
+    ]
 
 
 def test_ml_tasks_get_compose_memory_the_spark_slot_and_the_shared_volume(load):
     services = yaml.safe_load((ROOT / "infra" / "compose" / "ml.yml").read_text(encoding="utf-8"))["services"]
     limit = {k: services[k]["deploy"]["resources"]["limits"]["memory"] for k in ("ml-predict", "ml-monitor")}
     limit["ml-train"] = services["ml-train"]["deploy"]["resources"]["limits"]["memory"]
+    limit["ml-features"] = services["ml-features"]["deploy"]["resources"]["limits"]["memory"]
     daily, weekly = load("vnstock_ml_daily").dag, load("vnstock_ml_training").dag
     tasks = {
         "ml-predict": daily.task("predict"),
         "ml-monitor": daily.task("monitor"),
         "ml-train": weekly.task("train_challenger"),
+        "ml-features": daily.task("ml_features"),
     }
+    assert weekly.task("ml_features").kw["mem_limit"] == limit["ml-features"]
     for service, t in tasks.items():
         assert t.kw["mem_limit"] == limit[service], service
         assert t.kw["pool"] == "spark"
         assert t.kw["mounts"] == [{"target": "/opt/vnstock/data", "source": "vnstock_ml-state", "type": "volume"}]
         assert timedelta(0) < t.kw["execution_timeout"] <= timedelta(minutes=90)
         assert t.kw["auto_remove"] == "force"  # "success" leaves a timed-out container running
-        assert t.kw["image"] == "vnstock/ml:dev"
+        image = services[service].get("image", services["ml-train"]["image"]).split(":")[0]
+        assert t.kw["image"] == f"{image}:dev"  # ml-features: vnstock/spark (Java 17 + pyspark), the rest vnstock/ml
         assert "MLFLOW_TRACKING_PASSWORD" not in t.kw["environment"]
 
 

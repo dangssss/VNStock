@@ -173,6 +173,8 @@ def hold_reason(reg: RegistryView, tags: Mapping[str, str], hold_days: int, now:
       Đếm theo ngày lịch Việt Nam, để hai lần chạy cùng giờ cách nhau đúng ``hold_days`` ngày không bị thiếu vài phút.
     - ``tags`` của run mới trùng :data:`SAME_MODEL_TAGS` với challenger. Commit ``-dirty`` không tính là trùng, vì hai
       lần chạy có thể khác code.
+    - Không giữ khi challenger mang ``feature_set_version`` khác run mới (T080): predict chỉ chấm model cùng bộ feature
+      với bảng (``check_fsv``), nên từ lúc bộ feature đổi, challenger cũ không còn được chấm bóng ngày nào nữa.
 
     ``register`` bằng tay không qua luật này.
     """
@@ -182,6 +184,8 @@ def hold_reason(reg: RegistryView, tags: Mapping[str, str], hold_days: int, now:
     commit = tags.get("git_commit", "")
     if not commit.endswith("-dirty") and all(ch.tags.get(k) == tags.get(k) for k in SAME_MODEL_TAGS):
         return f"@challenger (version {ch.version}) đã train trên cùng dữ liệu, feature và commit"
+    if ch.tags.get("feature_set_version") != tags.get("feature_set_version"):
+        return None
     if not (at := ch.tags.get("registered_at")):
         return None
     today = (now or datetime.now(UTC)).astimezone(_VN).date()

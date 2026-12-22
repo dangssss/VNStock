@@ -58,6 +58,13 @@ PARAMS: dict[str, float | int] = {
     "ma_min": 15,
     "hit_tol": 0.003,  # dung sai làm tròn bước giá khi so lợi suất với trần/sàn (EDA notebook 02)
     "value_eps_bn": 1e-3,  # cộng vào GTGD (tỷ đồng) trước khi lấy log
+    # T080: tổng và trung bình cửa sổ cộng theo thứ tự cũ → mới như Spark (grid.window_sum), thay cho rolling().sum()
+    "window_sum": "ordered",
+    # T080: |tổng log-lợi suất| < ngưỡng là sai số làm tròn của một tổng đúng bằng 0 (giá quay về mức cũ), đưa về 0.
+    # Giá là bội số nguyên của đồng nên tổng thật khác 0 nhỏ nhất cỡ 1e-6; bản cũ có 227.267 ô ret5 cỡ 1e-17.
+    "ret_zero_tol": 1e-12,
+    # T080: độ lệch chuẩn Bollinger từ Σx, Σx² có thứ tự (grid.window_std), thay rolling().std() bị trôi số
+    "rolling_std": "sums",
 }
 EX_CODE = {"HOSE": 0, "HNX": 1, "UPCoM": 2}
 
@@ -105,8 +112,10 @@ def build_features(grid: pd.DataFrame, floor: float = 1e-3) -> pd.DataFrame:
 
     # — chiều giá
     out["r1"] = r0
-    out["ret5"] = roll(grid, r0, 5, "sum")
-    out["ret20"] = roll(grid, r0, 20, "sum")
+    zt = float(p["ret_zero_tol"])
+    for n in (5, 20):
+        s = roll(grid, r0, n, "sum")
+        out[f"ret{n}"] = s.mask(s.abs() < zt, 0.0)
     w, mp = int(p["ma_window"]), int(p["ma_min"])
     ma = roll(grid, "close_vnd", w, min_periods=mp)
     sd = roll(grid, "close_vnd", w, "std", min_periods=mp)

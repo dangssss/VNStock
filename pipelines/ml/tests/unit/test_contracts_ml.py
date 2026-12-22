@@ -12,6 +12,7 @@ import pytest
 
 from vnstock_common.contracts import load_registry, record_errors
 from vnstock_ml.features import FEATURES_V1, feature_set_version
+from vnstock_ml.features.store import TABLE_COLUMNS
 from vnstock_ml.features.v1 import CATEGORICAL, EX_CODE
 from vnstock_ml.tracking.conventions import ALIASES
 
@@ -27,7 +28,11 @@ def _fields(reg, name: str) -> dict[str, dict]:
 
 def test_bang_feature_dung_ten_va_thu_tu_feature_v1(reg):
     cols = list(_fields(reg, "gold.ml_features"))
-    assert cols == ["symbol", "trade_date", "feature_set_version", "in_universe", *FEATURES_V1, "computed_at"]
+    keys = ["symbol", "trade_date", "feature_set_version", "in_universe"]
+    extra = ["is_traded", "label_excluded", "after_last_bar", "source_data_version"]  # 1.1.0, T080
+    assert cols == [*keys, *FEATURES_V1, *extra, "computed_at"]
+    # người đọc chỉ xin các cột có trong contract (store.TABLE_COLUMNS)
+    assert set(TABLE_COLUMNS) <= set(cols)
 
 
 def test_ma_phan_loai_va_co_nhi_phan_khop_code(reg):
@@ -43,6 +48,7 @@ def test_feature_set_version_hien_tai_qua_schema_cua_bang(reg):
     assert re.fullmatch(r"v\d+-[0-9a-f]{8}", fsv)
     row = {"symbol": "FPT", "trade_date": "2026-12-18", "feature_set_version": fsv, "in_universe": True}
     row |= {c: 0.0 for c in FEATURES_V1} | {"computed_at": "2026-12-18T16:00:00+07:00"}
+    row |= {"is_traded": True, "label_excluded": False, "after_last_bar": False, "source_data_version": "sha256:ab"}
     assert record_errors(reg.dataset("gold.ml_features"), row) == []
 
 

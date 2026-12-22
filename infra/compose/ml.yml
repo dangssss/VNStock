@@ -85,5 +85,23 @@ services:
       # Log: docs/log/2026-12-21-ml-monitor-t082.md mục 2
       resources: {limits: {memory: 2g}}
 
+  ml-features:                    # gold.ml_features (job Spark, T080) — chạy: make job J=ml-features
+    # image Spark (Java 17 + pyspark + delta); Spark local trong container vì DQ gate chạy ở driver và ghi Parquet tạm
+    # ra đĩa của chính container. Dev: Delta ghi vào data/processed/ml_features (ml.features.path), train/predict đọc
+    # cùng thư mục qua mount ./data. Log docs/log/2026-12-22-ml-features-spark-t080.md
+    build: {context: ., dockerfile: infra/docker/spark.Dockerfile}
+    image: vnstock/spark:${VNSTOCK_IMAGE_TAG:-dev}
+    profiles: [jobs]
+    env_file: [{path: .env, required: false}, {path: "${VNSTOCK_ENV_OVERLAY:-.env}", required: false}]
+    environment:
+      VNSTOCK_ENV: ${VNSTOCK_ENV:-dev}
+    volumes:
+      - ./data:/opt/vnstock/data
+    command: ["python", "-m", "vnstock_ml.features.job", "build"]
+    deploy:
+      # đo 22/12/2026, toàn lịch sử 4,17 triệu dòng, driver 1536m: bộ nhớ ẩn danh đỉnh 2.878 MiB (memory.stat anon;
+      # memory.peak gồm cả page cache của file đang ghi nên chạm trần mà không OOM). Dư ~20 %. Log T080 mục 2
+      resources: {limits: {memory: 3584m}}
+
 volumes:
   mlflow-artifacts:

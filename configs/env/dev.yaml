@@ -15,6 +15,9 @@ ml:
     # lại lịch sử cho mã vừa qua GDKHQ (ADR-0013 mục Ingestion), train dev và job ml-train dùng cùng nguồn với lần chạy
     # chính thức của M3. staging/prod giữ source: delta của base.yaml.
     source: dnse_crawl
+  features:
+    # Máy DS không có lake: job Spark (image vnstock/spark) ghi Delta vào thư mục này, train trên host đọc bằng delta-rs.
+    path: data/processed/ml_features
   registry:
     # Registry dev (MLflow trên laptop DS) dựng và kiểm luồng promote trước khi có PR: approval là ghi chú, run cổng được
     # mang -dirty. Cổng vẫn phải cho qua và run nguồn của version vẫn phải sạch (G3). Log 2026-12-20-ml-registry-t072.

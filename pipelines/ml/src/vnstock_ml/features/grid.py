@@ -48,10 +48,63 @@ _BAR_COLS = [
 ]
 
 
+def positions(symbol: pd.Series) -> np.ndarray:
+    """Vị trí của mỗi dòng trong khối của mã (0 = dòng đầu). Lưới phải sắp theo (symbol, sess): mỗi mã một khối liền."""
+    codes = symbol.to_numpy()
+    start = np.r_[True, codes[1:] != codes[:-1]] if len(codes) else np.zeros(0, bool)
+    if int(start.sum()) != len(pd.unique(codes)):
+        raise ValueError("lưới phải sắp theo (symbol, sess): mỗi mã một khối liền")
+    idx = np.arange(len(codes))
+    return idx - np.maximum.accumulate(np.where(start, idx, 0))
+
+
+def window_sum(x: np.ndarray, pos: np.ndarray, n: int) -> tuple[np.ndarray, np.ndarray]:
+    """Tổng (bỏ NaN) và số giá trị khác NaN của n dòng ≤ t trong cùng mã, cộng theo thứ tự cũ → mới.
+
+    Đúng thứ tự Spark dùng cho khung ``rowsBetween(-(n-1), 0)`` (tính lại cả khung mỗi dòng, bắt đầu từ 0,0), nên bảng
+    ``gold.ml_features`` và bản pandas trùng tới từng bit (T080). ``rolling().sum()`` cộng vào rồi trừ ra, sai số dồn
+    theo độ dài chuỗi: 5 lợi suất có tổng đúng 0 ra ±1e-17 (log T082 mục 2.4).
+    """
+    total, count = np.zeros(len(x)), np.zeros(len(x), dtype=np.int64)
+    for k in range(n - 1, -1, -1):
+        v = np.full(len(x), np.nan)
+        v[k:] = x[: len(x) - k]
+        v[pos < k] = np.nan
+        ok = ~np.isnan(v)
+        total = total + np.where(ok, v, 0.0)
+        count += ok
+    return total, count
+
+
+def window_std(x: np.ndarray, pos: np.ndarray, n: int) -> tuple[np.ndarray, np.ndarray]:
+    """Độ lệch chuẩn mẫu của cửa sổ: √((c·Σx² − (Σx)²) / (c·(c − 1))), từ hai tổng của :func:`window_sum` (T080).
+
+    Thay ``rolling().std()``: cách cộng rồi trừ trượt của pandas để lại độ lệch chuẩn khác 0 ở 24.459/274.652 cửa sổ giá
+    đứng yên và trôi tới 2e-7 tương đối ở cửa sổ khác (log 2026-12-22-ml-features-spark-t080 mục 2). Giá là số nguyên
+    đồng ≤ 1,36 triệu nên c·Σx² ≤ 5,6e14 < 2^53: tử số đúng tuyệt đối, cửa sổ đứng giá ra đúng 0. Spark tính đúng công
+    thức này (``features.spark``), nên hai bản trùng từng bit. Trả (độ lệch chuẩn, số giá trị); c < 2 → trống.
+    """
+    s1, count = window_sum(x, pos, n)
+    s2, _ = window_sum(x * x, pos, n)
+    var = (count * s2 - s1 * s1) / np.maximum(count * (count - 1), 1)
+    return np.where(count >= 2, np.sqrt(np.maximum(var, 0.0)), np.nan), count
+
+
 def roll(df: pd.DataFrame, col: str | pd.Series, n: int, fn: str = "mean", min_periods: int | None = None) -> pd.Series:
-    """Cửa sổ trượt theo từng mã trên lưới đã sắp (symbol, sess); cửa sổ chỉ gồm các dòng ≤ t."""
+    """Cửa sổ trượt theo từng mã trên lưới đã sắp (symbol, sess); cửa sổ chỉ gồm các dòng ≤ t.
+
+    ``sum``, ``mean``: :func:`window_sum`. ``std``: :func:`window_std`. ``median``: ``rolling`` của pandas.
+    """
     s = df[col] if isinstance(col, str) else col
-    r = s.groupby(df["symbol"], sort=False).rolling(n, min_periods=min_periods or n)
+    mp = min_periods or n
+    if fn in ("sum", "mean"):
+        total, count = window_sum(s.to_numpy("float64"), positions(df["symbol"]), n)
+        out = total if fn == "sum" else total / np.maximum(count, 1)
+        return pd.Series(np.where(count >= mp, out, np.nan), index=s.index)
+    if fn == "std":
+        sd, count = window_std(s.to_numpy("float64"), positions(df["symbol"]), n)
+        return pd.Series(np.where(count >= mp, sd, np.nan), index=s.index)
+    r = s.groupby(df["symbol"], sort=False).rolling(n, min_periods=mp)
     return getattr(r, fn)().reset_index(level=0, drop=True).sort_index()
 
 

@@ -25,6 +25,7 @@ from vnstock_common.settings import load_settings, repo_root
 from vnstock_ml.modeling.split import SESSIONS_PER_YEAR
 
 SOURCES = ("delta", "parquet", "dnse_crawl")
+FEATURE_SOURCES = ("table", "compute")
 SINKS = ("delta", "mongo", "parquet")
 MONITOR_SINKS = ("delta", "parquet")
 
@@ -35,6 +36,16 @@ class DataConfig:
     path: Path
     exchange_history: Path
     last_good: Path
+
+
+@dataclass(frozen=True)
+class FeaturesConfig:
+    """T080: bảng ``gold.ml_features`` (ADR-0013 mục 3). Log 2026-12-22-ml-features-spark-t080 mục 1.6."""
+
+    source: str  # table = đọc bảng | compute = tính bằng pandas (parity, ablation, test)
+    path: Path | None  # None = dataset trên lake; dev: thư mục Delta cục bộ
+    master: str
+    driver_memory: str
 
 
 @dataclass(frozen=True)
@@ -164,6 +175,7 @@ class MLConfig:
     horizon_days: int
     label_floor: float
     data: DataConfig
+    features: FeaturesConfig
     dq: DQConfig
     universe: UniverseConfig
     training: TrainingConfig
@@ -229,6 +241,7 @@ def load_config(settings: Mapping | None = None, root: Path | None = None) -> ML
     sg = ml["spark_gbt"]
     pr = ml["prediction"]
     mn = ml["monitor"]
+    fe = ml["features"]
     cfg = MLConfig(
         tracking_uri=str(ml["tracking_uri"]),
         experiment=str(ml["experiment"]),
@@ -241,6 +254,12 @@ def load_config(settings: Mapping | None = None, root: Path | None = None) -> ML
             path=_resolve(d["path"], root),
             exchange_history=_resolve(d["exchange_history"], root),
             last_good=_resolve(d["last_good"], root),
+        ),
+        features=FeaturesConfig(
+            source=str(fe["source"]),
+            path=_resolve(fe["path"], root) if fe.get("path") else None,
+            master=str(fe["master"]),
+            driver_memory=str(fe["driver_memory"]),
         ),
         dq=DQConfig(
             price_tol=float(q["price_tol"]),
@@ -324,6 +343,10 @@ def load_config(settings: Mapping | None = None, root: Path | None = None) -> ML
     _check(isinstance(cfg.strict_promote, bool), "ml.registry.strict_promote phải là true/false")
     _check(cfg.challenger_hold_days >= 14, "ml.registry.challenger_hold_days ≥ 14 (ADR-0013 mục 11: ≥ 2 tuần)")
     _check(cfg.data.source in SOURCES, f"ml.data.source phải thuộc {SOURCES}, đang là {cfg.data.source!r}")
+    _check(
+        cfg.features.source in FEATURE_SOURCES,
+        f"ml.features.source phải thuộc {FEATURE_SOURCES}, đang là {cfg.features.source!r}",
+    )
     _check(cfg.horizon_days >= 1, "ml.prediction.horizon_days ≥ 1")
     _check(cfg.label_floor > 0, "ml.label.floor > 0 (nhãn đi qua log và QLIKE)")
     _check(0 < cfg.dq.price_tol < 0.05, "ml.dq.price_tol trong (0; 0,05)")
@@ -451,6 +474,7 @@ def to_dict(cfg: MLConfig) -> dict[str, Any]:
     d = asdict(cfg)
     for k in ("path", "exchange_history", "last_good"):
         d["data"][k] = str(d["data"][k])
+    d["features"]["path"] = None if d["features"]["path"] is None else str(d["features"]["path"])
     d["prediction"]["out_dir"] = str(d["prediction"]["out_dir"])
     d["monitor"]["out_dir"] = str(d["monitor"]["out_dir"])
     return d

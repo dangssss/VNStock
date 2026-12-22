@@ -179,9 +179,14 @@ def rest_ingest(cmd: str, *args: str, task_id: str | None = None, **kw) -> Docke
     return ingestion_job("rest_ingest", cmd, *args, task_id=task_id or cmd, **kw)
 
 
-def ml_job(module: str, *args: str, task_id: str | None = None, max_minutes: int = 30, **kw) -> DockerOperator:
+def ml_job(
+    module: str, *args: str, task_id: str | None = None, max_minutes: int = 30, image: str = "ml", **kw
+) -> DockerOperator:
     """``python -m vnstock_ml.<module>``. Shares the 1-slot pool with Spark: bars_1d lands while market, volatility and
     quality (2-2.5 GB each) still run. ``max_minutes``: a hung ML task must not hold that slot.
+
+    ``image="spark"``: the gold.ml_features job (T080) needs Java 17 + pyspark; it writes the table the ML tasks read
+    from the same volume (dev: ml.features.path; staging/prod: the lake).
 
     ``auto_remove="force"``: with "success", a timeout makes the operator remove a container that still runs; Docker
     answers 409, that error replaces the timeout, ``on_kill`` is skipped and the container keeps its memory."""
@@ -193,7 +198,7 @@ def ml_job(module: str, *args: str, task_id: str | None = None, max_minutes: int
         }
     return _docker(
         task_id or module,
-        "ml",
+        image,
         ["python", "-m", f"vnstock_ml.{module}", *args],
         env=env,
         pool=SPARK_POOL,

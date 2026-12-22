@@ -61,14 +61,17 @@ class Lineage:
     data_version: str
     feature_set_version: str
     git_commit: str
+    #: T080: snapshot Delta của bảng feature đã đọc (``delta:gold.ml_features@v<n>``); trống = tính bằng pandas
+    features_table: str = ""
 
     def tags(self, fold: int | str) -> dict[str, str]:
-        return {
+        out = {
             "data_version": self.data_version,
             "feature_set_version": self.feature_set_version,
             "git_commit": self.git_commit,
             "fold": str(fold),
         }
+        return out | ({"features_table": self.features_table} if self.features_table else {})
 
 
 def _metrics(row: Mapping[str, Any]) -> dict[str, float]:

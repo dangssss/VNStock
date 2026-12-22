@@ -9,7 +9,7 @@ infra/
 │   ├── core.yml           # kafka [bus] · mongo [store] · elasticsearch, kibana [search] · postgres [orchestration]
 │   ├── lake.yml           # namenode, datanode [lake] · spark-master, spark-worker [spark-cluster — prod]
 │   ├── orchestration.yml  # airflow [orchestration]
-│   ├── ml.yml             # mlflow [ml] · ml-train, ml-predict, ml-monitor [jobs]
+│   ├── ml.yml             # mlflow [ml] · ml-features, ml-train, ml-predict, ml-monitor [jobs]
 │   ├── pipelines.yml      # producer-dnse, news-crawler [ingest] · rest-ingest [rest-loop] · spark-streaming, alert-engine [speed]
 │   │                      # hdfs-sink, news-processor [batch] · es-sink [search] · sector-loader [jobs]
 │   ├── serving.yml        # api, app [serving] · notifier [speed]
@@ -49,7 +49,7 @@ Mỗi service thuộc ít nhất một profile, và mọi profile tầng đều 
 | `speed` | spark-streaming, alert-engine, notifier |
 | `serving` | api, app |
 | `ops` | mongo-backup |
-| `jobs` | sector-loader, ml-train, ml-predict, ml-monitor, staging-data — chạy 1 lần: `make job J=<service>` |
+| `jobs` | sector-loader, ml-features, ml-train, ml-predict, ml-monitor, staging-data — chạy 1 lần: `make job J=<service>` |
 | `staging` · `staging-tunnel` · `staging-quick` | chỉ project `vnstock-staging`: tick-replay · Cloudflare tunnel có Access · quick tunnel công khai — [runbook demo](../docs/runbook/staging-demo.md) |
 
 ## Mạng & cổng

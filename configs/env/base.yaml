@@ -175,6 +175,11 @@ ml:                               # khối ML — ADR-0013; đọc qua vnstock_m
     path: data/interim/dnse_bars_1d_stock.parquet          # cho parquet / dnse_crawl; tương đối với gốc repo
     exchange_history: data/interim/ml_exchange_history_approx.parquet  # sàn tại từng ngày, gần đúng (EDA 06) — chờ bảng của DE
     last_good: data/interim/ml_last_good.json              # snapshot qua DQ gate gần nhất (T033)
+  features:                       # T080: gold.ml_features do job Spark ghi (ADR-0013 mục 3); log 2026-12-22-ml-features-spark-t080
+    source: table                 # table = train/predict/monitor đọc bảng | compute = tính bằng pandas (parity, ablation, test)
+    path: null                    # null = dataset gold.ml_features trên lake; dev.yaml đặt thư mục Delta cục bộ
+    master: local[2]              # job Spark local mode (như job batch); toàn lịch sử ~4,2 triệu dòng
+    driver_memory: 1536m          # đo 22/12: toàn lịch sử 4,17 triệu dòng, Spark 66 s (2g: 75 s); log T080 mục 2
   dq:                             # DQ gate (T032, T034); số liệu chọn ngưỡng: docs/log/2026-12-11-ml-eda.md
     price_tol: 0.005              # dung sai làm tròn khi so lợi suất với biên độ (0,5 điểm %)
     tick_vnd: 100                 # ngày giá chỉ nhích một bước 100 đồng luôn hợp lệ

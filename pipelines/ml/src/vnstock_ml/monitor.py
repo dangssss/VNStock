@@ -31,9 +31,10 @@ import pandas as pd
 
 from vnstock_common.contracts import ContractRegistry, load_registry
 from vnstock_ml.config import MONITOR_SINKS, MLConfig, load_config
-from vnstock_ml.data import CheckedBars, DQGateError, TradingCalendar, load_checked_bars
+from vnstock_ml.data import CheckedBars, DQGateError, TradingCalendar
 from vnstock_ml.features import FEATURES_V1
 from vnstock_ml.features.grid import UNIVERSE_WINDOW
+from vnstock_ml.features.store import FeatureFrame, FeatureTableError, as_frame, load_frame
 from vnstock_ml.modeling.baselines import har_forecast
 from vnstock_ml.modeling.har_model import HarModel
 from vnstock_ml.modeling.lgbm_model import LgbmModel
@@ -424,7 +425,7 @@ def run(
     cfg: MLConfig,
     reg: ContractRegistry,
     log_df: pd.DataFrame,
-    checked: CheckedBars,
+    checked: CheckedBars | FeatureFrame,
     *,
     run_date: date,
     model: Any,
@@ -441,6 +442,7 @@ def run(
     published, version = str(pub["model_alias"].iloc[0]), str(pub["model_version"].iloc[0])
     feature_date = max(_dates(pub["feature_date"]))
     fsv = next(iter(pub["feature_set_version"].dropna()), None)
+    checked = as_frame(checked, cfg)  # T080: bảng gold.ml_features, hoặc tính bằng pandas khi được truyền nến
     f, _ = build_frame(checked, cfg)
     dates = checked.calendar.sessions
     t = int(dates.get_indexer([pd.Timestamp(feature_date)])[0])
@@ -551,8 +553,9 @@ def monitor(
             log.warning("không nạp được %s v%s: %s", cfg.registered_model, version, model_error)
     kind = "fallback" if published == "fallback" else kind_of(model)
     start = lookback_start(cfg, kind, model, max(_dates(pub["feature_date"])))
-    log.info("đo %s (%s v%s); đọc nến từ %s tới %s", run_date, published, version, start or "đầu", run_date)
-    checked = (loader or (lambda s, e: load_checked_bars(cfg, start=s, end=e)))(start, run_date)
+    what = "gold.ml_features" if cfg.features.source == "table" else "nến"
+    log.info("đo %s (%s v%s); đọc %s từ %s tới %s", run_date, published, version, what, start or "đầu", run_date)
+    checked = (loader or (lambda s, e: load_frame(cfg, settings, start=s, end=e)))(start, run_date)
     manifest = (manifest_reader or (lambda d: read_manifest(cfg, d)))(run_date)
     result = run(
         cfg,
@@ -612,7 +615,7 @@ def main(argv: list[str] | None = None) -> int:
             chosen_sinks=tuple(dict.fromkeys(a.sink)) if a.sink else None,
             send=False if a.no_notify else None,
         )
-    except (MonitorError, DQGateError) as e:
+    except (MonitorError, DQGateError, FeatureTableError) as e:
         log.error("%s", e)
         return 1
     print(json.dumps(summary(res), ensure_ascii=False, default=str))

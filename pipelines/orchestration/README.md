@@ -40,8 +40,8 @@ Vận hành (bật DAG, đọc lưới, chạy lại run fail): [runbook Airflow
 | `vnstock_batch_intraday` | `market_snapshot` mỗi 6 phút 9–14h | `in_session` → `snapshot` → chờ `hdfs_sink` flush → `bars --since hôm nay` → `market --day hôm nay` |
 | `vnstock_batch_daily` | `bars_daily` 15:10 T2–T6 | `is_trading_day` → `close_snapshot` → chờ flush; `corp_events`, `business_results` → `bars` → `market`, `volatility` (asset gold); `history` |
 | `vnstock_quality_daily` | asset `market_snapshot` + `sector_volatility` | `quality` (luật `run_on: schedule/both`) → `reconcile` (silver.tick ↔ gold.bars_1d) → `serving_batch.dq_runs` |
-| `vnstock_ml_daily` | asset `bars_1d` | `is_trading_day` → `predict` (@champion, fallback naive, chấm bóng @challenger) → `monitor` (5 lớp, #stock-ops). Bước Spark `ml_features` chèn vào khi có T080 |
-| `vnstock_ml_training` | `ml_training` 03:00 CN | `train_challenger`: mốc → LightGBM → `@challenger`; không bao giờ promote (ADR-0013 mục 11) |
+| `vnstock_ml_daily` | asset `bars_1d` | `is_trading_day` → `ml_features` (DQ gate + Spark, image `vnstock/spark` → `gold.ml_features`, T080) → `predict` (@champion, fallback naive, chấm bóng @challenger) → `monitor` (5 lớp, #stock-ops) |
+| `vnstock_ml_training` | `ml_training` 03:00 CN | `ml_features` (dựng lại bảng, không kiểm độ tươi) → `train_challenger`: mốc → LightGBM → `@challenger`; không bao giờ promote (ADR-0013 mục 11) |
 | `vnstock_speed_health` | `speed_health` mỗi 5 phút 9–14h | `in_session` → `vnstock_speed.health` (ngưỡng: `speed.health`) |
 | `vnstock_sectors_weekly` | `sectors_weekly` 07:00 T2 | `sector_loader` (crawler) → chờ flush → `sectors` |
 | `vnstock_lake_maintenance` | `compact_lake` 02:00 T7 | OPTIMIZE + VACUUM mọi bảng Delta |

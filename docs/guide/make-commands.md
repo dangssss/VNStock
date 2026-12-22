@@ -72,7 +72,7 @@ Chi tiết từng preset: [chạy theo role](dev-roles.md). `make roles` in role
 | `make topics` | Tạo Kafka topic theo `contracts/topics.yaml` | DE, sau lần đầu bật Kafka |
 | `make spark-job J=<job> [ARGS="…"]` | Job Spark một lần (local mode), ví dụ `J=bars ARGS="--since 2000-01-01"` | DE (cần thêm ~2 GB) |
 | `make batch-job J=<job>` | Job Python không cần JVM, ví dụ `J=corp_events` | DE |
-| `make job J=<service>` | Service chạy một lần, ví dụ `J=sector-loader` (`ml-train`: mốc M3 trên máy DS, đổi code thì `make build S=ml-train` trước; `ml-predict`, `ml-monitor`: chấm và theo dõi, prod chạy qua Airflow) | DE, DS |
+| `make job J=<service>` | Service chạy một lần, ví dụ `J=sector-loader` (`ml-features`: job Spark ghi `gold.ml_features`, chạy trước `ml-train`/`ml-predict`; `ml-train`: mốc M3 trên máy DS, đổi code thì `make build S=ml-train` trước; `ml-predict`, `ml-monitor`: chấm và theo dõi, prod chạy qua Airflow) | DE, DS |
 | `make data-pull` | Kéo dữ liệu DVC về máy | DA, DS |
 | `make data-push` | Đẩy dữ liệu đã `dvc add` lên remote chung | Người cập nhật dữ liệu |
 | `make seed-da` | Nạp bản dump Mongo (`data/seed`) vào Mongo local | DA · ⚠ ghi đè collection trùng tên |

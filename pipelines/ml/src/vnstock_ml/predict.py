@@ -31,9 +31,9 @@ import pandas as pd
 
 from vnstock_common.contracts import ContractRegistry, load_registry
 from vnstock_ml.config import SINKS, MLConfig, load_config, to_dict
-from vnstock_ml.data import CheckedBars, DQGateError, load_checked_bars
-from vnstock_ml.features import add_universe, build_features, build_grid, feature_set_version
-from vnstock_ml.labels import make_labels
+from vnstock_ml.data import CheckedBars, DQGateError
+from vnstock_ml.features import feature_set_version
+from vnstock_ml.features.store import FeatureFrame, FeatureTableError, as_frame, load_frame
 from vnstock_ml.serving import records as rec
 from vnstock_ml.serving import scoring as sc
 from vnstock_ml.serving import sinks
@@ -46,16 +46,14 @@ class PredictError(RuntimeError):
     """Không có bản phát hành hợp lệ để ghi (fallback hỏng hoặc bản ghi sai contract)."""
 
 
-def build_frame(checked: CheckedBars, cfg: MLConfig) -> tuple[pd.DataFrame, int]:
-    """Feature + nhãn + universe trên lưới phiên (cùng hàm với ``train.build_panel``); trả (bảng, phiên cuối)."""
-    t = len(checked.calendar) - 1
-    grid = build_grid(checked.bars, checked.calendar, extend_to=t)
-    u = cfg.universe
-    grid = add_universe(grid, u.min_value_vnd, u.min_traded_ratio, u.min_history)
-    lab = make_labels(grid, cfg.horizon_days, cfg.label_floor)
-    f = build_features(grid, cfg.label_floor)
-    f["y"] = lab["y"].to_numpy()
-    return f, t
+def build_frame(checked: CheckedBars | FeatureFrame, cfg: MLConfig) -> tuple[pd.DataFrame, int]:
+    """Feature + nhãn + universe trên lưới phiên (cùng khung với ``train.build_panel``); trả (bảng, phiên cuối).
+
+    T080: ``FeatureFrame`` đọc từ ``gold.ml_features``; nến đã qua gate (test, ``ml.features.source: compute``) thì tính
+    bằng pandas như trước (:func:`~vnstock_ml.features.store.from_bars`, kéo mã nghỉ tới phiên cuối).
+    """
+    ff = as_frame(checked, cfg)
+    return ff.frame, len(ff.calendar) - 1
 
 
 def lookback_start(cfg: MLConfig, cands: Mapping[str, sc.Candidate], today: date) -> tuple[date | None, int | None]:
@@ -80,7 +78,7 @@ def run(
     cfg: MLConfig,
     reg: ContractRegistry,
     cands: Mapping[str, sc.Candidate],
-    checked: CheckedBars,
+    checked: CheckedBars | FeatureFrame,
     *,
     model_name: str,
     prediction_date: date | None = None,
@@ -89,7 +87,8 @@ def run(
     """Chấm và dựng bản ghi (chưa ghi sink). Ném :class:`PredictError` khi không có bản phát hành hợp lệ."""
     t0 = time.time()
     now = now or datetime.now(UTC)
-    frame, t = build_frame(checked, cfg)
+    checked = as_frame(checked, cfg)
+    frame, t = checked.frame, len(checked.calendar) - 1
     feature_date = pd.Timestamp(checked.calendar.sessions[t]).date()
     pdate = prediction_date or feature_date
     if pdate < feature_date:
@@ -168,6 +167,7 @@ def run(
         "feature_set_version": fsv,
         "data_version": checked.snapshot.data_version,
         "data_source": checked.snapshot.source,
+        "features_table": checked.table,  # delta:gold.ml_features@v<n>; None = tính bằng pandas (T080)
         "data_first_date": checked.snapshot.first_date,
         "sessions_loaded": int(len(checked.calendar)),
         "published": published,
@@ -239,7 +239,7 @@ def predict(
     settings: Mapping,
     reg: ContractRegistry | None = None,
     cands: Mapping[str, sc.Candidate] | None = None,
-    loader: Callable[..., CheckedBars] | None = None,
+    loader: Callable[..., CheckedBars | FeatureFrame] | None = None,
     prediction_date: date | None = None,
     asof: date | None = None,
     challenger: bool = True,
@@ -262,8 +262,10 @@ def predict(
             CHAMPION: sc.Candidate(CHAMPION, error="--no-registry: không đọc registry")
         }  # fmt: skip
     start, need = lookback_start(cfg, cands, feature_date or today or date.today())
-    log.info("đọc nến từ %s tới %s (cần ~%s phiên)", start or "đầu dữ liệu", feature_date or "hết", need or "toàn bộ")
-    checked = (loader or (lambda s, e: load_checked_bars(cfg, start=s, end=e, asof=asof)))(start, feature_date)
+    what = "gold.ml_features" if cfg.features.source == "table" else "nến (tính feature bằng pandas)"
+    log.info("đọc %s từ %s tới %s (cần ~%s phiên)", what, start or "đầu", feature_date or "hết", need or "toàn bộ")
+    load = loader or (lambda s, e: load_frame(cfg, settings, start=s, end=e, asof=asof))
+    checked = load(start, feature_date)
     outcome = run(cfg, reg, cands, checked, model_name=cfg.registered_model, prediction_date=prediction_date)
     if feature_date is not None:
         if outcome.feature_date != feature_date:
@@ -303,6 +305,9 @@ def main(argv: list[str] | None = None) -> int:
         )
     except DQGateError as e:
         log.error("DQ gate của nến fail, không ghi dự báo: %s", e)
+        return 1
+    except FeatureTableError as e:
+        log.error("bảng feature không dùng được, không ghi dự báo: %s", e)
         return 1
     except PredictError as e:
         log.error("%s", e)
