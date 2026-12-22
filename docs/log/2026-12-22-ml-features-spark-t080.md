@@ -323,8 +323,81 @@ Bảng `v1-4c9e186d` (version 1) so với pandas, toàn bộ 4.171.792 dòng, 1.
     mọi cột; biến thể được chọn vẫn là `harlog_pool_wls_w250`.
   - Hệ số chỉ có trong run MLflow, mà lần này chạy `--no-mlflow`. Suy ra gián tiếp: dự báo là exp(b·x) với
     \|x\| ~ 10 (log phương sai), nên dự báo lệch 4,6e-12 ứng với hệ số lệch cỡ 5e-13. Đo trực tiếp khi chạy bộ chính
-    thức (mục 3).
+    thức (mục 3). *Bổ sung 23/12: số đo thật là 5,6e-12, cao hơn ước lượng này 10 lần; xem mục 2.9.*
 - Nhãn `y` khác ở 432/69.388 ô, ≤ 3,5e-16 tương đối: nhãn tính từ tổng trượt, nay cộng theo thứ tự cố định.
+
+### 2.9 Bộ chạy chính thức và registry dev (23/12/2026)
+
+- Code ở commit `639c89d` (02ac262: T080; 639c89d: lệnh `retire-stale`), cây làm việc sạch trước và sau khi chạy. MLflow
+  cục bộ `127.0.0.1:5000`, experiment `vnstock-volatility`. Panel đọc từ `delta:gold.ml_features@v2`.
+
+| Bước | Thời gian | Kết quả |
+|---|---|---|
+| `train baselines --garch-top 50 --sanity` | 440 s | HAR-log `f5d5e150`: QLIKE test 0,629524, val 0,655937, trùng mục 2.8 |
+| `train lgbm` | 116 s | `f468bda6`: QLIKE test **0,583339**, val 0,619736, trùng từng chữ số với mục 2.8 |
+| `train stability` (hình ghi vào `data/`, không đè hình của log T064) | 116 s | xong |
+| `train inference` | 21 s | xong |
+| `train calibration` (hình ghi vào `data/`) | 14 s | xong |
+| `train ranking` | 46 s | xong |
+
+- Lần chạy chính thức lặp lại đúng số của lần chạy thử hôm trước (mục 2.8), dù lần trước không có GARCH và sanity. Hai
+  phần đó không đổi panel hay mô hình chính.
+
+**Cho bản cũ nghỉ.** Cổng của HAR-log chỉ chạy ở chế độ champion đầu tiên, và chế độ đó từ chối khi registry đang có
+`@champion` (`policy.evaluate`). Cách đăng ký lại một mô hình sau khi đổi bộ feature chưa có trong thiết kế T072.
+
+- Thêm lệnh `train registry retire-stale --reason`: mọi version có `feature_set_version` khác bộ hiện tại thành
+  `retired`, mất alias, kèm lý do và thời điểm. Version không bị xoá.
+- Vì sao an toàn: từ lúc bộ feature đổi, predict đã loại cả v1 lẫn v2 (`check_fsv`, mục 2.5), nên cho nghỉ không làm
+  mất bản đang chấm.
+- Vì sao không sửa tay trong MLflow: lệnh để lại vết trên tag của version, và dùng lại được ở staging/prod lần đổi bộ
+  feature sau. Có 5 test (client giả), trong đó có test chạy lại sau khi bị ngắt giữa chừng.
+- Không đặt `@previous` về bản cũ: bản đó không chấm được với bộ feature mới, nên không phải chỗ rollback thật.
+
+| # | Bước | Kết quả | Run / version |
+|---|---|---|---|
+| 1 | `registry retire-stale` | v1 (HAR, `@champion`), v2 (LightGBM, `@challenger`) → `retired`, mất alias | – |
+| 2 | `governance --model har` (chế độ champion đầu tiên) | **cho qua.** G1 thiếu 0/19 mục; G2 6/6; G3 `639c89d6` sạch; G4 +20,24 %; G7 +9,48 % (test3); G5, G6, G8 không áp dụng | run cổng `4b5b26bd` |
+| 3 | `registry register` run HAR-log | v3 `@challenger`, `candidate` | run `f5d5e150` |
+| 4 | `registry promote --version 3` | v3 `@champion`, `approved`; không có `@previous` | approval "dev: chưa có PR; …" |
+| 5 | `registry register` run LightGBM | v4 `@challenger`, `candidate`, commit sạch | run `f468bda6` |
+
+- G4 và G7 trùng tới hai chữ số thập phân với cổng của T072 (+20,24 %, +9,48 %), đúng như kỳ vọng vì HAR gần như không
+  đổi.
+- Lần đầu tiên LightGBM trên registry mang commit sạch. v2 trước đây mang `-dirty`, là lý do cổng LightGBM trượt G3 ở
+  T072. Chưa chạy lại cổng LightGBM: cổng đó cần thêm bảng importance (T067) của bộ feature mới, và ADR-0013 mục 11 vẫn
+  đòi chấm bóng ≥ 2 tuần trước khi promote.
+- Trạng thái registry sau khi chạy: [registry.md](2026-12-22-ml-features-spark-t080/registry.md). Card HAR-log:
+  [model-card-harlog.md](2026-12-22-ml-features-spark-t080/model-card-harlog.md). Câu chữ "champion đầu tiên" của card
+  là câu cố định của chế độ cổng.
+
+**Hệ số HAR (kỳ vọng 5), đọc từ model đã log của run cũ `4b44fccd` và run mới `f5d5e150`:**
+
+| | b0 | b(cc5) | b(cc20) | b(cc60) | c |
+|---|---|---|---|---|---|
+| Cũ (v1) | −0,99443221463694 | 0,21713211099016 | 0,29549598425366 | 0,28241933221469 | 1,90908849497649 |
+| Mới (v3) | −0,99443221463847 | 0,21713211099000 | 0,29549598425499 | 0,28241933221310 | 1,90908849497647 |
+
+- Lệch tương đối lớn nhất 5,6e-12 (b(cc60)); `c` lệch 1,3e-14. Cùng phiên fit 03/12/2026.
+- **Mức 1e-12 đặt trước bị vượt 5,6 lần.** Mức đó quên rằng hồi quy khuếch đại sai số đầu vào.
+  - Đo trên cửa sổ fit cuối (68.779 dòng universe, 250 phiên): cond(X) = 66,7, cond(X'X) = 4,45e3. log `cc5`, `cc20`,
+    `cc60` tương quan 0,51–0,81.
+  - Đầu vào chỉ đổi ở bit cuối (`cc5` lệch bản cũ ≤ 3,4e-14 tương đối, log của nó còn nhỏ hơn). Nhân với 4,45e3 ra cận
+    trên cỡ 1e-10, nên 5,6e-12 nằm trong cận.
+  - Kết luận: hai lần fit cho cùng một mô hình. QLIKE lệch 2,1e-14, dự báo lệch ≤ 4,6e-12.
+- Ước lượng gián tiếp ở mục 2.8 (~5e-13) thấp hơn số đo 10 lần, vì đã tính ngược từ dự báo mà bỏ qua việc các hệ số
+  lệch bù trừ nhau.
+
+**Predict với model mới** (host, `--asof 2026-12-10`, sink Parquet ra thư mục tạm): exit 0, 16 giây.
+
+- `@champion` v3 và `@challenger` v4 đều qua `check_fsv`. Phát hành **champion**: 470 dòng (235 phát hành, 235 chấm
+  bóng).
+- So với bản phát hành cũ của cùng ngày (v1, v2, bộ feature `v1-01f8bd04`, trong `data/processed/ml_predictions`):
+
+  | Alias | Version cũ → mới | Mã chung | Lệch tương đối lớn nhất | Trung vị | Spearman |
+  |---|---|---|---|---|---|
+  | champion | 1 → 3 | 235/235 | 2,4e-12 | 2,6e-13 | 1,000000 |
+  | challenger | 2 → 4 | 235/235 | 5,6 % | 1,4 % | 0,9948 |
 
 ## 3. Kỳ vọng và việc còn lại
 
@@ -334,16 +407,14 @@ Bảng `v1-4c9e186d` (version 1) so với pandas, toàn bộ 4.171.792 dòng, 1.
 | 2 | Không còn ô `ret5`/`ret20` có 0 < \|x\| < 1e-12 | **Đạt.** Đếm trên bảng: 0 và 0. Ô bằng đúng 0: 1.155.671 và 650.441 |
 | 3 | Panel train từ bảng trùng panel pandas | **Đạt** (mục 2.5): cùng 4.169.410 dòng, `y` trùng từng bit |
 | 4 | QLIKE LightGBM 0,583 ± 0,002 | **Đạt**: 0,583339 (mục 2.8) |
-| 5 | HAR: hệ số và QLIKE lệch ≤ 1e-12 | QLIKE **đạt** (2,1e-14). Hệ số: đo khi chạy bộ chính thức |
+| 5 | HAR: hệ số và QLIKE lệch ≤ 1e-12 | QLIKE **đạt** (2,1e-14). Hệ số **vượt**: 5,6e-12. Mức đặt trước quên hệ số khuếch đại cond(X'X) = 4,45e3; cận trên ~1e-10 (mục 2.9) |
 | 6 | Job < 5 phút, RAM < 4 GB | **Đạt**: 135–146 s, `anon` đỉnh 2.878 MiB (mục 2.2) |
 | 7 | Predict máy DS và container trùng nhau | **Chưa chạy.** Cần model đăng ký lại và image đã build lại |
 
 Việc còn lại, theo thứ tự:
 
-1. Commit code T080, để run mới mang `git_commit` sạch. Cổng G3 bắt buộc điều này cho run nguồn của version được
-   promote (log T071 mục 8, log T072 mục 1.3).
-2. Chạy bộ chính thức trên commit đó, ghi MLflow: `baselines --garch-top 50 --sanity`, `lgbm`, `inference`,
-   `calibration`, `ranking`. Sau đó cổng HAR, `registry register`, `promote` lên `@champion`, rồi `train challenger`
-   cho LightGBM. Version cũ v1, v2 chuyển `retired`.
+1. ~~Commit code T080~~: xong, `02ac262` và `639c89d` (chưa push).
+2. ~~Chạy bộ chính thức, đăng ký lại~~: xong (mục 2.9). Registry dev: v3 `@champion` HAR-log, v4 `@challenger`
+   LightGBM, cả hai trên bộ feature `v1-4c9e186d`.
 3. Build lại image `vnstock/spark` và `vnstock/ml`, để DAG chạy code mới. Bước này tải jar Delta/Kafka từ Maven.
 4. Kỳ vọng 7: predict trong container so với trên máy DS.
