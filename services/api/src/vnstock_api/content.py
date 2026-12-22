@@ -10,7 +10,7 @@ from elasticsearch import ConnectionError as ESConnectionError
 from elasticsearch import ConnectionTimeout
 from fastapi import APIRouter, Depends, HTTPException, Query
 
-from vnstock_api.deps import cached, db, es, now_vn, require_key, respond
+from vnstock_api.deps import cached, db, es, es_enabled, now_vn, require_key, respond
 from vnstock_api.market import known_symbols
 
 router = APIRouter(dependencies=[Depends(require_key)])
@@ -45,6 +45,8 @@ def news(
         query["bool"]["minimum_should_match"] = 1
 
     def compute() -> dict:
+        if not es_enabled():
+            raise HTTPException(503, "Dịch vụ tìm kiếm tin tức tạm thời chưa sẵn sàng.")
         try:
             r = es().search(
                 index="vnstock-news",

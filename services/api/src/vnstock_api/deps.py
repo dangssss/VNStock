@@ -61,6 +61,11 @@ def set_handles(client: Any = None, es_client: Any = None) -> None:
         _handles["es"] = es_client
 
 
+def es_enabled() -> bool:
+    """False where the environment does not deploy Elasticsearch (staging): skip ES instead of timing out."""
+    return bool(settings()["serving"]["elasticsearch"].get("enabled", True))
+
+
 def require_key(x_api_key: str | None = Header(default=None)) -> None:
     """Constant-time API key check (NF-32); every endpoint except /health depends on it."""
     expected = os.getenv("API_KEY", "")

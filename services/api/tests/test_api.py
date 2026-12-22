@@ -102,6 +102,29 @@ def test_news_when_search_service_is_offline(client, monkeypatch):
     assert client.get("/api/v1/health").json()["status"] == "degraded"
 
 
+def test_search_not_deployed_is_not_degraded(client, monkeypatch):
+    """staging: serving.elasticsearch.enabled = false → ES is never called, health stays ok, news answers 503 at once."""
+
+    def search(**kwargs):
+        raise AssertionError("ES must not be called when search is disabled")
+
+    monkeypatch.setattr(deps.es(), "search", search)
+    for mod in ("market", "content"):
+        monkeypatch.setattr(f"vnstock_api.{mod}.es_enabled", lambda: False)
+    health = client.get("/api/v1/health").json()
+    assert health["status"] == "ok" and health["layers"]["news"] is None and health["layers"]["speed"]
+    assert client.get("/api/v1/news", headers=KEY).status_code == 503
+    assert client.get("/api/v1/rankings/trending", headers=KEY).status_code == 200
+
+
+def test_staging_config_disables_search():
+    from vnstock_common.settings import load_settings
+
+    assert load_settings("staging")["serving"]["elasticsearch"]["enabled"] is False
+    assert load_settings("dev")["serving"]["elasticsearch"]["enabled"] is True
+    assert load_settings("prod")["serving"]["elasticsearch"]["enabled"] is True
+
+
 def test_api_key_required(client):
     assert client.get("/api/v1/rankings/gainers").status_code == 401
     assert client.get("/api/v1/rankings/gainers", headers={"X-API-Key": "wrong"}).status_code == 401

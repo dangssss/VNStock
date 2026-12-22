@@ -33,6 +33,8 @@ curl -H 'X-API-Key: dev' localhost:8000/api/v1/rankings/gainers?window=24h
   1h = chỉ mã có realtime, gốc = tick cuối trước 60 phút giao dịch.
 - `news`: index `vnstock-news` chưa có (sink tạo khi có bài đầu tiên) → trả danh sách rỗng; ES không kết nối được
   → `503` (timeout 5 s, không retry), dashboard hiện cảnh báo thay vì lỗi.
+- `serving.elasticsearch.enabled: false` (staging, không bật profile `search`): API không gọi ES — `health` vẫn `ok`
+  với `layers.news = null`, `news` trả `503` ngay, `rankings/trending` tính không có số tin.
 - `predictions` (OpenAPI 1.2.0, `gold.price_predictions` 1.1.0): contract có tham số `model_alias` (champion,
   challenger, fallback) và các field `sigma_1d`, `baseline_score`, `score_rank`, `feature_date`… Code hiện **chưa lọc
   theo `model_alias`**, trả mọi bản của ngày mới nhất — cần sửa khi predict (T081) ghi bản challenger.

@@ -5,6 +5,9 @@ kafka:
     max_poll_records: 200        # laptop 8 GB như dev
 speed:
   trigger_interval: 10 seconds   # micro-batch nhanh để người xem thấy số nhảy
+serving:
+  elasticsearch:
+    enabled: false               # STG_PROFILES không có `search` (RAM): /health không báo degraded, /news trả 503 ngay
 logging:
   level: INFO
   format: json
