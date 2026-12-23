@@ -124,7 +124,9 @@ make build S=ml-train      # mỗi lần đổi code: image mang GIT_COMMIT củ
 make job J=ml-train        # baselines --garch-top 50 --sanity; đọc/ghi ./data qua volume
 ```
 
-- Job cần `data/interim` có bản kéo nến, bảng sàn gần đúng và snapshot của DQ gate.
+- Job cần `data/interim` có bản kéo nến, bảng sàn gần đúng và snapshot của DQ gate. Bản kéo nến: `make data-pull`, hoặc
+  kéo lại từ DNSE bằng `make ml-crawl` (crawler REST + `python -m vnstock_ml.data.crawl_export`, ~15 phút); kéo lại
+  thì giá đã điều chỉnh và `data_version` đổi, nên `dvc add` + `make data-push` ngay sau đó.
 - Đo ngày 15/12/2026: chạy 266 s, RAM đỉnh 3,06 GiB (anon), nên trần của job là 4g.
 - Kết quả trùng bản chạy từ venv: bảng HAR và naive lệch ≤ 1e-13; tham số GARCH lệch ≤ 5e-5, nên bảng top 50 trùng ở
   4 chữ số.

@@ -244,8 +244,11 @@ stg-tunnel-off: ## Đóng đường vào (dừng connector; hostname báo lỗi 
 
 stg-quick: ## Quick tunnel (không cần tên miền): in link *.trycloudflare.com CÔNG KHAI cho Streamlit + MLflow
 	$(STG) --profile staging-quick up -d tunnel-quick-app tunnel-quick-mlflow
-	@for s in tunnel-quick-app tunnel-quick-mlflow; do u=""; for i in $$(seq 1 20); do \
-	  u=$$($(STG) --profile staging-quick logs $$s 2>&1 | grep -o 'https://[a-z0-9-]*\.trycloudflare\.com' | tail -1); \
+	@# Chỉ đọc log từ lần khởi động hiện tại: stop/start giữ log cũ, link cũ (đã chết) vẫn nằm trong đó.
+	@for s in tunnel-quick-app tunnel-quick-mlflow; do u=""; \
+	  since=$$(docker inspect -f '{{.State.StartedAt}}' $(STG_PROJECT)-$$s-1); \
+	  for i in $$(seq 1 20); do \
+	  u=$$($(STG) --profile staging-quick logs --since "$$since" $$s 2>&1 | grep -o 'https://[a-z0-9-]*\.trycloudflare\.com' | tail -1); \
 	  [ -n "$$u" ] && break; sleep 2; done; echo "$$s: $${u:-chưa có link — make stg-logs S=$$s}"; done
 	@grep -qE '^MLFLOW_ALLOWED_HOSTS=[^#]*trycloudflare' $(STG_ENV) || \
 	  echo "! MLflow trả 403 qua link này: đặt MLFLOW_ALLOWED_HOSTS=*.trycloudflare.com trong $(STG_ENV) rồi make stg-up"
@@ -285,6 +288,21 @@ data-pull: ## Kéo dataset (DVC) về máy (cần MinIO: make data-store)
 
 data-push: ## Đẩy dataset đã `dvc add` lên remote chung (MinIO)
 	$(DVC) push
+
+# Bản kéo DNSE cho nguồn dnse_crawl (máy DS): crawler REST của v1 (poc/, không có trên nhánh staging) ghi CSV vào
+# CRAWL_DIR (chạy lại thì chỉ tải phần thiếu), rồi vnstock_ml.data.crawl_export xuất data/interim/dnse_bars_1d_*.parquet.
+CRAWL_DIR ?= data/raw/dnse
+CRAWL_FROM ?= 2012-03-01
+CRAWLER = export DNSE_API_KEY="$(call env_val,DNSE_API_KEY)" DNSE_API_SECRET="$(call env_val,DNSE_API_SECRET)" \
+	DATA_DIR="$(CURDIR)/$(CRAWL_DIR)" && cd poc/vnstock-data-stack-1.0.0 && uv run -q --no-project --with "dnse-sdk-openapi==2.4.1" --with "urllib3>=2.2,<3" --with "websockets>=13,<16" \
+	--with "msgpack>=1.0,<2" --with certifi --with tzdata python -m dnse_crawl.rest --env /dev/null
+.PHONY: ml-crawl
+ml-crawl: ## (DS) Kéo nến 1D cổ phiếu + chỉ số từ DNSE REST (~15 phút) → data/interim/dnse_bars_1d_{stock,index}.parquet
+	$(CRAWLER) instruments
+	$(CRAWLER) index-history --from 2000-07-28
+	$(CRAWLER) ohlc --all --resolution 1D --from $(CRAWL_FROM)
+	uv run python -m vnstock_ml.data.crawl_export --crawl $(CRAWL_DIR) --out data/interim
+	@echo "→ dvc add data/interim/dnse_bars_1d_stock.parquet data/interim/dnse_bars_1d_index.parquet $(CRAWL_DIR)/instruments.csv && make data-push"
 
 airflow-password: ## In mật khẩu admin Airflow (sinh lần đầu)
 	$(COMPOSE) --profile orchestration exec airflow cat /opt/airflow/simple_auth_manager_passwords.json.generated

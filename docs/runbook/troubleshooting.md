@@ -75,3 +75,10 @@ Thiết lập remote: [data/README.md](../../data/README.md).
 | MinIO không khởi động, log `MINIO_ROOT_PASSWORD length should be at least 8` | Mật khẩu trống hoặc quá ngắn | Đặt `MINIO_ROOT_PASSWORD` ≥ 8 ký tự, chỉ chữ + số, rồi `make data-store` |
 | `docker pull minio/minio` báo `pull access denied` | MinIO đã ngừng phát hành image community | Dùng image đã ghim trong compose (`coollabsio/minio`); không đổi về `minio/minio` |
 | `dvc remote modify team endpointurl http://<team-server>:9000` báo `no such file or directory` | zsh đọc `<…>` là chuyển hướng file | Viết địa chỉ thật, bỏ dấu `< >` |
+
+## Notebook và môi trường Python (máy DS)
+
+| Triệu chứng | Nguyên nhân | Cách sửa |
+|---|---|---|
+| Notebook EDA: `IO Error: No files found … data/interim/dnse_bars_1d_stock.parquet` | Máy chưa có bản kéo DNSE (nguồn `dnse_crawl`) | `make data-pull` (cần MinIO: `make data-store` hoặc máy chủ). Remote chưa có thì `make ml-crawl` rồi `dvc add` + `make data-push` ([log](../log/2026-12-23-dnse-recrawl.md)) |
+| `import lightgbm` / `make test` trên macOS: `Library not loaded: @rpath/libomp.dylib` | LightGBM cần OpenMP, macOS không có sẵn | `brew install libomp` |

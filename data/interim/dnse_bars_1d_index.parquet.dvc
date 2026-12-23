@@ -1,0 +1,5 @@
+outs:
+- md5: 498576f4f26be6b89fdde7632ab3a7ae
+  size: 480547
+  hash: md5
+  path: dnse_bars_1d_index.parquet
