@@ -440,11 +440,22 @@ trong lần thử. Mục 2.5 chỉ đo thời gian trên máy DS nên không th�
 - `train challenger` chạy trọn trong container với một MLflow tạm, nên registry dev không đổi.
 - Test: thêm 3 test cho hàm đọc. Cả bộ 431 đạt, 1 bỏ qua.
 
-**Chưa làm được: chạy trọn `job build --asof` trên image spark mới.** Job bị dừng tay ở giây 116, vì ổ C của máy DS còn
-846 MB. Máy đang chạy việc khác nên bộ nhớ ảo của Windows nới tới 40 GB. Bảng không bị ảnh hưởng: vẫn ở version 2, vì
-Delta chỉ commit khi ghi xong; thư mục bảng không có file nào mới hơn 22/12. Lệnh `job build` đã chạy trọn ba lần hôm
-22/12 bằng cách mount code vào image cũ (mục 2.2; hai lần sau đúng bộ `v1-4c9e186d`), nhưng cả ba lần đều không có
-`--asof`. Phần còn chưa có bằng chứng là image mới chạy trọn dữ liệu thật, và nhánh kiểm độ tươi của `--asof`.
+**Chạy trọn `job build --asof 2026-12-10` trên image spark mới.** Đúng lệnh và trần RAM của DAG (3.584 MiB); thêm
+giới hạn 4 CPU để máy còn chạy việc khác. Không mount code.
+
+| Đo | Kết quả |
+|---|---|
+| Exit, thời gian | 0; job 133,8 s (gate 9,3 s, Spark 66,9 s), cả container 138 s |
+| Bảng | `delta:gold.ml_features@v3`, 4.171.792 dòng, phiên cuối 10/12/2026, 235 mã universe |
+| So với v2, ghép theo (`symbol`, `trade_date`) | 27 cột trùng từng ô; chỉ `computed_at` khác, vì là giờ ghi |
+| Luật không đạt | chỉ `enough_universe` (warn), 1.442/3.618 phiên, như mục 2.2 |
+| RAM container | `anon` đỉnh 2.993 MiB; `memory.peak` chạm trần 3.584 MiB do tính cả page cache, không OOM |
+
+- `anon` đỉnh cao hơn lần 3 của mục 2.2 (2.878 MiB) và chỉ cách mức 3 GiB cũ 79 MiB. Quyết định nâng trần lên 3.584 MiB ở
+  mục 2.6 là cần thiết.
+- Lần thử đầu bị dừng tay ở giây 116, vì ổ C của máy DS còn 846 MB: các việc khác đang chạy làm bộ nhớ ảo của Windows nới
+  tới 40 GB. Bảng không bị ảnh hưởng, vì Delta chỉ commit khi ghi xong. Lần chạy đạt ở trên làm lúc máy rảnh; RAM trống
+  của máy (16 GB) vẫn xuống tới 93 MB. Trên máy DS không nên chạy job này cùng lúc với việc nặng khác.
 
 ## 3. Kỳ vọng và việc còn lại
 
@@ -455,7 +466,7 @@ Delta chỉ commit khi ghi xong; thư mục bảng không có file nào mới h�
 | 3 | Panel train từ bảng trùng panel pandas | **Đạt** (mục 2.5): cùng 4.169.410 dòng, `y` trùng từng bit |
 | 4 | QLIKE LightGBM 0,583 ± 0,002 | **Đạt**: 0,583339 (mục 2.8) |
 | 5 | HAR: hệ số và QLIKE lệch ≤ 1e-12 | QLIKE **đạt** (2,1e-14). Hệ số **vượt**: 5,6e-12. Mức đặt trước quên hệ số khuếch đại cond(X'X) = 4,45e3; cận trên ~1e-10 (mục 2.9) |
-| 6 | Job < 5 phút, RAM < 4 GB | **Đạt**: 135–146 s, `anon` đỉnh 2.878 MiB (mục 2.2) |
+| 6 | Job < 5 phút, RAM < 4 GB | **Đạt**: 134–146 s, `anon` đỉnh 2.993 MiB (mục 2.2, 2.10) |
 | 7 | Predict máy DS và container trùng nhau | **Đạt** (mục 2.10): LightGBM trùng từng bit 235/235 mã; HAR lệch ≤ 1,1e-16 ở 2 mã |
 
 Việc còn lại, theo thứ tự:
@@ -465,4 +476,4 @@ Việc còn lại, theo thứ tự:
    LightGBM, cả hai trên bộ feature `v1-4c9e186d`.
 3. ~~Build lại image `vnstock/spark` và `vnstock/ml`~~: xong (mục 2.10).
 4. ~~Kỳ vọng 7~~: đạt. Phép đo RAM đi kèm tìm ra lỗi đọc bảng, đã sửa ở `29a5b6d`.
-5. Chạy trọn `job build --asof <phiên>` trên image spark mới, khi máy DS có chỗ trống ở ổ C.
+5. ~~Chạy trọn `job build --asof` trên image spark mới~~: đạt (mục 2.10). T080 xong.

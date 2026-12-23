@@ -99,8 +99,8 @@ services:
       - ./data:/opt/vnstock/data
     command: ["python", "-m", "vnstock_ml.features.job", "build"]
     deploy:
-      # đo 22/12/2026, toàn lịch sử 4,17 triệu dòng, driver 1536m: bộ nhớ ẩn danh đỉnh 2.878 MiB (memory.stat anon;
-      # memory.peak gồm cả page cache của file đang ghi nên chạm trần mà không OOM). Dư ~20 %. Log T080 mục 2
+      # đo 22–23/12/2026, toàn lịch sử 4,17 triệu dòng, driver 1536m: bộ nhớ ẩn danh đỉnh 2.878–2.993 MiB (memory.stat
+      # anon; memory.peak gồm cả page cache của file đang ghi nên chạm trần mà không OOM). Dư ~16 %. Log T080 mục 2.10
       resources: {limits: {memory: 3584m}}
 
 volumes:
