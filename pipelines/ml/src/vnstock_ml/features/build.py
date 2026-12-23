@@ -33,6 +33,19 @@ def _rss_mib() -> int:
     return int(resource.getrusage(resource.RUSAGE_SELF).ru_maxrss / 1024)
 
 
+def release_memory() -> None:
+    """Trả cho hệ điều hành phần RAM Python đã giải phóng, để JVM trong cùng container dùng.
+
+    Chỉ ``del`` thì Arrow (mimalloc) và glibc vẫn giữ khoảng 1 GiB suốt lúc Spark tính (log 2026-12-24-ml-spark-rerun).
+    """
+    import ctypes
+
+    import pyarrow as pa
+
+    pa.default_memory_pool().release_unused()
+    ctypes.CDLL("libc.so.6").malloc_trim(0)  # glibc: image vnstock/spark là Debian
+
+
 def _spark_uri(cfg: MLConfig, settings: Mapping) -> str:
     """URI cho Spark: thư mục cục bộ phải có ``file://`` vì ``fs.defaultFS`` của image là HDFS."""
     uri, _ = table_location(cfg, settings)
@@ -113,7 +126,8 @@ def build(cfg: MLConfig, settings: Mapping, asof: date | None) -> dict:
     fsv, snap, uri = feature_set_version(), checked.snapshot, _spark_uri(cfg, settings)
     with tempfile.TemporaryDirectory(prefix="ml_features_") as tmp:
         rows = spark_rows(spark, checked, cfg, Path(tmp)).persist()
-        del checked  # trả RAM của nến trước khi Spark tính
+        del checked
+        release_memory()  # trả RAM của nến trước khi Spark tính
         n = rows.count()
         t_spark = time.time() - t0 - t_gate
         rules = enforce(rows, asof)

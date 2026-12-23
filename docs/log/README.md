@@ -10,6 +10,7 @@ Quy tắc:
 
 | Ngày | Loại | Mục |
 |---|---|---|
+| 2026-12-24 | Số đo | [Chạy lại job feature trên Spark thật sau khi sắp lại code: bảng trùng từng bit với bảng đang dùng (4.171.792 dòng); sửa chỗ Python giữ RAM trong lúc Spark tính, đỉnh 3.280 → 2.552 MiB](2026-12-24-ml-spark-rerun.md) |
 | 2026-12-24 | Quyết định | [Dự báo theo ngành `gold.sector_predictions` 1.0.0: trung bình đều dự báo của các mã, ngành từ 5 mã; vì sao không gộp theo phương sai; xếp hạng ngành ngang với biến động 20 phiên gần nhất, dấu của `score − baseline_score` không báo được tăng/giảm](2026-12-24-ml-sector-forecast.md) |
 | 2026-12-23 | Quyết định | [Rà và sắp lại code khối ML theo SOLID: `train.py` 2.409 → 55 dòng, gói `training/`, `evaluation/`, `experiments/`, bỏ phần không ai gọi, hình vẽ chuyển sang notebook; so cũ–mới: 99 file kết quả, 169 run MLflow, 369.362 ô predict/monitor không đổi (M6)](2026-12-23-ml-code-cleanup.md) |
 | 2026-12-23 | Số đo | [Chương 7 của báo cáo: bảng và hình ↔ run MLflow, CSV trùng metric của 18 run, 63 trích dẫn đủ mục; đính chính cách dẫn Hansen & Lunde (2005) trong log M3; đã lên Overleaf, 70 trang; đã sửa 16 chỗ ở phần chung: 10 chỗ tả bản ML cũ, 6 chỗ nhỏ (M6: T090, T091)](2026-12-23-ml-report-ch7.md) |
