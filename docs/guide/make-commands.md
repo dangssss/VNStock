@@ -73,7 +73,8 @@ Chi tiết từng preset: [chạy theo role](dev-roles.md). `make roles` in role
 | `make spark-job J=<job> [ARGS="…"]` | Job Spark một lần (local mode), ví dụ `J=bars ARGS="--since 2000-01-01"` | DE (cần thêm ~2 GB) |
 | `make batch-job J=<job>` | Job Python không cần JVM, ví dụ `J=corp_events` | DE |
 | `make job J=<service>` | Service chạy một lần, ví dụ `J=sector-loader` (`ml-features`: job Spark ghi `gold.ml_features`, chạy trước `ml-train`/`ml-predict`; `ml-train`: mốc M3 trên máy DS, đổi code thì `make build S=ml-train` trước; `ml-predict`, `ml-monitor`: chấm và theo dõi, prod chạy qua Airflow) | DE, DS |
-| `make data-pull` | Kéo dữ liệu DVC về máy | DA, DS |
+| `make data-store` | Bật MinIO (remote DVC, profile `dvc`) và tạo bucket `vnstock-dvc`; console :9011 | 🔒 máy chủ prod (laptop trỏ tới đó, [data/README](../../data/README.md)); hoặc thử DVC một mình |
+| `make data-pull` | Kéo dữ liệu DVC về máy (từ MinIO) | DA, DS |
 | `make data-push` | Đẩy dữ liệu đã `dvc add` lên remote chung | Người cập nhật dữ liệu |
 | `make seed-da` | Nạp bản dump Mongo (`data/seed`) vào Mongo local | DA · ⚠ ghi đè collection trùng tên |
 | `make mongo-dump` | Dump `serving_batch` và `app` ra `data/seed` | 🔒 máy có dữ liệu thật (prod) |
@@ -98,11 +99,12 @@ Chạy trong worktree `../<repo>-staging`, trừ các lệnh ghi "thư mục dev
 
 | Lệnh | Làm gì | Ghi chú |
 |---|---|---|
-| `make stg-release [TAG=demo-YYYYMMDD]` | Đưa nhánh `staging` lên đúng `origin/main`, có thể gắn tag | 🔒 thư mục dev · ⚠ đẩy nhánh lên GitHub |
+| `make stg-release [TAG=demo-YYYYMMDD]` | Đưa nhánh `staging` lên `origin/main` bỏ `STG_EXCLUDE` (`docs notebooks poc`) bằng một commit release fast-forward, có thể gắn tag | 🔒 thư mục dev · ⚠ đẩy nhánh lên GitHub |
 | `make stg-worktree` | Tạo worktree `../<repo>-staging` | 🔒 thư mục dev, một lần |
 | `make stg-snapshot` | Chụp dữ liệu lake → `data/staging` | 🔒 thư mục dev (project `vnstock` có lake) |
 | `make stg-init` | Nạp Mongo + lake staging (train + predict bỏ tới M5, ADR-0013) | Lần đầu, ~1 phút |
 | `make stg-up` | Bật staging + phát lại phiên đã chụp | ⚠ dừng project `vnstock` (dev) |
+| `make stg-lake` | HDFS staging sẵn sàng: chờ namenode rời safe mode, tự restart datanode nếu 30 s chưa có datanode nào | `stg-up` tự gọi |
 | `make stg-tunnel` | Mở đường vào qua Cloudflare tunnel, in hostname đang mở | ⚠ mở truy cập từ Internet (qua Access) |
 | `make stg-tunnel-off` | Đóng đường vào | Sau buổi demo |
 | `make stg-quick` | Quick tunnel khi chưa có tên miền: in link `*.trycloudflare.com` cho Streamlit và MLflow | ⚠ link công khai, không có Access; đổi mỗi lần bật lại |

@@ -19,7 +19,7 @@ from typing import Literal
 from fastapi import APIRouter, Depends, HTTPException, Query
 
 from vnstock_api import calc
-from vnstock_api.deps import VN, cached, clean, db, es, now_vn, pick, require_key, respond
+from vnstock_api.deps import VN, cached, clean, db, es, es_enabled, now_vn, pick, require_key, respond
 from vnstock_common.market_calendar import is_trading_time, session_fraction
 
 Window = Literal["1h", "24h", "7d"]
@@ -95,6 +95,8 @@ def news_counts(window: str, now: datetime) -> tuple[dict, set]:
     """Articles per symbol in the window + symbols the crawler covers (seed pages in 30 days); ES down → empty."""
     start = {"1h": calc.trading_minutes_back(now, 60), "24h": calc.session_start(calc.last_session_day(now)),
              "7d": now - timedelta(days=7)}[window]  # fmt: skip
+    if not es_enabled():
+        return {}, set()
     try:
         r = es().search(index="vnstock-news", size=0, query={"range": {"published_at": {"gte": start.isoformat()}}},
                         aggs={"s": {"terms": {"field": "symbols", "size": 3000}}})  # fmt: skip
@@ -193,6 +195,9 @@ def health() -> dict:
         status = "ok"
     except Exception:  # noqa: BLE001 — health must answer even when Mongo is down
         layers, status = {}, "down"
+    if not es_enabled():  # search not deployed here (staging): no news layer, not a degradation
+        layers["news"] = None
+        return {"status": status, "layers": layers, "trading_time": is_trading_time(), "checked_at": now}
     try:
         r = es().search(
             index="vnstock-news",

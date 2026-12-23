@@ -44,6 +44,7 @@ Trong lúc chạy job, preset cần thêm khoảng 2 GB.
 - **DA:** máy chủ prod chạy `make mongo-dump`, `dvc add` rồi `make data-push`. DA chạy
   `make data-pull && make up-da && make seed-da` để có Mongo giống prod.
 - **DS:** dùng Parquet export của gold qua DVC (`make data-pull`).
+- Remote DVC là MinIO **trên máy chủ prod** (`make up-all` đã bật, profile `dvc`). Mỗi laptop trỏ tới đó một lần bằng `dvc remote modify --local team endpointurl/access_key_id/secret_access_key` ([data/README.md](../../data/README.md)). Chỉ thử DVC một mình thì `make data-store` bật MinIO ngay trên laptop (~0,2 GB), nhưng remote đó không có dữ liệu của prod.
 
 ## Giao diện local
 
@@ -52,6 +53,7 @@ Trong lúc chạy job, preset cần thêm khoảng 2 GB.
 | Streamlit (9 trang) | http://localhost:8501 | `APP_PASSWORD` |
 | API (OpenAPI) | http://localhost:8000/docs | header `X-API-Key: API_KEY` |
 | MLflow | http://localhost:5000 | |
+| MinIO console (remote DVC) | http://localhost:9011 (S3 API :9010) | `MINIO_ROOT_USER` / `MINIO_ROOT_PASSWORD` trong `.env` |
 | Kibana · Airflow · HDFS | :5601 · `AIRFLOW_PORT` (:8088) · `HDFS_UI_PORT` (:9870) | Airflow: `AIRFLOW_ADMIN_USER` / `AIRFLOW_ADMIN_PASSWORD` trong `.env` (để trống → `make airflow-password`) |
 | Spark | Streaming UI `SPARK_STREAMING_UI_PORT` (:4040, tab Structured Streaming) · master :8080 (chỉ prod, `spark-cluster`) | Job batch Spark chạy trong container một lần, không có UI cố định |
 

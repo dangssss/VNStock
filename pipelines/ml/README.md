@@ -514,6 +514,20 @@ Test: `test_monitor.py` (C16: PSI đúng). Thiết kế, ngưỡng, số đo:
 Test: `pipelines/orchestration/tests/test_ml_dags.py`, `test_registry.py`. Thiết kế, số đo:
 [log T083](../../docs/log/2026-12-21-ml-dags-t083.md).
 
+## Contract của khối ML (#57, ADR-0013 mục 3, 7–10)
+
+Đã khai trong `contracts/`, code đọc/ghi theo đúng các file này (xem [data catalog](../../docs/02-data-layer/data-catalog.md)):
+
+| Contract | Phiên bản | Vai trò | Task ghi |
+|---|---|---|---|
+| `gold.ml_features` | 1.1.0 | Feature store offline, một dòng/(mã, phiên, `feature_set_version`); train và predict cùng đọc | T080 (`vnstock_ml.features`) |
+| `gold.price_predictions` | 1.1.0 | Bản `champion`/`fallback` + chấm bóng `challenger`; `score` = %/năm, thêm `sigma_1d`, `baseline_score`, lineage | T081 (`vnstock_ml.predict`) |
+| `gold.ml_monitoring` | 1.0.0 | Monitoring 5 lớp, dạng dài (một chỉ số/dòng), đẩy lên Kibana | T082 (`vnstock_ml.monitor`) |
+| Luật `ml_band_breach` | alerts 1.2.0 | Cảnh báo giá vượt `2 · sigma_1d`; đang `enabled: false` | T085 (alert engine) |
+| `/api/v1/predictions` | OpenAPI 1.2.0 | Tham số `model_alias`; mặc định trả bản phát hành của ngày mới nhất | DE |
+
+Quality rule: `contracts/rules/quality/gold_ml_features.yaml`, `gold_price_predictions.yaml`.
+
 ## Quy ước MLflow (task T006, ADR-0013 mục 4, 6, 8)
 
 Code: [`vnstock_ml.tracking`](src/vnstock_ml/tracking/conventions.py). Test: `uv run pytest pipelines/ml/tests`.

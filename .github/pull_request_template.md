@@ -24,7 +24,7 @@
 - [ ] Breaking: đã có kế hoạch chạy song song (topic `.v<N+1>` / `/api/v2`) — ghi ở dưới
 
 ### Nếu đổi model / dataset
-- [ ] `dvc push` xong, file `.dvc` trong PR
+- [ ] `make data-push` xong (remote MinIO), file `.dvc` trong PR
 - [ ] Link MLflow run + metric so với `@champion` hiện tại
 
 ## Cách kiểm tra

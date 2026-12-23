@@ -27,13 +27,14 @@ khi đã có tên miền.
 ## 0. Đưa code lên staging (thư mục dev)
 
 ```bash
-make stg-release [TAG=demo-YYYYMMDD]   # staging = origin/main (fast-forward), worktree staging tự pull
+make stg-release [TAG=demo-YYYYMMDD]   # staging = origin/main bỏ docs, notebooks, poc (fast-forward), worktree tự pull
 make stg-worktree                       # lần đầu: tạo ../<repo>-staging
 ```
 
 - Staging chỉ nhận code đã vào `main`. `main` cần một review được duyệt, nên sửa tài liệu hay code cho buổi demo phải
   merge PR trước rồi mới `stg-release`.
 - Sau `stg-release`, chạy lại `make stg-up` trong worktree nếu có đổi code hoặc Dockerfile. Chỉ đổi tài liệu thì không cần.
+- Worktree staging không có `docs/`, `notebooks/`, `poc/`: mở runbook này từ thư mục dev hoặc GitHub.
 
 ## 1. Chuẩn bị dữ liệu (một lần, thư mục dev, nơi project `vnstock` có lake)
 
@@ -44,7 +45,7 @@ make mongo-dump          # serving_batch + app → data/seed
 ```
 
 `stg-snapshot` tự chọn phiên có nhiều tick nhất. Muốn chọn phiên khác: `make stg-snapshot ARGS="--tick-date 2026-11-26"`.
-Muốn chia sẻ bản chụp: `dvc add data/staging data/seed` rồi `make data-push`.
+Muốn chia sẻ bản chụp: `dvc add data/staging data/seed` rồi `make data-push` (cần MinIO: máy chủ, hoặc `make data-store`; `make stg-up` dừng MinIO local vì nó thuộc project `vnstock`).
 
 ## 2. Secret
 

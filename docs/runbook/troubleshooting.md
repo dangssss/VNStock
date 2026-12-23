@@ -19,6 +19,7 @@ Tra theo triệu chứng. Khi gặp lỗi mới đã có cách sửa, thêm mộ
 |---|---|---|
 | Producer/consumer báo topic không tồn tại | Kafka tắt auto-create topic | `make topics` (staging: `make stg-up` tự chạy) |
 | Bản ghi biến mất khỏi luồng | Không khớp contract, đã vào dead-letter | Xem topic `ops.deadletter.v1` (trường `error`) |
+| Trang Tin tức: "Dịch vụ dữ liệu tạm thời chưa sẵn sàng" | API trả `503`: không kết nối được Elasticsearch. Trên staging là bình thường: không bật ES (`serving.elasticsearch.enabled: false`) | `docker compose ps elasticsearch`, bật lại ES (hoặc `make mem` nếu bị kill vì RAM). Index chưa có tin thì trang chỉ trống, không lỗi |
 | Nến 1D của hôm nay chưa có trong phiên | API 1D của DNSE chưa trả nến ngày đang giao dịch ([log](../log/2026-11-30-dnse-observations.md)) | Đợi snapshot chốt phiên sau 15:05 |
 
 ## Airflow
@@ -44,6 +45,7 @@ Các bước vận hành đầy đủ: [runbook Airflow](airflow.md).
 | MLflow trả 403 khi vào qua `mlflow.<domain>` | Hostname lạ chưa được cho phép | Đặt `MLFLOW_ALLOWED_HOSTS=mlflow.<domain>` trong `.env.staging` (`make stg-tunnel` in ra giá trị) rồi `make stg-up` |
 | Đăng nhập Streamlit staging báo sai mật khẩu | Dùng `APP_PASSWORD` của `.env`; staging đọc `.env.staging` sau nên giá trị đó đè lên | Dùng `APP_PASSWORD` trong `.env.staging` ([runbook demo](staging-demo.md) bước 2) |
 | `spark-streaming` khởi động lại vài lần ngay sau `make stg-up`, log có `SafeModeException` | Namenode vừa tạo lại, còn ở safe mode | Chờ ~1 phút. Bình thường nếu sau đó có "speed layer running" và số restart đứng yên |
+| `make stg-up` dừng ở `dependency failed to start: container vnstock-staging-namenode-1 is unhealthy`, `app`/`spark-streaming` kẹt *Created* | Namenode ở safe mode quá 5 phút vì không datanode nào đăng ký (22/12: namenode chạy 39 phút không có datanode) | `stg-up` giờ chạy `make stg-lake` trước: chờ safe mode OFF, sau 30 s chưa có datanode thì restart datanode. Chạy lại `make stg-up`; còn lỗi thì `make stg-logs S=namenode` |
 | `make stg-ps` chỉ còn `tunnel-named` (hoặc trống) | Container staging đã bị `docker compose down`; volume vẫn còn | `make stg-up` (không cần `stg-init`) |
 | Link `*.trycloudflare.com` báo "không tìm thấy địa chỉ" ngay sau `make stg-quick` | DNS của link mới chưa có, hoặc máy đã nhớ kết quả "không tồn tại" từ lần thử quá sớm | Đợi 1–2 phút hoặc mở bằng 4G |
 | Link `*.trycloudflare.com` trả 530 | Quick tunnel đã tắt hoặc khởi động lại (link cũ chết vĩnh viễn) | `make stg-quick` để lấy link mới rồi gửi lại |
@@ -59,3 +61,17 @@ Các bước vận hành đầy đủ: [runbook Airflow](airflow.md).
 | `make stg-*` dừng với "Thiếu …" hoặc "còn change-me" | Thiếu `.env.staging`, snapshot hoặc bản dump Mongo | Làm theo đúng lệnh in ra ([runbook demo](staging-demo.md) bước 1–2) |
 | `make stg-*` cảnh báo "đang ở nhánh …" | Đang chạy staging ngoài worktree nhánh `staging` | `cd ../<repo>-staging`, hoặc `make stg-worktree` |
 | Streamlit báo khoá đăng nhập | Sai `APP_PASSWORD` 5 lần | Đợi 5 phút |
+
+## DVC và MinIO
+
+Thiết lập remote: [data/README.md](../../data/README.md).
+
+| Triệu chứng | Nguyên nhân | Cách sửa |
+|---|---|---|
+| `make data-pull/push`: `Could not connect to the endpoint URL` | MinIO không chạy, hoặc laptop còn trỏ `localhost:9010` thay vì máy chủ | Máy chạy MinIO: `make data-store` (`make stg-up` dừng MinIO local). Laptop: `dvc remote modify --local team endpointurl http://<máy chủ>:9010` |
+| `make data-store`: `Bind for 0.0.0.0:9000 failed: port is already allocated` | `.env` cũ đặt `MINIO_PORT=9000`; HDFS của stack khác giữ cổng 9000 | Đổi `MINIO_PORT=9010` (mặc định), sửa `endpointurl` cho khớp |
+| `InvalidAccessKeyId` / `SignatureDoesNotMatch` / `Unable to locate credentials` | Thiếu `MINIO_ROOT_*` trong `.env`, hoặc key trong `.dvc/config.local` không khớp máy chủ | Thêm biến theo `.env.example`; sửa `access_key_id`/`secret_access_key` bằng `dvc remote modify --local` |
+| `NoSuchBucket` | Bucket chưa được tạo | `make data-store` (service `minio-init` tạo `vnstock-dvc`) |
+| MinIO không khởi động, log `MINIO_ROOT_PASSWORD length should be at least 8` | Mật khẩu trống hoặc quá ngắn | Đặt `MINIO_ROOT_PASSWORD` ≥ 8 ký tự, chỉ chữ + số, rồi `make data-store` |
+| `docker pull minio/minio` báo `pull access denied` | MinIO đã ngừng phát hành image community | Dùng image đã ghim trong compose (`coollabsio/minio`); không đổi về `minio/minio` |
+| `dvc remote modify team endpointurl http://<team-server>:9000` báo `no such file or directory` | zsh đọc `<…>` là chuyển hướng file | Viết địa chỉ thật, bỏ dấu `< >` |

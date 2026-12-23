@@ -30,7 +30,7 @@ Quyết định công nghệ và lý do: [ADR](adr/).
 | | Alert Notifier | `services/notifier` | `notifier` | serving | DE |
 | Output | Streamlit | `services/app` | `app` | serving | DA |
 | | Kibana (admin portal) | `infra/kibana` *(sẽ thêm)* | `kibana` | search | DE + DA |
-| MLOps | DVC, GitHub | `data/`, `.dvc/` | — | — | DS |
+| MLOps | DVC (remote: MinIO S3, bucket `vnstock-dvc`), GitHub | `data/`, `.dvc/` | `minio` (+ `minio-init`) | dvc | DS |
 
 ## 2. Stack & phiên bản (pin)
 
@@ -45,6 +45,7 @@ Quyết định công nghệ và lý do: [ADR](adr/).
 | Tìm kiếm / ops | Elasticsearch + Kibana | 8.19.25 | |
 | Metadata DB | PostgreSQL | 17 | Airflow (+ MLflow trên prod; dev/staging: SQLite — ADR-0011) |
 | ML | MLflow (tracking + registry), DVC | 3.18.0 / 3.x | ADR-0008 |
+| Object storage (DVC remote) | MinIO (`coollabsio/minio`, bản build lại từ mã nguồn; image chính thức đã ngừng) | RELEASE.2025-10-15 | ADR-0008, `make data-store` |
 | API / UI | FastAPI, Streamlit | ≥ 0.115 / ≥ 1.40 | |
 | CI | GitHub Actions, pre-commit, ruff | — | ADR-0007 |
 

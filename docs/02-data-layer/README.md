@@ -19,7 +19,7 @@ flowchart LR
     s1[tick] ; s2[news_tagged] ; s3[sector_map]
   end
   subgraph G[gold · phục vụ]
-    g1[bars_1d] ; g2[market_snapshot] ; g3[sector_volatility] ; g4[price_predictions]
+    g1[bars_1d] ; g2[market_snapshot] ; g3[sector_volatility] ; g5[ml_features] ; g4[price_predictions] ; g6[ml_monitoring]
   end
   WS --> T1 --> b1 --> s1
   REST --> T2 --> b2 --> g1
@@ -27,7 +27,9 @@ flowchart LR
   T3 --> T4 --> s2
   PB --> s3
   s3 --> s1 & g1
-  g1 --> g2 & g3 --> g4 --> T5
+  g1 --> g2 & g3
+  g1 --> g5 --> g4 --> T5
+  g5 & g4 --> g6
   s1 --> T6
   s1 -.-> RT[(Mongo serving_rt)]
   g2 -.-> BV[(Mongo serving_batch)]

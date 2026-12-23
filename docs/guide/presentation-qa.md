@@ -108,7 +108,7 @@ Giới thiệu tên đề tài và 5 thành viên: DE-1 Khánh, DE-2 Sơn (lead)
 - Use case cạnh tranh nhau: cảnh báo cần độ tươi, xếp hạng cần dữ liệu đã sửa đúng, ML cần lịch sử tái lập được.
 
 **Hỏi đáp**
-- *"Q4 'prescriptive' ở đâu?"* Luật cảnh báo trong `contracts/rules/alerts/default.yaml`, chạy bởi `pipelines/speed/src/vnstock_speed/alerts/engine.py`. Model ML sẽ tham gia qua luật `ml_signal` (ADR-0013 mục 10, chưa làm).
+- *"Q4 'prescriptive' ở đâu?"* Luật cảnh báo trong `contracts/rules/alerts/default.yaml`, chạy bởi `pipelines/speed/src/vnstock_speed/alerts/engine.py`. Model ML sẽ tham gia qua luật `ml_band_breach` loại `ml_signal` (ADR-0013 mục 10): đã khai trong contract nhưng đang tắt, chờ predict (T081) và alert engine (T085).
 
 **Tra:** báo cáo §1.2 (Scaling Challenges), `tables/analytical_questions.tex`.
 

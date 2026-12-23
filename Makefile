@@ -15,7 +15,7 @@ export GIT_COMMIT
 # service vnstock ngoài role rồi bật role đó; muốn cộng thêm: make up PROFILES="…".
 # Profile: bus=Kafka · store=Mongo · lake=HDFS · spark-cluster=Spark standalone (prod) · ingest · batch
 #          speed (streaming, alert-engine, notifier) · serving (API, Streamlit) · search (ES, Kibana, es-sink)
-#          orchestration (Airflow + Postgres) · ml (MLflow)
+#          orchestration (Airflow + Postgres) · ml (MLflow) · dvc (MinIO, remote DVC: make data-store)
 #          rest-loop = vòng lặp rest-ingest, chỉ dùng khi không có Airflow (all/prod: Airflow gọi REST theo DAG)
 ROLE_de-ingest  := bus store lake ingest batch rest-loop
 ROLE_de-lake    := bus store lake batch
@@ -164,7 +164,9 @@ STG := $(COMPOSE) -p $(STG_PROJECT) --env-file .env --env-file $(STG_ENV)
 STG_PROFILES ?= bus store lake speed serving ml staging
 STG_ALL := --profile all --profile staging --profile staging-tunnel --profile staging-quick
 STG_WT ?= $(abspath $(CURDIR)/../$(notdir $(CURDIR))-staging)
-.PHONY: stop-main stop-stg stg-worktree stg-release stg-snapshot stg-check stg-init stg-up stg-tunnel stg-tunnel-off \
+# thư mục chỉ dùng khi phát triển, không đưa lên nhánh staging (ADR-0012)
+STG_EXCLUDE ?= docs notebooks poc
+.PHONY: stop-main stop-stg stg-worktree stg-release stg-lake stg-snapshot stg-check stg-init stg-up stg-tunnel stg-tunnel-off \
         stg-quick stg-quick-off \
         stg-down stg-reset stg-ps stg-logs stg-mem
 
@@ -184,12 +186,9 @@ stg-worktree: ## (máy dev, 1 lần) worktree nhánh staging ở ../<repo>-stagi
 	  [ -e "$(STG_WT)/$$f" ] || ln -s "$(CURDIR)/$$f" "$(STG_WT)/$$f"; done
 	@git -C "$(STG_WT)" status -sb | head -1; echo "→ cd $(STG_WT) && make stg-init && make stg-up"
 
-stg-release: ## Đưa staging lên đúng origin/main (fast-forward, không bao giờ force) [TAG=demo-YYYYMMDD]
-	git fetch -q origin
-	git push origin origin/main:refs/heads/staging
-	@if [ -n "$(TAG)" ]; then git tag -a $(TAG) origin/main -m "Bản demo $(TAG)" && git push origin $(TAG); fi
+stg-release: ## staging = origin/main bỏ STG_EXCLUDE: docs, notebooks, poc (commit release, fast-forward, không force) [TAG=demo-YYYYMMDD]
+	@STG_EXCLUDE="$(STG_EXCLUDE)" bash infra/scripts/stg-release.sh $(TAG)
 	@[ ! -d "$(STG_WT)" ] || git -C "$(STG_WT)" pull -q --ff-only origin staging
-	@git log -1 --format='staging = %h %s' origin/main
 
 stg-snapshot: stop-stg ## (máy dev, project vnstock có lake) chụp bars_1d 4 năm + sector_map + 1 phiên tick → data/staging
 	@mkdir -p $(STG_DIR)
@@ -217,8 +216,22 @@ stg-init: stg-check stop-main ## (1 lần) nạp Mongo + lake staging từ snaps
 stg-up: stg-check stop-main ## Bật staging: Kafka, streaming, cảnh báo, API, Streamlit, MLflow + phát lại phiên đã chụp
 	$(STG) --profile bus up -d --wait kafka
 	COMPOSE_PROJECT_NAME=$(STG_PROJECT) $(MAKE) -s topics
+	@$(MAKE) -s stg-lake
 	$(STG) $(call profile_flags,$(STG_PROFILES)) up -d --build
 	@echo "App http://localhost:$${APP_PORT:-8501} · MLflow http://localhost:$${MLFLOW_PORT:-5000} · make stg-tunnel"
+
+STG_NN = $(STG) --profile lake exec -T namenode hdfs dfsadmin
+stg-lake: ## HDFS staging sẵn sàng: chờ namenode rời safe mode; 30 s chưa có datanode nào thì restart datanode
+	$(STG) --profile lake up -d namenode datanode
+	@ok=; for i in $$(seq 1 60); do \
+	  if $(STG_NN) -safemode get 2>/dev/null | grep -q OFF; then ok=1; break; fi; \
+	  if [ $$i -eq 6 ] && $(STG_NN) -report -live 2>/dev/null | grep -q 'Live datanodes (0)'; then \
+	    echo "→ namenode ở safe mode, chưa datanode nào đăng ký: restart datanode"; $(STG) --profile lake restart datanode; fi; \
+	  sleep 5; done; \
+	[ -n "$$ok" ] || { echo "namenode vẫn ở safe mode sau 5 phút — make stg-logs S=namenode"; exit 1; }
+	@for i in $$(seq 1 12); do \
+	  [ "$$(docker inspect -f '{{.State.Health.Status}}' $(STG_PROJECT)-namenode-1)" = healthy ] && break; sleep 5; done
+	@echo "HDFS staging sẵn sàng (safe mode OFF)"
 
 stg-tunnel: ## Mở đường vào qua Cloudflare tunnel (hostname + Access cấu hình trên dashboard Zero Trust)
 	@grep -qE '^CLOUDFLARE_TUNNEL_TOKEN=.+' $(STG_ENV) || { echo "Chưa có CLOUDFLARE_TUNNEL_TOKEN trong $(STG_ENV) — docs/runbook/staging-access.md"; exit 1; }
@@ -257,12 +270,21 @@ stg-mem: ## RAM project staging
 	@$(MAKE) -s mem PROJECT=$(STG_PROJECT)
 
 ##@ Dữ liệu & ML
-.PHONY: data-pull data-push airflow-password airflow-check
-data-pull: ## Kéo dataset (DVC) về máy
-	uv run --with "dvc[gdrive]" dvc pull
+.PHONY: data-store data-pull data-push airflow-password airflow-check
+# Remote DVC = MinIO (profile dvc). Key S3 lấy từ MINIO_ROOT_* trong .env; máy trỏ server khác thì đặt
+# endpointurl/access_key_id/secret_access_key bằng `dvc remote modify --local team …` (đè biến môi trường này).
+env_val = $$(grep -s '^$(1)=' .env | cut -d= -f2- | sed -E 's/[[:space:]]+\#.*//')
+DVC = AWS_ACCESS_KEY_ID="$(call env_val,MINIO_ROOT_USER)" AWS_SECRET_ACCESS_KEY="$(call env_val,MINIO_ROOT_PASSWORD)" \
+	uv run --with "dvc[s3]" dvc
+data-store: ## Bật MinIO (remote DVC, profile dvc) và tạo bucket vnstock-dvc
+	$(COMPOSE) --profile dvc up -d minio minio-init
+	@$(COMPOSE) --profile dvc wait minio-init >/dev/null && echo "MinIO sẵn sàng: S3 localhost:$${MINIO_PORT:-9010}, console localhost:$${MINIO_CONSOLE_PORT:-9011}"
 
-data-push: ## Đẩy dataset đã `dvc add` lên remote chung
-	uv run --with "dvc[gdrive]" dvc push
+data-pull: ## Kéo dataset (DVC) về máy (cần MinIO: make data-store)
+	$(DVC) pull
+
+data-push: ## Đẩy dataset đã `dvc add` lên remote chung (MinIO)
+	$(DVC) push
 
 airflow-password: ## In mật khẩu admin Airflow (sinh lần đầu)
 	$(COMPOSE) --profile orchestration exec airflow cat /opt/airflow/simple_auth_manager_passwords.json.generated

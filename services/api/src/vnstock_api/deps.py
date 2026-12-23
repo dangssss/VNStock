@@ -61,10 +61,16 @@ def set_handles(client: Any = None, es_client: Any = None) -> None:
         _handles["es"] = es_client
 
 
+def es_enabled() -> bool:
+    """False where the environment does not deploy Elasticsearch (staging): skip ES instead of timing out."""
+    return bool(settings()["serving"]["elasticsearch"].get("enabled", True))
+
+
 def require_key(x_api_key: str | None = Header(default=None)) -> None:
     """Constant-time API key check (NF-32); every endpoint except /health depends on it."""
     expected = os.getenv("API_KEY", "")
-    if not expected or not x_api_key or not hmac.compare_digest(x_api_key, expected):
+    # compare bytes: compare_digest raises TypeError on non-ASCII str, which would answer 500 instead of 401
+    if not expected or not x_api_key or not hmac.compare_digest(x_api_key.encode(), expected.encode()):
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, detail="missing or invalid X-API-Key")
 
 
