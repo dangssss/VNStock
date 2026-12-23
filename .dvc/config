@@ -3,3 +3,4 @@
     remote = team
 ['remote "team"']
     url = s3://vnstock-dvc
+    endpointurl = http://localhost:9010

@@ -9,7 +9,7 @@ PROJECT ?= vnstock
 # service vnstock ngoài role rồi bật role đó; muốn cộng thêm: make up PROFILES="…".
 # Profile: bus=Kafka · store=Mongo · lake=HDFS · spark-cluster=Spark standalone (prod) · ingest · batch
 #          speed (streaming, alert-engine, notifier) · serving (API, Streamlit) · search (ES, Kibana, es-sink)
-#          orchestration (Airflow + Postgres) · ml (MLflow)
+#          orchestration (Airflow + Postgres) · ml (MLflow) · dvc (MinIO, remote DVC: make data-store)
 #          rest-loop = vòng lặp rest-ingest, chỉ dùng khi không có Airflow (all/prod: Airflow gọi REST theo DAG)
 ROLE_de-ingest  := bus store lake ingest batch rest-loop
 ROLE_de-lake    := bus store lake batch
@@ -264,12 +264,21 @@ stg-mem: ## RAM project staging
 	@$(MAKE) -s mem PROJECT=$(STG_PROJECT)
 
 ##@ Dữ liệu & ML
-.PHONY: data-pull data-push airflow-password airflow-check
-data-pull: ## Kéo dataset (DVC) về máy
-	uv run --with "dvc[gdrive]" dvc pull
+.PHONY: data-store data-pull data-push airflow-password airflow-check
+# Remote DVC = MinIO (profile dvc). Key S3 lấy từ MINIO_ROOT_* trong .env; máy trỏ server khác thì đặt
+# endpointurl/access_key_id/secret_access_key bằng `dvc remote modify --local team …` (đè biến môi trường này).
+env_val = $$(grep -s '^$(1)=' .env | cut -d= -f2- | sed -E 's/[[:space:]]+\#.*//')
+DVC = AWS_ACCESS_KEY_ID="$(call env_val,MINIO_ROOT_USER)" AWS_SECRET_ACCESS_KEY="$(call env_val,MINIO_ROOT_PASSWORD)" \
+	uv run --with "dvc[s3]" dvc
+data-store: ## Bật MinIO (remote DVC, profile dvc) và tạo bucket vnstock-dvc
+	$(COMPOSE) --profile dvc up -d minio minio-init
+	@$(COMPOSE) --profile dvc wait minio-init >/dev/null && echo "MinIO sẵn sàng: S3 localhost:$${MINIO_PORT:-9010}, console localhost:$${MINIO_CONSOLE_PORT:-9011}"
 
-data-push: ## Đẩy dataset đã `dvc add` lên remote chung
-	uv run --with "dvc[gdrive]" dvc push
+data-pull: ## Kéo dataset (DVC) về máy (cần MinIO: make data-store)
+	$(DVC) pull
+
+data-push: ## Đẩy dataset đã `dvc add` lên remote chung (MinIO)
+	$(DVC) push
 
 airflow-password: ## In mật khẩu admin Airflow (sinh lần đầu)
 	$(COMPOSE) --profile orchestration exec airflow cat /opt/airflow/simple_auth_manager_passwords.json.generated

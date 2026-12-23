@@ -18,3 +18,43 @@ services:
       mongo: {condition: service_healthy}
     deploy:
       resources: {limits: {memory: 256m}}
+
+  # Remote DVC (S3) cho data/ — ADR-0008, data/README.md. Image chính thức minio/minio đã ngừng phát hành (không pull
+  # được nữa) → dùng bản build lại từ mã nguồn MinIO của Coolify; đổi tag chỉ qua PR. `make data-store` bật + tạo bucket.
+  minio:
+    image: ${MINIO_IMAGE:-coollabsio/minio:RELEASE.2025-10-15T17-29-55Z}
+    profiles: [dvc, all]
+    restart: unless-stopped
+    command: ["server", "/data", "--console-address", ":9001"]
+    environment:
+      MINIO_ROOT_USER: ${MINIO_ROOT_USER:-vnstock}
+      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:-}   # MinIO tự từ chối nếu < 8 ký tự
+      MC_HOST_local: http://${MINIO_ROOT_USER:-vnstock}:${MINIO_ROOT_PASSWORD}@localhost:9000
+    ports:
+      - "${MINIO_BIND:-127.0.0.1}:${MINIO_PORT:-9010}:9000"          # S3 API (DVC endpointurl)
+      - "127.0.0.1:${MINIO_CONSOLE_PORT:-9011}:9001"                  # web console
+    volumes:
+      - minio-data:/data
+    healthcheck:
+      test: ["CMD", "mc", "ready", "local"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 10s
+    deploy:
+      resources: {limits: {memory: 512m}}
+
+  minio-init:                     # chạy một lần: tạo bucket DVC nếu chưa có
+    image: ${MINIO_IMAGE:-coollabsio/minio:RELEASE.2025-10-15T17-29-55Z}
+    profiles: [dvc, all]
+    restart: "no"
+    entrypoint: ["mc", "mb", "--ignore-existing", "local/${DVC_BUCKET:-vnstock-dvc}"]
+    environment:
+      MC_HOST_local: http://${MINIO_ROOT_USER:-vnstock}:${MINIO_ROOT_PASSWORD}@minio:9000
+    depends_on:
+      minio: {condition: service_healthy}
+    deploy:
+      resources: {limits: {memory: 128m}}
+
+volumes:
+  minio-data:

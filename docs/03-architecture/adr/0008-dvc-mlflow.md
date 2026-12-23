@@ -8,7 +8,7 @@
 HLD v2 vẽ DVC với local cache — dữ liệu không chia sẻ được giữa các máy; model chưa có quy trình lên production.
 
 ## Quyết định
-DVC dùng **remote chung** (Google Drive của team hoặc MinIO trên team server) cho dataset huấn luyện/bản mẫu. MLflow server (Postgres + artifact store) trong profile `ml`; model đăng ký tên `vnstock-volatility`, ml-prediction luôn nạp `models:/vnstock-volatility@champion`. Đổi alias champion phải qua PR có link run + metric so sánh.
+DVC dùng **remote chung** (MinIO, service `minio` profile `dvc`, `make data-store`; 23/12/2026 chọn MinIO thay Google Drive) cho dataset huấn luyện/bản mẫu. MLflow server (Postgres + artifact store) trong profile `ml`; model đăng ký tên `vnstock-volatility`, ml-prediction luôn nạp `models:/vnstock-volatility@champion`. Đổi alias champion phải qua PR có link run + metric so sánh.
 
 ## Phương án đã cân nhắc
 | Phương án | Ưu | Nhược |
