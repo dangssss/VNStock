@@ -160,7 +160,7 @@ STG_ALL := --profile all --profile staging --profile staging-tunnel --profile st
 STG_WT ?= $(abspath $(CURDIR)/../$(notdir $(CURDIR))-staging)
 # thư mục chỉ dùng khi phát triển, không đưa lên nhánh staging (ADR-0012)
 STG_EXCLUDE ?= docs notebooks poc
-.PHONY: stop-main stop-stg stg-worktree stg-release stg-snapshot stg-check stg-init stg-up stg-tunnel stg-tunnel-off \
+.PHONY: stop-main stop-stg stg-worktree stg-release stg-lake stg-snapshot stg-check stg-init stg-up stg-tunnel stg-tunnel-off \
         stg-quick stg-quick-off \
         stg-down stg-reset stg-ps stg-logs stg-mem
 
@@ -210,8 +210,22 @@ stg-init: stg-check stop-main ## (1 lần) nạp Mongo + lake staging từ snaps
 stg-up: stg-check stop-main ## Bật staging: Kafka, streaming, cảnh báo, API, Streamlit, MLflow + phát lại phiên đã chụp
 	$(STG) --profile bus up -d --wait kafka
 	COMPOSE_PROJECT_NAME=$(STG_PROJECT) $(MAKE) -s topics
+	@$(MAKE) -s stg-lake
 	$(STG) $(call profile_flags,$(STG_PROFILES)) up -d --build
 	@echo "App http://localhost:$${APP_PORT:-8501} · MLflow http://localhost:$${MLFLOW_PORT:-5000} · make stg-tunnel"
+
+STG_NN = $(STG) --profile lake exec -T namenode hdfs dfsadmin
+stg-lake: ## HDFS staging sẵn sàng: chờ namenode rời safe mode; 30 s chưa có datanode nào thì restart datanode
+	$(STG) --profile lake up -d namenode datanode
+	@ok=; for i in $$(seq 1 60); do \
+	  if $(STG_NN) -safemode get 2>/dev/null | grep -q OFF; then ok=1; break; fi; \
+	  if [ $$i -eq 6 ] && $(STG_NN) -report -live 2>/dev/null | grep -q 'Live datanodes (0)'; then \
+	    echo "→ namenode ở safe mode, chưa datanode nào đăng ký: restart datanode"; $(STG) --profile lake restart datanode; fi; \
+	  sleep 5; done; \
+	[ -n "$$ok" ] || { echo "namenode vẫn ở safe mode sau 5 phút — make stg-logs S=namenode"; exit 1; }
+	@for i in $$(seq 1 12); do \
+	  [ "$$(docker inspect -f '{{.State.Health.Status}}' $(STG_PROJECT)-namenode-1)" = healthy ] && break; sleep 5; done
+	@echo "HDFS staging sẵn sàng (safe mode OFF)"
 
 stg-tunnel: ## Mở đường vào qua Cloudflare tunnel (hostname + Access cấu hình trên dashboard Zero Trust)
 	@grep -qE '^CLOUDFLARE_TUNNEL_TOKEN=.+' $(STG_ENV) || { echo "Chưa có CLOUDFLARE_TUNNEL_TOKEN trong $(STG_ENV) — docs/runbook/staging-access.md"; exit 1; }

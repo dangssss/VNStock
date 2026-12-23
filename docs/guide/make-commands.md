@@ -103,6 +103,7 @@ Chạy trong worktree `../<repo>-staging`, trừ các lệnh ghi "thư mục dev
 | `make stg-snapshot` | Chụp dữ liệu lake → `data/staging` | 🔒 thư mục dev (project `vnstock` có lake) |
 | `make stg-init` | Nạp Mongo + lake staging (train + predict bỏ tới M5, ADR-0013) | Lần đầu, ~1 phút |
 | `make stg-up` | Bật staging + phát lại phiên đã chụp | ⚠ dừng project `vnstock` (dev) |
+| `make stg-lake` | HDFS staging sẵn sàng: chờ namenode rời safe mode, tự restart datanode nếu 30 s chưa có datanode nào | `stg-up` tự gọi |
 | `make stg-tunnel` | Mở đường vào qua Cloudflare tunnel, in hostname đang mở | ⚠ mở truy cập từ Internet (qua Access) |
 | `make stg-tunnel-off` | Đóng đường vào | Sau buổi demo |
 | `make stg-quick` | Quick tunnel khi chưa có tên miền: in link `*.trycloudflare.com` cho Streamlit và MLflow | ⚠ link công khai, không có Access; đổi mỗi lần bật lại |

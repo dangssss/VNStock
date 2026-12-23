@@ -44,7 +44,9 @@ services:
     volumes:
       - hdfs-dn:/data
     depends_on:
-      namenode: {condition: service_started}
+      # restart: compose tạo lại namenode thì khởi động lại datanode cho nó đăng ký lại; không thì namenode kẹt
+      # safe mode → unhealthy → service phụ thuộc không bật (staging 22/12/2026)
+      namenode: {condition: service_started, restart: true}
     deploy:
       resources: {limits: {memory: 640m}}
 
