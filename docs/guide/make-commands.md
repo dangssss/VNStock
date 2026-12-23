@@ -72,7 +72,7 @@ Chi tiết từng preset: [chạy theo role](dev-roles.md). `make roles` in role
 | `make topics` | Tạo Kafka topic theo `contracts/topics.yaml` | DE, sau lần đầu bật Kafka |
 | `make spark-job J=<job> [ARGS="…"]` | Job Spark một lần (local mode), ví dụ `J=bars ARGS="--since 2000-01-01"` | DE (cần thêm ~2 GB) |
 | `make batch-job J=<job>` | Job Python không cần JVM, ví dụ `J=corp_events` | DE |
-| `make job J=<service>` | Service chạy một lần, ví dụ `J=sector-loader` (`ml-train`, `ml-predict` chưa chạy được tới M3/M5, ADR-0013) | DE, DS |
+| `make job J=<service>` | Service chạy một lần, ví dụ `J=sector-loader` (`ml-features`: job Spark ghi `gold.ml_features`, chạy trước `ml-train`/`ml-predict`; `ml-train`: mốc M3 trên máy DS, đổi code thì `make build S=ml-train` trước; `ml-predict`, `ml-monitor`: chấm và theo dõi, prod chạy qua Airflow) | DE, DS |
 | `make data-store` | Bật MinIO (remote DVC, profile `dvc`) và tạo bucket `vnstock-dvc`; console :9011 | 🔒 máy chủ prod (laptop trỏ tới đó, [data/README](../../data/README.md)); hoặc thử DVC một mình |
 | `make data-pull` | Kéo dữ liệu DVC về máy (từ MinIO) | DA, DS |
 | `make data-push` | Đẩy dữ liệu đã `dvc add` lên remote chung | Người cập nhật dữ liệu |
@@ -89,7 +89,7 @@ Chi tiết từng preset: [chạy theo role](dev-roles.md). `make roles` in role
 | `make init` | Tạo topic Kafka (lần đầu) |
 | `make kibana` | Data view + dashboard Kibana |
 | `make smoke` | Kiểm nhanh: API health + xếp hạng |
-| `make airflow-check` | DagBag không lỗi, pool `spark` có; rồi bật 7 DAG ([runbook Airflow](../runbook/airflow.md)) |
+| `make airflow-check` | DagBag không lỗi, pool `spark` có; rồi bật 9 DAG ([runbook Airflow](../runbook/airflow.md)) |
 
 Thứ tự đầy đủ: [runbook prod](../runbook/prod.md).
 

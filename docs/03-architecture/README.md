@@ -21,9 +21,9 @@ Quyết định công nghệ và lý do: [ADR](adr/).
 | | news-processor | `pipelines/batch/…/enrichment` | `news-processor` | batch | DE |
 | | HDFS + Delta Lake | `infra/docker/hadoop` | `namenode`, `datanode` | lake | DE |
 | | Spark batch jobs | `pipelines/batch/…/jobs` | `spark-master/worker` | lake | DE + DA |
-| | Airflow (7 DAG, cả 4 lớp) | `pipelines/orchestration/dags` | `airflow` | orchestration | DE |
+| | Airflow (9 DAG, cả 4 lớp) | `pipelines/orchestration/dags` | `airflow` | orchestration | DE |
 | ML | ml-trainer, registry (đang dựng lại, ADR-0013) | `pipelines/ml/…/tracking`; `train` ở M3 | MLflow `mlflow` | ml | DS |
-| | ml-prediction (M5) | `pipelines/ml/…/predict` (chưa có) | `ml-predict` (job) | jobs | DS |
+| | ml-features, ml-prediction, ml-monitor | `pipelines/ml/…/features/job`, `…/predict`, `…/monitor` | `ml-features` (job Spark), `ml-predict`, `ml-monitor` (job) | jobs; Airflow `vnstock_ml_daily` | DS |
 | Serving | Mongo (rt + batch + app) | `contracts/datasets/*` (serving) | `mongo` | (luôn) | DE |
 | | Elasticsearch / Kibana | — | `elasticsearch`, `kibana` | search | DE |
 | | FastAPI | `services/api` | `api` | serving | DE |

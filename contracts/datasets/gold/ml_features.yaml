@@ -3,7 +3,7 @@ kind: Dataset
 metadata:
   name: gold.ml_features
   layer: gold
-  version: 1.0.0
+  version: 1.1.0
   owner: data-science
   consumers: []
   status: draft
@@ -11,12 +11,17 @@ metadata:
     Feature store offline của khối ML (ADR-0013 mục 3): một dòng cho mỗi (mã, phiên) trên lưới phiên, tính bằng Spark trong
     batch layer. train và predict cùng đọc bảng này. Mọi feature tại phiên t chỉ dùng dữ liệu của các phiên ≤ t. Nhãn
     không nằm ở đây. Ngày cả thị trường nghỉ không có dòng; không reindex về lịch ngày liên tục rồi forward-fill.
+    1.1.0 (T080): thêm is_traded, label_excluded, after_last_bar, source_data_version để người đọc tự tính nhãn và
+    ghi đúng data_version; mỗi lần chạy tính lại toàn lịch sử và ghi đè partition feature_set_version.
 spec:
   upstream: [gold.bars_1d]
-  producer: pipelines/ml (job Spark vnstock_ml features, T080)
+  producer: pipelines/ml (job Spark python -m vnstock_ml.features.job build, T080)
   # partition theo phiên bản feature: v1, v2 cùng tồn tại khi so sánh, train chỉ đọc một partition.
   # Không partition theo ngày: ~1.700 mã × mỗi phiên = hàng nghìn file nhỏ (xem gold.sector_volatility)
-  storage: {system: hdfs-delta, location: /lake/gold/ml_features, partition_by: [feature_set_version], write_mode: merge}
+  # overwrite: job tính lại toàn lịch sử, ghi đè đúng partition feature_set_version trong một commit Delta (replaceWhere);
+  # version Delta là snapshot đọc lại được. Log 2026-12-22-ml-features-spark-t080 mục 1.5
+  storage: {system: hdfs-delta, location: /lake/gold/ml_features, partition_by: [feature_set_version],
+            write_mode: overwrite}
   primary_key: [symbol, trade_date, feature_set_version]
   schema:
     - {name: symbol, type: string, required: true, description: "Mã"}
@@ -55,6 +60,14 @@ spec:
       description: >-
         Sàn tại ngày t: 0 HOSE, 1 HNX, 2 UPCoM (biến phân loại). Trống khi lịch sử sàn ghi nhiều sàn (vd HNX|UPCoM). Tạm
         lấy từ bảng gần đúng ml_exchange_history_approx (ADR-0013 mục 2) cho tới khi DE có bảng lịch sử sàn
+    # — cho người đọc tự tính nhãn (1.1.0, T080)
+    - {name: is_traded, type: boolean, required: true, description: "Phiên t có khớp lệnh (volume > 0)"}
+    - {name: label_excluded, type: boolean, required: true,
+       description: "Lợi suất phiên t bị DQ gate đánh dấu lỗi (bad_return) hoặc bước nhảy chưa giải thích (is_jump): nhãn có cửa sổ chứa phiên này để trống"}
+    - {name: after_last_bar, type: boolean, required: true,
+       description: "Dòng kéo từ nến cuối của mã tới phiên cuối của bảng (≤ 20 phiên) để mã nghỉ đúng phiên cuối vẫn được chấm. Train bỏ các dòng này"}
+    - {name: source_data_version, type: string, required: true, example: "sha256:f1b50df1…",
+       description: "data_version của bản nến job đã đọc (gold.bars_1d@v<n> hoặc sha256 của file)"}
     - {name: computed_at, type: timestamp, required: true, description: "Thời điểm job ghi dòng"}
   sla: {freshness: P1D}
   retention: {lake: forever}

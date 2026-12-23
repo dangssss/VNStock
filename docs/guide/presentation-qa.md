@@ -211,7 +211,7 @@ Giới thiệu tên đề tài và 5 thành viên: DE-1 Khánh, DE-2 Sơn (lead)
 
 **Nói gì**
 - Lịch DAG: 08:01 → mỗi 6 phút → 15:10. Quality và reconcile chạy khi asset gold được ghi xong.
-- Cơ chế kiểm soát: gate ngày giao dịch, chờ sink flush 150 s, pool Spark 1 slot. Hiện có **7 DAG**; DAG ML tạm gỡ, trở lại ở M5.
+- Cơ chế kiểm soát: gate ngày giao dịch, chờ sink flush 150 s, pool Spark 1 slot. Hiện có **9 DAG**, gồm hai DAG ML: predict → monitor hằng ngày, train challenger hằng tuần.
 - Streaming: trigger 5 s, watermark 30 s, `MERGE` vào `silver.tick`, upsert Mongo.
 - Alert engine giữ cooldown và cửa sổ trượt; `alert_id` xác định nên không gửi trùng.
 

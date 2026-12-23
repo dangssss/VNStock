@@ -15,8 +15,9 @@ COPY pyproject.toml uv.lock ./
 COPY libs/ libs/
 COPY pipelines/ pipelines/
 COPY services/ services/
+# vnstock-ml (phần lõi: numpy, pandas) cho job Spark của khối ML (ADR-0013 mục 3, 4): pyspark.ml cần numpy.
 RUN --mount=type=cache,target=/root/.cache/uv \
-    uv sync --frozen --no-dev --no-editable --package vnstock-batch --package vnstock-speed --extra spark \
+    uv sync --frozen --no-dev --no-editable --package vnstock-batch --package vnstock-speed --package vnstock-ml --extra spark \
     && ln -s "$(python -c 'import pyspark, os; print(os.path.dirname(pyspark.__file__))')" /opt/spark
 # SPARK_HOME là site-packages/pyspark (root) → worker không tạo được $SPARK_HOME/work: dùng thư mục ghi được.
 ENV SPARK_HOME=/opt/spark PATH=/opt/spark/bin:$PATH SPARK_WORKER_DIR=/tmp/spark-work

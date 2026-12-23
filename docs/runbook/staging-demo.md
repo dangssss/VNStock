@@ -113,7 +113,8 @@ Trong lúc demo **không** chạy job Spark (cần thêm ~2 GB) và không chạ
 | 10–13 | DS | MLflow: experiment `vnstock-volatility` → Models → `@champion`. Nói rõ đây là baseline của code ML cũ (xem ghi chú dưới), rồi trình bày hướng dựng lại: quy ước tên run và 4 tag bắt buộc (`pipelines/ml/README.md`), lộ trình M0–M6 (ADR-0013) | Baseline có version + alias; lineage mới: `data_version`, `feature_set_version`, `git_commit`, `fold` |
 | 13–15 | DE (tuỳ chọn) | `docker kill vnstock-staging-alert-engine-1` → `make stg-ps` | Tự khởi động lại (`restart: unless-stopped`) |
 
-**Ghi chú phần DS.** Khối ML đang dựng lại (#48), `vnstock_ml.train` và `.predict` chưa có lại cho tới M3/M5. MLflow
+**Ghi chú phần DS.** Khối ML đang dựng lại (#48), `vnstock_ml.train` có lại từ M3 nhưng mới chạy trên máy DS (bản kéo DNSE),
+`.predict` có lại ở M5. MLflow
 staging còn giữ những gì `stg-init` cũ đã tạo trước #48: run `naive-vol20` và `hgb` (metric `mae`, `fold_mae`, tag cũ
 `data_version`, `git_commit`, `model`, `target`) và model `vnstock-volatility@champion`. Đừng `make stg-reset` trước buổi
 demo: volume MLflow mới sẽ trống và không còn gì để cho xem. Trang dự báo trên Streamlit cũng không có số mới vì không
@@ -127,7 +128,7 @@ Lỗi khác: [troubleshooting](troubleshooting.md).
 ```bash
 make stg-quick-off       # đóng link công khai ngay khi demo xong (tunnel có Access: make stg-tunnel-off)
 make stg-down            # dừng, giữ volume (lần sau không cần stg-init)
-make stg-reset           # (tuỳ chọn) xoá volume staging: Mongo/HDFS/MLflow — ⚠ mất luôn run MLflow cũ, tới M3 chưa tạo lại được
+make stg-reset           # (tuỳ chọn) xoá volume staging: Mongo/HDFS/MLflow — ⚠ mất luôn run MLflow cũ, staging chưa tạo lại được
 ```
 
 Kiểm tra link cũ đã chết: mở lại link Streamlit/MLflow, Cloudflare phải trả **530** (không còn tunnel). Bật lại

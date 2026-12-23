@@ -98,9 +98,45 @@ phiên (không thêm thông tin khi đã có biến động 5 phiên). Biến đ
 
 **5. Validation gate dạng policy-as-code** (hàm Python, có unit test). Từ chối promote nếu: thiếu model card hoặc báo
 cáo validation; thiếu `data_version`/`feature_set_version`; skill QLIKE so với naive < 10 % (problem framing §5); không
-thắng HAR-log bằng kiểm định Diebold–Mariano p < 0,05 trên chuỗi QLIKE theo ngày (HAR-log fit lại mỗi fold, lấy biến thể
-cửa sổ cuộn hoặc mở rộng tốt hơn; thêm ngày 12/12/2026 vì riêng EWMA đã đạt skill 11 %, xem [log EDA](../../log/2026-12-11-ml-eda.md)); thua
-champion hoặc chênh lệch không có ý nghĩa thống kê; fold tệ nhất kém hơn naive; chưa có `@previous` để rollback.
+thắng HAR-log bằng kiểm định Diebold–Mariano p < 0,05 trên chuỗi QLIKE theo ngày (cách fit HAR-log ở dưới; thêm ngày
+12/12/2026 vì riêng EWMA đã đạt skill 11 %, xem [log EDA](../../log/2026-12-11-ml-eda.md)); thua
+champion hoặc chênh lệch không có ý nghĩa thống kê; fold tệ nhất kém hơn naive; chưa có `@previous` để rollback (trừ lần đăng ký HAR-log làm champion đầu tiên, xem
+dưới).
+
+Bổ sung 15/12/2026, sau khi đọc tài liệu (T003, T005):
+
+- **Cách fit HAR-log làm mốc.** Fit lại **mỗi phiên** trên cửa sổ cuộn, thử 1 / 2 / 3 / 4 năm (250 / 500 / 750 / 1.000
+  phiên). Thử 4 biến thể: từng mã hoặc gộp mọi mã, mỗi kiểu fit bằng OLS hoặc WLS. Biến thể và độ dài cửa sổ được chọn
+  trên các fold validation đặt trước sáu fold chấm, rồi giữ cố định khi chấm.
+  - Căn cứ: Audrino & Chassot (2024, *HARd to Beat*, 1.445 mã Mỹ). HAR fit riêng từng mã bằng WLS đạt QLIKE 0,314, còn
+    HAR gộp bằng OLS đạt 0,346 (kém 10,2 %). Fit lại thưa hơn mỗi phiên (2 hoặc 5 phiên một lần) đã làm HAR kém rõ, và
+    cửa sổ tốt nhất dài 2,5–4 năm. Corsi (2009) cũng fit lại mỗi ngày.
+  - Mục đích: ML phải thắng một HAR được fit đúng cách. Con số "LightGBM tốt hơn HAR-log 7,4 %" trong EDA so với HAR chỉ
+    fit một lần, nên có thể đang phóng đại.
+  - Vì sao thử cả cửa sổ 1 và 2 năm (thêm 15/12/2026): con số 2,5–4 năm đo trên cổ phiếu Mỹ, chưa chắc đúng cho VN.
+    - Thị trường VN có đổi chế độ, EDA đã thấy hai dấu hiệu. Hiệu ứng đòn bẩy có ý nghĩa ở 2016–11/2022 (t = 4,8) nhưng
+      mất ở 12/2022–11/2026 (p = 0,11). IC của nhóm đà giá chỉ có ở giai đoạn sau.
+    - HAR lấy mức biến động hiện tại từ đầu vào (cc5/cc20/cc60 của 60 phiên gần nhất). Phần bị dữ liệu cũ kéo lệch là hệ
+      số chặn, tức mức dài hạn mà biến động quay về.
+    - Cửa sổ ngắn bắt kịp chế độ mới nhưng hệ số nhiễu hơn. HAR gộp vẫn có khoảng 75 nghìn quan sát với cửa sổ 1 năm
+      (~300 mã). Để fold validation quyết định.
+- **Báo cáo thêm, không dùng để chặn promote.** Tỉ lệ mã mà ML thắng / thua HAR-log có ý nghĩa (DM riêng từng mã, theo
+  cách trình bày ở bảng 10 của Kılıç 2025), cùng Model Confidence Set 90 %.
+  - Lý do: chỉ có 126 phiên chấm, nên DM trên chuỗi QLIKE trung bình có thể thiếu lực. Hansen & Lunde (2005) đã nêu vấn
+    đề này với mẫu khoảng 255 ngày.
+- **HAR-log là `@champion` đầu tiên.** Chọn xong cấu hình HAR (T052) thì đăng ký ngay vào registry làm `@champion`, qua
+  PR kèm model card như mọi lần promote.
+  - Với lần đăng ký này, cổng bỏ ba điều kiện không áp dụng được: thắng HAR-log (chính nó), thắng champion (chưa có),
+    có `@previous` (chưa có). Fallback khi lỗi vẫn là naive `vol_20`.
+  - LightGBM và Spark GBT vào với vai `@challenger`. Khi HAR-log là champion, điều kiện "thắng HAR-log" và "thắng
+    champion" là một phép kiểm.
+  - Ứng viên ML qua cổng và được promote: HAR-log tự thành `@previous`, nên rollback luôn có chỗ quay về.
+  - Không ứng viên ML nào qua cổng: HAR-log giữ champion. Kết quả vẫn được viết vào chương 7 như một phát hiện.
+  - Lợi ích: hệ thống có champion thật từ M3, nên predict, monitor và DAG (M5) dựng và chạy thử được mà không chờ ML.
+  - Căn cứ: ở horizon 5 phiên, mô hình ML tốt nhất của Kılıç (2025) thua HAR có ý nghĩa ở 52,5 % trong 40 mã Mỹ, và không
+    thắng có ý nghĩa ở mã nào. Vì vậy khả năng HAR-log giữ champion lâu dài là có thật.
+- **Không thêm MSHAR / ARFIMA làm baseline**, dù Kılıç (2025) cho thấy chúng thắng HAR khoảng 5 % QLIKE ở horizon 5
+  phiên. Lý do là quỹ thời gian; ghi vào phần hạn chế của chương 7.
 
 **6. Registry & vòng đời.** Alias `@challenger` → `@champion` → `@previous`; tag `status` ∈ {candidate, validating,
 approved, retired}. Promote: PR có link run + model card, rồi `--promote` (giữ ADR-0008). **Rollback:** `--rollback`
@@ -154,6 +190,7 @@ cần online feature store: Mongo đóng vai kho phục vụ, contract đóng va
 | Feast (registry + online store) | Chuẩn công nghiệp | Cần Redis/online store cho bài toán batch 1 lần/ngày — thừa |
 | Shadow/canary theo traffic | Chuẩn cho model rủi ro cao | Không có traffic quyết định; champion–challenger chấm bóng hằng ngày đủ |
 | Tự promote khi metric tốt hơn | Nhanh | Trái ADR-0008; model dễ overfit một chế độ thị trường |
+| HAR-log fit lại mỗi fold (bản 12/12/2026) | Ít lần fit | HAR yếu đi giả tạo, ML dễ "thắng ảo" (Audrino & Chassot 2024); fit lại mỗi phiên vẫn rẻ vì HAR chỉ là OLS |
 
 ## Hệ quả
 

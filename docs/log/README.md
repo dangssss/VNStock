@@ -10,6 +10,26 @@ Quy tắc:
 
 | Ngày | Loại | Mục |
 |---|---|---|
+| 2026-12-22 | Số đo | [Job Spark ghi `gold.ml_features` (contract 1.1.0); C11 trên 4,17 triệu dòng: cờ, universe, tổng, `abs_pctb`, `y` trùng từng bit, lệch lớn nhất 1,8e-15; sửa `ret5`/`ret20` và độ lệch chuẩn Bollinger (`v1-4c9e186d`); train, predict, monitor đọc bảng; DAG thêm task `ml_features`; registry dev đăng ký lại: HAR-log v3 `@champion`, LightGBM v4 `@challenger` (QLIKE test 0,5833) (M5: T080); predict trong container trùng máy DS (LightGBM từng bit 235/235 mã); đọc bảng theo lô, predict 1.954 → 1.278 MiB](2026-12-22-ml-features-spark-t080.md) |
+| 2026-12-21 | Số đo | [DAG `vnstock_ml_daily` (predict → monitor theo asset `bars_1d`) và `vnstock_ml_training` (challenger hằng tuần, giữ 21 ngày chấm bóng); ngày của run kích bằng asset, volume `ml-state`, RAM và thời gian trong container (M5: T083)](2026-12-21-ml-dags-t083.md) |
+| 2026-12-21 | Số đo | [Monitor `vnstock_ml.monitor`: PSI (C16), hiệu năng trên nhãn trễ, luật cảnh báo kết hợp; PSI hằng ngày và skill trượt trên một năm; chấm bù 24 phiên, skill_20 champion 0,320 khớp tập đánh giá; lệch 2,7 % dòng LightGBM do tổng trượt ±1e-18 (M5: T082)](2026-12-21-ml-monitor-t082.md) |
+| 2026-12-21 | Số đo | [Batch prediction `vnstock_ml.predict`: champion HAR fit lại khi chấm, chấm bóng challenger, fallback naive; kiểm điểm số theo contract; sink Delta/Mongo/Parquet; cửa sổ 1.100 ngày khớp toàn bộ dữ liệu; RAM `ml-predict` 2g (M5: T081)](2026-12-21-ml-predict-t081.md) |
+| 2026-12-20 | Quyết định | [Contract của khối ML: thêm `gold.ml_features`, `gold.ml_monitoring`; `gold.price_predictions` 1.1.0 (7 field tuỳ chọn, `merge`); luật vượt dải `ml_band_breach`; API `model_alias` (M5: T084)](2026-12-20-ml-contracts-t084.md) |
+| 2026-12-20 | Số đo | [Spark ML GBT so với LightGBM trên cùng 12 fold: QLIKE phần chấm 0,6187 so với 0,5844 (DM p = 0,006), fit chậm 20 lần, RAM gấp 5,7 lần; không vào `@challenger` (M4: T068)](2026-12-20-ml-spark-gbt-t068.md) |
+| 2026-12-20 | Số đo | [Registry `@challenger`/`@champion`/`@previous`: đăng ký, promote, rollback không train lại; HAR-log lên champion đầu tiên trên registry dev, LightGBM vào `@challenger` (M4: T072)](2026-12-20-ml-registry-t072.md) |
+| 2026-12-20 | Số đo | [Cổng duyệt G1–G8 dạng policy-as-code, model card 19 mục tự sinh, đối chiếu file ↔ bảng của run; kết quả: từ chối vì commit dirty và registry rỗng (M4: T071)](2026-12-20-ml-governance-t071.md) |
+| 2026-12-17 | Số đo | [Permutation importance theo fold chấm, theo nhóm, Kendall W, đối chiếu bỏ rồi fit lại, hình F6 (M4: T067)](2026-12-17-ml-importance-t067.md) |
+| 2026-12-17 | Số đo | [Năng lực xếp hạng: Spearman, precision@top 10 %, so sánh cặp, trong từng sàn, cửa sổ stress; kết luận H10 (M4: T066)](2026-12-17-ml-ranking-t066.md) |
+| 2026-12-17 | Số đo | [Hiệu chuẩn: Mincer–Zarnowitz trên phương sai (OLS, GLS, Driscoll–Kraay), decile, cửa sổ stress; kết luận H9 (M4: T065)](2026-12-17-ml-calibration-t065.md) |
+| 2026-12-17 | Số đo | [Độ ổn định theo fold, sàn, thanh khoản, chế độ biến động + cửa sổ stress 2022; kết luận H8 (M4: T064)](2026-12-17-ml-stability-t064.md) |
+| 2026-12-17 | Quan sát | [Khối ML so với luồng chung (Lambda, Spark): kiểm kê, thứ tự nối sau M4](2026-12-17-ml-integration-gap.md) |
+| 2026-12-17 | Số đo | [Kiểm định thống kê: DM gộp và từng mã, MCS 90 %, bootstrap khối; kết luận H6, H7 (M4: T063)](2026-12-17-ml-inference-t063.md) |
+| 2026-12-16 | Số đo | [Ablation theo nhóm feature, giữ bộ v1 (M4: T062)](2026-12-16-ml-ablation-t062.md) |
+| 2026-12-16 | Số đo | [Tinh chỉnh tham số cây LightGBM trên fold validation (M4: T061)](2026-12-16-ml-lgbm-tuning-t061.md) |
+| 2026-12-15 | Số đo | [LightGBM, ứng viên chính (M4: T060)](2026-12-15-ml-lightgbm-t060.md) |
+| 2026-12-15 | Số đo | [Walk-forward, thước đo, mốc naive/EWMA/HAR/GARCH, sanity (M3: T050–T055)](2026-12-15-ml-walk-forward-baselines.md) |
+| 2026-12-15 | Số đo | [Lưới phiên, nhãn, 19 feature v1 + test point-in-time (M2: T040–T043)](2026-12-15-ml-features-labels.md) |
+| 2026-12-15 | Số đo | [DQ gate khối ML trên bản kéo DNSE (M1: T030–T034)](2026-12-15-ml-dq-gate.md) |
 | 2026-12-13 | Quan sát | [MLflow local + quy ước tag bắt buộc cho run (T006)](2026-12-13-mlflow-local.md) |
 | 2026-12-11 | Số đo | [EDA khối ML: chất lượng dữ liệu, biến động, bộ feature v1, xử lý phiên trống, kiểm định H4–H5](2026-12-11-ml-eda.md) |
 | 2026-12-07 | Quan sát | [Ngày đầu Airflow điều phối 4 lớp trên `make up-all`](2026-12-07-airflow-first-day.md) |

@@ -22,13 +22,24 @@ RUN --mount=type=cache,target=/root/.cache/uv \
     uv sync --frozen --no-dev --no-editable --package "$PACKAGE" $extra_flags
 
 FROM python:${PYTHON_VERSION}-slim-bookworm
-RUN apt-get update && apt-get install -y --no-install-recommends tini curl && rm -rf /var/lib/apt/lists/* \
+ARG EXTRAS=""
+# libgomp1: OpenMP mà wheel LightGBM cần (extra train của vnstock-ml); image slim không có, service khác không cần
+RUN apt-get update && apt-get install -y --no-install-recommends tini curl \
+        $(case " $EXTRAS " in *" train "*) echo libgomp1 ;; esac) \
+    && rm -rf /var/lib/apt/lists/* \
     && useradd --create-home --uid 1000 app
 COPY --from=build /opt/venv /opt/venv
 COPY contracts/ /opt/vnstock/contracts/
 COPY configs/ /opt/vnstock/configs/
+# Chỗ ghi của job (ML: manifest, snapshot DQ gate). Volume Docker mới lấy quyền sở hữu của thư mục này, nên user app
+# ghi được khi Airflow gắn volume ml-state vào đây (vnstock_common_tasks.ml_job).
+RUN install -d -o app -g app /opt/vnstock/data
 ENV PATH=/opt/venv/bin:$PATH PYTHONUNBUFFERED=1 PYTHONDONTWRITEBYTECODE=1 \
     VNSTOCK_HOME=/opt/vnstock TZ=Asia/Ho_Chi_Minh
 WORKDIR /opt/vnstock
 USER app
+# Commit của code trong image (image không có .git). ml truyền vào qua build.args để ghi tag git_commit của run MLflow;
+# service khác để mặc định. Đặt cuối file: đổi commit chỉ làm lại lớp này, không phá cache phụ thuộc.
+ARG GIT_COMMIT=unknown
+ENV GIT_COMMIT=${GIT_COMMIT}
 ENTRYPOINT ["/usr/bin/tini", "--"]

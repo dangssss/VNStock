@@ -8,7 +8,7 @@ needs no Spark/Java and every job runs exactly as it does by hand:
     quality()                      → vnstock/spark     spark-submit …/quality/__main__.py   (pool "spark")
     ingestion_job("sector_loader") → vnstock/ingestion python -m vnstock_ingestion.sector_loader
     rest_ingest("snapshot")        → vnstock/ingestion python -m vnstock_ingestion.rest_ingest snapshot
-    ml_job("predict")              → vnstock/ml        python -m vnstock_ml.predict   (module back in M5)
+    ml_job("predict")              → vnstock/ml        python -m vnstock_ml.predict   (pool "spark", volume ml-state)
     speed_job("health")            → vnstock/speed     python -m vnstock_speed.health
     trading_day_gate()             → vnstock/ingestion python -m vnstock_ingestion.trading_day <day>
                                      exit 99 = not a trading day → task skipped, and everything after it
@@ -26,11 +26,14 @@ import json
 import logging
 import os
 import urllib.request
+from datetime import timedelta
 from pathlib import Path
+from zoneinfo import ZoneInfo
 
 import yaml
 from airflow.providers.docker.operators.docker import DockerOperator
 from airflow.sdk import Asset
+from docker.types import Mount
 
 log = logging.getLogger(__name__)
 VNSTOCK_HOME = Path(os.getenv("VNSTOCK_HOME", "/opt/vnstock"))
@@ -47,14 +50,29 @@ PASS_ENV = (
     "DNSE_API_SECRET",
 )
 SPARK_POOL = "spark"  # 1 slot (created at Airflow start-up): two Spark drivers do not fit an 8 GB Docker VM
+# Files the ML tasks share (predict's manifest.json, read by monitor; last good DQ snapshot). A named volume, not a
+# bind mount: DockerOperator talks to the host's daemon, which would need the repo's absolute path on that host.
+ML_STATE_VOLUME = os.getenv("VNSTOCK_ML_VOLUME", "vnstock_ml-state")
 SKIP_EXIT = 99  # vnstock_ingestion.trading_day: not a trading day
 VN_TODAY = "{{ data_interval_end.in_timezone('Asia/Ho_Chi_Minh').to_date_string() }}"
+# Asset-triggered runs have no data interval (Airflow 3: logical_date is None), so VN_TODAY does not render there.
+# Needs ``user_defined_macros={"run_day": run_day}`` on the DAG.
+ASSET_DAY = "{{ run_day(dag_run, triggering_asset_events) }}"
 
 # Gold tables written by vnstock_batch_daily: quality + ML run when they change, not at a guessed time.
 ASSETS = {
     name: Asset(f"vnstock://lake/gold/{name}", group="gold")
     for name in ("bars_1d", "market_snapshot", "sector_volatility")
 }
+
+
+def run_day(dag_run, triggering_asset_events=None) -> str:
+    """VN date an asset-triggered run is about: the day of the run that wrote the asset, not the trigger time (a failed
+    vnstock_batch_daily re-run the next morning still writes the previous session). Manual run: its own day."""
+    events = [e for evs in (triggering_asset_events or {}).values() for e in evs]
+    sources = [run for run in (e.source_dag_run for e in events) if run is not None] or [dag_run]
+    at = max(run.data_interval_end or run.run_after for run in sources)
+    return at.astimezone(ZoneInfo("Asia/Ho_Chi_Minh")).date().isoformat()
 
 
 def notify_failure(context: dict) -> None:
@@ -123,7 +141,7 @@ def _docker(task_id: str, image: str, command: list[str], env: dict | None = Non
         command=command,
         network_mode=NETWORK,
         environment=_env(env),
-        auto_remove="success",
+        auto_remove=kw.pop("auto_remove", "success"),
         mount_tmp_dir=False,
         mem_limit=kw.pop("mem_limit", os.getenv("VNSTOCK_TASK_MEM", "2g")),  # VM Docker 8 GB
         **kw,
@@ -161,14 +179,34 @@ def rest_ingest(cmd: str, *args: str, task_id: str | None = None, **kw) -> Docke
     return ingestion_job("rest_ingest", cmd, *args, task_id=task_id or cmd, **kw)
 
 
-def ml_job(module: str, *args: str, task_id: str | None = None, **kw) -> DockerOperator:
+def ml_job(
+    module: str, *args: str, task_id: str | None = None, max_minutes: int = 30, image: str = "ml", **kw
+) -> DockerOperator:
+    """``python -m vnstock_ml.<module>``. Shares the 1-slot pool with Spark: bars_1d lands while market, volatility and
+    quality (2-2.5 GB each) still run. ``max_minutes``: a hung ML task must not hold that slot.
+
+    ``image="spark"``: the gold.ml_features job (T080) needs Java 17 + pyspark; it writes the table the ML tasks read
+    from the same volume (dev: ml.features.path; staging/prod: the lake).
+
+    ``auto_remove="force"``: with "success", a timeout makes the operator remove a container that still runs; Docker
+    answers 409, that error replaces the timeout, ``on_kill`` is skipped and the container keeps its memory."""
     env = {"MLFLOW_TRACKING_URI": "http://mlflow:5000", "GIT_PYTHON_REFRESH": "quiet"}
     if os.getenv("MLFLOW_ADMIN_PASSWORD"):  # basic-auth on (staging/prod) — same mapping as compose ml-predict
         env |= {
             "MLFLOW_TRACKING_USERNAME": os.getenv("MLFLOW_ADMIN_USER", "admin"),
             "MLFLOW_TRACKING_PASSWORD": os.environ["MLFLOW_ADMIN_PASSWORD"],
         }
-    return _docker(task_id or module, "ml", ["python", "-m", f"vnstock_ml.{module}", *args], env=env, **kw)
+    return _docker(
+        task_id or module,
+        image,
+        ["python", "-m", f"vnstock_ml.{module}", *args],
+        env=env,
+        pool=SPARK_POOL,
+        mounts=[Mount(target="/opt/vnstock/data", source=ML_STATE_VOLUME, type="volume")],
+        execution_timeout=timedelta(minutes=max_minutes),
+        auto_remove="force",
+        **kw,
+    )
 
 
 def speed_job(module: str, *args: str, task_id: str | None = None, **kw) -> DockerOperator:
@@ -195,8 +233,6 @@ def wait_for_hdfs_sink(task_id: str = "wait_hdfs_sink_flush", seconds: int = 150
 
     WaitSensor counts from when the task starts (TimeDeltaSensor counts from the data interval end, which a slow
     upstream task would already have passed)."""
-    from datetime import timedelta
-
     from airflow.providers.standard.sensors.time_delta import WaitSensor
 
     return WaitSensor(task_id=task_id, time_to_wait=timedelta(seconds=seconds), mode="reschedule")
