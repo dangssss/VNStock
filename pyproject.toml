@@ -28,6 +28,7 @@ dev = [
   "mongomock>=4.3",     # Mongo giả cho test services/api
   "scikit-learn>=1.6",  # test pipelines/ml (walk-forward) — extra `train` của vnstock-ml không cài trong CI
   "mlflow>=3.18",       # test pipelines/ml end-to-end trên tracking store SQLite tạm
+  "lightgbm>=4.5",      # test pipelines/ml: LightGBM, predict champion/challenger
   "statsmodels>=0.14",  # test C12: hệ số HAR so với statsmodels OLS/WLS
   "arch>=7.0",          # test C10: GARCH phục hồi tham số mô phỏng
 ]
