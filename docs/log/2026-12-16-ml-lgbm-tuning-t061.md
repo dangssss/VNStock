@@ -204,13 +204,13 @@ import numpy as np
 from scipy.special import digamma
 
 k = 5
-print(np.log(k / 2) - digamma(k / 2))                 # 0,2131: lợi suất chuẩn
+print(np.log(k / 2) - digamma(k / 2))  # 0,2131: lợi suất chuẩn
 rng = np.random.default_rng(1)
-for kurt in (6.04, 7.54):                             # độ nhọn không điều kiện ở EDA
+for kurt in (6.04, 7.54):  # độ nhọn không điều kiện ở EDA
     nu = 4 + 6 / (kurt - 3)
     z = rng.standard_t(nu, (2_000_000, k)) / np.sqrt(nu / (nu - 2))
     x = (z**2).mean(1)
-    print(kurt, nu, np.mean(x - np.log(x) - 1))       # 0,330; 0,353
+    print(kurt, nu, np.mean(x - np.log(x) - 1))  # 0,330; 0,353
 ```
 
 ## 6. Còn lại
