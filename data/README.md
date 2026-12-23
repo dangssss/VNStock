@@ -11,17 +11,20 @@ data/
 ## Remote: MinIO (profile `dvc`)
 
 `.dvc/config` đã trỏ remote `team` tới `s3://vnstock-dvc` tại `http://localhost:9010`, tức là service `minio`
-trong `infra/compose/ops.yml`. Mỗi máy làm một lần:
+trong `infra/compose/ops.yml`.
+
+**Máy chạy MinIO** (máy chủ prod cho cả team; hoặc laptop khi thử DVC một mình):
 
 ```bash
 # .env: đặt MINIO_ROOT_PASSWORD (≥ 8 ký tự, chỉ chữ + số) — xem .env.example
 make data-store        # bật MinIO + tạo bucket vnstock-dvc; console: http://localhost:9011
 ```
 
-`make data-pull` và `make data-push` lấy key S3 từ `MINIO_ROOT_USER` và `MINIO_ROOT_PASSWORD` trong `.env`.
+`make up-all` cũng bật MinIO. `make data-pull` và `make data-push` lấy key S3 từ `MINIO_ROOT_USER` và
+`MINIO_ROOT_PASSWORD` trong `.env`. Máy chủ dùng chung đặt `MINIO_BIND=0.0.0.0`, chỉ mở sau firewall hoặc VPN.
 
-Khi cả team dùng chung **một** MinIO trên máy chủ, máy chủ đặt `MINIO_BIND=0.0.0.0`, chỉ mở sau firewall hoặc VPN.
-Mỗi máy khác ghi đè cấu hình vào `.dvc/config.local`, file này gitignored:
+**Laptop của thành viên:** không cần chạy MinIO. Mỗi máy trỏ remote tới máy chủ một lần; cấu hình nằm trong
+`.dvc/config.local`, file này gitignored và đè lên `.dvc/config` cùng key trong `.env`:
 
 ```bash
 uv run --with "dvc[s3]" dvc remote modify --local team endpointurl http://<ip-máy-chủ>:9010

@@ -9,6 +9,7 @@ So với `.env.example`, đặt thêm:
 - `SPARK_MASTER=spark://spark-master:7077`, chạy Spark standalone (profile `spark-cluster`).
 - `ES_JAVA_OPTS=-Xms1g -Xmx1g` và `ES_MEM_LIMIT=2g`. MLflow có thể dùng Postgres qua `MLFLOW_BACKEND_URI`.
 - `AIRFLOW_ADMIN_USER` / `AIRFLOW_ADMIN_PASSWORD` (đăng nhập Airflow) và `SLACK_WEBHOOK_OPS` (task fail → #stock-ops).
+- `MINIO_ROOT_PASSWORD` (≥ 8 ký tự, chỉ chữ + số) và `MINIO_BIND=0.0.0.0`: MinIO là remote DVC cho cả team, chỉ mở trong LAN/VPN. Cấp cho từng thành viên endpoint `http://<máy chủ>:9010` và key ([data/README.md](../../data/README.md)).
 - Cổng bị chiếm thì đổi trong `.env`: `AIRFLOW_PORT`, `HDFS_UI_PORT`, `SPARK_STREAMING_UI_PORT`…
 
 Không mở cổng ra Internet. Truy cập từ xa qua tunnel hoặc VPN.
@@ -20,6 +21,7 @@ make build                                        # build mọi image vnstock/* 
 make up-all                                       # toàn bộ stack, ~9 GB RAM
 make init                                         # topic Kafka theo contracts/topics.yaml
 make kibana                                       # data view + dashboard Kibana
+make data-store                                   # chờ MinIO healthy, tạo bucket vnstock-dvc (remote DVC)
 make spark-job J=sectors                          # bảng ngành → silver.sector_map (sau khi sector-loader chạy)
 make spark-job J=bars ARGS="--since 2000-01-01"   # nạp toàn bộ nến ngày vào Mongo cho biểu đồ
 make smoke                                        # API health + xếp hạng

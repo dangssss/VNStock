@@ -61,3 +61,17 @@ Các bước vận hành đầy đủ: [runbook Airflow](airflow.md).
 | `make stg-*` dừng với "Thiếu …" hoặc "còn change-me" | Thiếu `.env.staging`, snapshot hoặc bản dump Mongo | Làm theo đúng lệnh in ra ([runbook demo](staging-demo.md) bước 1–2) |
 | `make stg-*` cảnh báo "đang ở nhánh …" | Đang chạy staging ngoài worktree nhánh `staging` | `cd ../<repo>-staging`, hoặc `make stg-worktree` |
 | Streamlit báo khoá đăng nhập | Sai `APP_PASSWORD` 5 lần | Đợi 5 phút |
+
+## DVC và MinIO
+
+Thiết lập remote: [data/README.md](../../data/README.md).
+
+| Triệu chứng | Nguyên nhân | Cách sửa |
+|---|---|---|
+| `make data-pull/push`: `Could not connect to the endpoint URL` | MinIO không chạy, hoặc laptop còn trỏ `localhost:9010` thay vì máy chủ | Máy chạy MinIO: `make data-store` (`make stg-up` dừng MinIO local). Laptop: `dvc remote modify --local team endpointurl http://<máy chủ>:9010` |
+| `make data-store`: `Bind for 0.0.0.0:9000 failed: port is already allocated` | `.env` cũ đặt `MINIO_PORT=9000`; HDFS của stack khác giữ cổng 9000 | Đổi `MINIO_PORT=9010` (mặc định), sửa `endpointurl` cho khớp |
+| `InvalidAccessKeyId` / `SignatureDoesNotMatch` / `Unable to locate credentials` | Thiếu `MINIO_ROOT_*` trong `.env`, hoặc key trong `.dvc/config.local` không khớp máy chủ | Thêm biến theo `.env.example`; sửa `access_key_id`/`secret_access_key` bằng `dvc remote modify --local` |
+| `NoSuchBucket` | Bucket chưa được tạo | `make data-store` (service `minio-init` tạo `vnstock-dvc`) |
+| MinIO không khởi động, log `MINIO_ROOT_PASSWORD length should be at least 8` | Mật khẩu trống hoặc quá ngắn | Đặt `MINIO_ROOT_PASSWORD` ≥ 8 ký tự, chỉ chữ + số, rồi `make data-store` |
+| `docker pull minio/minio` báo `pull access denied` | MinIO đã ngừng phát hành image community | Dùng image đã ghim trong compose (`coollabsio/minio`); không đổi về `minio/minio` |
+| `dvc remote modify team endpointurl http://<team-server>:9000` báo `no such file or directory` | zsh đọc `<…>` là chuyển hướng file | Viết địa chỉ thật, bỏ dấu `< >` |

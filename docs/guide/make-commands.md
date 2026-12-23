@@ -73,7 +73,7 @@ Chi tiết từng preset: [chạy theo role](dev-roles.md). `make roles` in role
 | `make spark-job J=<job> [ARGS="…"]` | Job Spark một lần (local mode), ví dụ `J=bars ARGS="--since 2000-01-01"` | DE (cần thêm ~2 GB) |
 | `make batch-job J=<job>` | Job Python không cần JVM, ví dụ `J=corp_events` | DE |
 | `make job J=<service>` | Service chạy một lần, ví dụ `J=sector-loader` (`ml-train`, `ml-predict` chưa chạy được tới M3/M5, ADR-0013) | DE, DS |
-| `make data-store` | Bật MinIO (remote DVC, profile `dvc`) và tạo bucket `vnstock-dvc`; console :9011 | Mỗi máy, 1 lần trước `data-pull`/`data-push` |
+| `make data-store` | Bật MinIO (remote DVC, profile `dvc`) và tạo bucket `vnstock-dvc`; console :9011 | 🔒 máy chủ prod (laptop trỏ tới đó, [data/README](../../data/README.md)); hoặc thử DVC một mình |
 | `make data-pull` | Kéo dữ liệu DVC về máy (từ MinIO) | DA, DS |
 | `make data-push` | Đẩy dữ liệu đã `dvc add` lên remote chung | Người cập nhật dữ liệu |
 | `make seed-da` | Nạp bản dump Mongo (`data/seed`) vào Mongo local | DA · ⚠ ghi đè collection trùng tên |

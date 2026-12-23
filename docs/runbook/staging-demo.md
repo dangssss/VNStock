@@ -45,7 +45,7 @@ make mongo-dump          # serving_batch + app → data/seed
 ```
 
 `stg-snapshot` tự chọn phiên có nhiều tick nhất. Muốn chọn phiên khác: `make stg-snapshot ARGS="--tick-date 2026-11-26"`.
-Muốn chia sẻ bản chụp: `dvc add data/staging data/seed` rồi `make data-push`.
+Muốn chia sẻ bản chụp: `dvc add data/staging data/seed` rồi `make data-push` (cần MinIO: máy chủ, hoặc `make data-store`; `make stg-up` dừng MinIO local vì nó thuộc project `vnstock`).
 
 ## 2. Secret
 
