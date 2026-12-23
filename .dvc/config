@@ -1,2 +1,5 @@
 [core]
     autostage = true
+    remote = team
+['remote "team"']
+    url = s3://vnstock-dvc
