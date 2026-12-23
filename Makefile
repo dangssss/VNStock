@@ -238,8 +238,11 @@ stg-tunnel-off: ## Đóng đường vào (dừng connector; hostname báo lỗi 
 
 stg-quick: ## Quick tunnel (không cần tên miền): in link *.trycloudflare.com CÔNG KHAI cho Streamlit + MLflow
 	$(STG) --profile staging-quick up -d tunnel-quick-app tunnel-quick-mlflow
-	@for s in tunnel-quick-app tunnel-quick-mlflow; do u=""; for i in $$(seq 1 20); do \
-	  u=$$($(STG) --profile staging-quick logs $$s 2>&1 | grep -o 'https://[a-z0-9-]*\.trycloudflare\.com' | tail -1); \
+	@# Chỉ đọc log từ lần khởi động hiện tại: stop/start giữ log cũ, link cũ (đã chết) vẫn nằm trong đó.
+	@for s in tunnel-quick-app tunnel-quick-mlflow; do u=""; \
+	  since=$$(docker inspect -f '{{.State.StartedAt}}' $(STG_PROJECT)-$$s-1); \
+	  for i in $$(seq 1 20); do \
+	  u=$$($(STG) --profile staging-quick logs --since "$$since" $$s 2>&1 | grep -o 'https://[a-z0-9-]*\.trycloudflare\.com' | tail -1); \
 	  [ -n "$$u" ] && break; sleep 2; done; echo "$$s: $${u:-chưa có link — make stg-logs S=$$s}"; done
 	@grep -qE '^MLFLOW_ALLOWED_HOSTS=[^#]*trycloudflare' $(STG_ENV) || \
 	  echo "! MLflow trả 403 qua link này: đặt MLFLOW_ALLOWED_HOSTS=*.trycloudflare.com trong $(STG_ENV) rồi make stg-up"
