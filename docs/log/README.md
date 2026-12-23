@@ -10,6 +10,7 @@ Quy tắc:
 
 | Ngày | Loại | Mục |
 |---|---|---|
+| 2026-12-23 | Số đo | [Kéo lại bản nến DNSE cho nguồn `dnse_crawl` (bản 10/12 bị mất): 3.528.178 nến, 1.513 mã, `data_version` mới; đưa vào DVC (`make ml-crawl`)](2026-12-23-dnse-recrawl.md) |
 | 2026-12-22 | Số đo | [Job Spark ghi `gold.ml_features` (contract 1.1.0); C11 trên 4,17 triệu dòng: cờ, universe, tổng, `abs_pctb`, `y` trùng từng bit, lệch lớn nhất 1,8e-15; sửa `ret5`/`ret20` và độ lệch chuẩn Bollinger (`v1-4c9e186d`); train, predict, monitor đọc bảng; DAG thêm task `ml_features`; registry dev đăng ký lại: HAR-log v3 `@champion`, LightGBM v4 `@challenger` (QLIKE test 0,5833) (M5: T080); predict trong container trùng máy DS (LightGBM từng bit 235/235 mã); đọc bảng theo lô, predict 1.954 → 1.278 MiB](2026-12-22-ml-features-spark-t080.md) |
 | 2026-12-21 | Số đo | [DAG `vnstock_ml_daily` (predict → monitor theo asset `bars_1d`) và `vnstock_ml_training` (challenger hằng tuần, giữ 21 ngày chấm bóng); ngày của run kích bằng asset, volume `ml-state`, RAM và thời gian trong container (M5: T083)](2026-12-21-ml-dags-t083.md) |
 | 2026-12-21 | Số đo | [Monitor `vnstock_ml.monitor`: PSI (C16), hiệu năng trên nhãn trễ, luật cảnh báo kết hợp; PSI hằng ngày và skill trượt trên một năm; chấm bù 24 phiên, skill_20 champion 0,320 khớp tập đánh giá; lệch 2,7 % dòng LightGBM do tổng trượt ±1e-18 (M5: T082)](2026-12-21-ml-monitor-t082.md) |

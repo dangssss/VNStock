@@ -1,0 +1,5 @@
+outs:
+- md5: 035da7d0067def7ab22ad44fd9083073
+  size: 221913
+  hash: md5
+  path: instruments.csv

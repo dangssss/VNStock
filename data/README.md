@@ -5,7 +5,9 @@ Git chỉ chứa file `*.dvc` (con trỏ); nội dung nằm ở **DVC remote dù
 ```
 data/
 ├── reference/   # bảng tham chiếu nhỏ, ít đổi (vd. sectors_dnse.csv từ v1)
-└── samples/     # bản mẫu cố định của gold exports cho DA/DS làm notebook & train (tái lập được)
+├── samples/     # bản mẫu cố định của gold exports cho DA/DS làm notebook & train (tái lập được)
+├── raw/dnse/    # CSV của crawler REST DNSE (make ml-crawl): instruments.csv, ohlc/1D, ohlc_index/1D
+└── interim/     # bản kéo cho nguồn dnse_crawl: dnse_bars_1d_{stock,index}.parquet + đầu ra EDA (ml_eda_*)
 ```
 
 ## Remote: MinIO (profile `dvc`)

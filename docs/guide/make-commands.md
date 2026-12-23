@@ -76,6 +76,7 @@ Chi tiết từng preset: [chạy theo role](dev-roles.md). `make roles` in role
 | `make data-store` | Bật MinIO (remote DVC, profile `dvc`) và tạo bucket `vnstock-dvc`; console :9011 | 🔒 máy chủ prod (laptop trỏ tới đó, [data/README](../../data/README.md)); hoặc thử DVC một mình |
 | `make data-pull` | Kéo dữ liệu DVC về máy (từ MinIO) | DA, DS |
 | `make data-push` | Đẩy dữ liệu đã `dvc add` lên remote chung | Người cập nhật dữ liệu |
+| `make ml-crawl` | Kéo nến 1D cổ phiếu + chỉ số từ DNSE REST (~15 phút, cần `DNSE_API_KEY`), xuất `data/interim/dnse_bars_1d_{stock,index}.parquet` cho nguồn `dnse_crawl` | DS, khi chưa có bản kéo trên DVC |
 | `make seed-da` | Nạp bản dump Mongo (`data/seed`) vào Mongo local | DA · ⚠ ghi đè collection trùng tên |
 | `make mongo-dump` | Dump `serving_batch` và `app` ra `data/seed` | 🔒 máy có dữ liệu thật (prod) |
 | `make airflow-check` | Nạp mọi DAG trong container Airflow: lỗi import, `dag_id`, pool `spark` | DE, sau khi sửa DAG |
