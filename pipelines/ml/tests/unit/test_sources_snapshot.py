@@ -106,7 +106,10 @@ def test_data_version_hop_le_voi_tag_mlflow(tmp_path):
 def test_last_good_ghi_doc(tmp_path):
     path = tmp_path / "sub" / "last_good.json"
     assert load_last_good(path) is None
-    snap = Snapshot.now("sha256:" + "0" * 64, "dnse_crawl", 10, 2, "2026-12-01", "2026-12-10")
+    days = pd.to_datetime(["2026-12-01", "2026-12-10", "2026-12-01"])
+    bars = pd.DataFrame({"symbol": ["AAA", "AAA", "BBB"], "trade_date": days})
+    snap = Snapshot.of(bars, "sha256:" + "0" * 64, "dnse_crawl")
+    assert (snap.rows, snap.symbols, snap.first_date, snap.last_date) == (3, 2, "2026-12-01", "2026-12-10")
     save_last_good(path, snap)
     assert load_last_good(path) == snap
     assert not path.with_suffix(".json.tmp").exists()

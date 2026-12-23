@@ -537,15 +537,16 @@ def test_rollback_that_khong_train_lai(store, capsys):
 def test_train_tuan_dang_ky_roi_giu_challenger(store, monkeypatch, capsys, tmp_path):
     """T083, CLI ``train challenger``: lần đầu thành ``@challenger``; lần sau có dữ liệu mới nhưng bản cũ chưa đủ 21
     ngày thì chỉ ghi run. ``@champion`` không đổi. Mốc chạy với ``log_mlflow=False``."""
-    from vnstock_ml import train
+    from vnstock_ml.train import main
+    from vnstock_ml.training import challenger
 
     client, exp = store
     r_har = _log(exp, "harlog_pool_wls_w250", 1.0)
-    train.main(["registry", "register", "--run", r_har])
+    main(["registry", "register", "--run", r_har])
     g = _gate(exp, "harlog_pool_wls_w250", r_har, champion=None, first=True)
-    train.main(["registry", "promote", "--version", "1", "--gate-run", g, "--approval", "dev: test"])
+    main(["registry", "promote", "--version", "1", "--gate-run", g, "--approval", "dev: test"])
     calls = []
-    monkeypatch.setattr(train, "run_baselines", lambda cfg, out, **kw: calls.append((out.name, kw)))
+    monkeypatch.setattr(challenger, "run_baselines", lambda cfg, out, **kw: calls.append((out.name, kw)))
 
     def fake_lgbm(cfg, out, base):
         run = _log(exp, "lgbm", float(len(calls)))
@@ -553,15 +554,15 @@ def test_train_tuan_dang_ky_roi_giu_challenger(store, monkeypatch, capsys, tmp_p
         calls.append((out.name, base.name))
         return {"run_ids": {"test": run}}
 
-    monkeypatch.setattr(train, "run_lgbm", fake_lgbm)
+    monkeypatch.setattr(challenger, "run_lgbm", fake_lgbm)
 
     def aliases() -> dict[str, str]:
         return {k: str(v) for k, v in client.get_registered_model(NAME).aliases.items()}
 
-    train.main(["challenger", "--work", str(tmp_path / "w")])
+    main(["challenger", "--work", str(tmp_path / "w")])
     assert calls == [("baselines", {"log_mlflow": False}), ("lgbm", "baselines")]
     assert aliases() == {"champion": "1", "challenger": "2"}
-    train.main(["challenger", "--work", str(tmp_path / "w")])
+    main(["challenger", "--work", str(tmp_path / "w")])
     assert aliases() == {"champion": "1", "challenger": "2"}
     out = capsys.readouterr().out
     assert "→ đăng ký version 2" in out and "→ giữ challenger cũ: @challenger (version 2) mới chấm bóng 0 ngày" in out
@@ -571,9 +572,10 @@ def test_train_tuan_dang_ky_roi_giu_challenger(store, monkeypatch, capsys, tmp_p
 
 def test_train_tuan_dung_ngay_khi_mlflow_loi(monkeypatch, tmp_path):
     """Server lỗi thì dừng trước khi train, không để train vài phút rồi mới biết."""
-    from vnstock_ml import train
+    from vnstock_ml.config import load_config
+    from vnstock_ml.training import challenger
 
     monkeypatch.setattr(rg, "view", lambda *a: (_ for _ in ()).throw(ConnectionError("MLflow tắt")))
-    monkeypatch.setattr(train, "run_baselines", lambda *a, **k: pytest.fail("không được train"))
+    monkeypatch.setattr(challenger, "run_baselines", lambda *a, **k: pytest.fail("không được train"))
     with pytest.raises(ConnectionError):
-        train.run_challenger(train.load_config(), tmp_path)
+        challenger.run_challenger(load_config(), tmp_path)

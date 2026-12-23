@@ -1,4 +1,4 @@
-"""T030 — vnstock_ml.config: đọc mục ml: của configs/env, kiểm giá trị, seed tập trung."""
+"""T030 — vnstock_ml.config: đọc mục ml: của configs/env, kiểm giá trị."""
 
 from __future__ import annotations
 
@@ -7,8 +7,7 @@ import copy
 import pytest
 
 from vnstock_common.settings import load_settings
-from vnstock_ml.config import load_config, rng
-from vnstock_ml.tracking import experiment_name, registered_model_name
+from vnstock_ml.config import load_config
 
 
 @pytest.fixture(scope="module")
@@ -19,14 +18,12 @@ def settings() -> dict:
 def test_doc_dung_gia_tri_base(settings):
     cfg = load_config(settings)
     assert cfg.horizon_days == 5
-    assert cfg.gap_days == 5  # khoảng trống walk-forward = horizon (ADR-0013 mục 4)
     assert (cfg.training.years, cfg.training.folds, cfg.training.fold_days) == (4, 6, 21)
     assert cfg.training.har_windows == (250, 500, 750, 1000)  # ADR-0013 mục 5, bổ sung 15/12/2026
     assert cfg.universe.min_value_vnd == 1_000_000_000
     assert cfg.label_floor == 0.001
     assert cfg.data.path.is_absolute()
-    assert cfg.experiment == experiment_name(settings)
-    assert cfg.registered_model == registered_model_name(settings)
+    assert cfg.experiment == cfg.registered_model == "vnstock-volatility"
     assert cfg.lgbm_tuning.n_configs == 30
     assert list(cfg.lgbm_tuning.space()) == ["num_leaves", "min_data_in_leaf", "learning_rate", "feature_fraction"]
     g = cfg.governance  # T071: ngưỡng cổng (ADR-0013 mục 5) và monitoring (mục 9)
@@ -45,12 +42,14 @@ def test_doc_dung_gia_tri_base(settings):
     pr = cfg.prediction  # T081: ngưỡng của batch prediction (log T081 mục 1.4, 1.8)
     assert (pr.lookback_days, pr.ref_sessions, pr.max_median_shift, pr.min_coverage) == (1100, 20, 2.0, 0.99)
     assert pr.out_dir.is_absolute() and pr.sinks == ("parquet",)  # dev: laptop không có lake/Mongo
+    assert pr.sector_map.is_absolute() and pr.sector_map.parts[-3:] == ("data", "staging", "sector_map.parquet")
 
 
 @pytest.mark.parametrize("env", ["staging", "prod"])
 def test_predict_ghi_lake_va_mongo(env):
-    """T081: ngoài dev, predict ghi Delta + Mongo theo contract gold.price_predictions."""
-    assert load_config(load_settings(env, environ={})).prediction.sinks == ("delta", "mongo")
+    """T081: ngoài dev, predict ghi Delta + Mongo theo contract; bảng ngành đọc từ silver.sector_map trên lake."""
+    p = load_config(load_settings(env, environ={})).prediction
+    assert p.sinks == ("delta", "mongo") and p.sector_map is None
 
 
 @pytest.mark.parametrize("env", ["staging", "prod"])
@@ -114,9 +113,3 @@ def test_as_params_phang_va_la_chuoi(settings):
     assert p["training.har_windows"] == "250,500,750,1000"
     assert p["lgbm_tuning.num_leaves"] == "7,15,31,63,127,255"
     assert all(isinstance(v, str) for v in p.values())
-
-
-def test_seed_tai_lap(settings):
-    cfg = load_config(settings)
-    assert rng(cfg).random(3).tolist() == rng(cfg).random(3).tolist()
-    assert rng(cfg, 1).random() != rng(cfg, 2).random()

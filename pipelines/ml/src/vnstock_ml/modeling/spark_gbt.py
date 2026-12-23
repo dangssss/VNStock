@@ -76,11 +76,6 @@ def qlike_var(y2: np.ndarray, var: np.ndarray) -> np.ndarray:
     return r - np.log(r) - 1.0
 
 
-def sigma(var: np.ndarray, floor: float) -> np.ndarray:
-    """σ̂ từ phương sai, chặn dưới ở ``floor`` như LightGBM (``lgbm._sigma``)."""
-    return np.sqrt(np.clip(var, floor**2, None))
-
-
 def gbt_params(p: Mapping, seed: int) -> dict:
     """Tham số ``GBTRegressor`` từ mục ``spark_gbt`` của job (= :class:`~vnstock_ml.config.SparkGbtConfig`)."""
     return {
@@ -173,7 +168,7 @@ def fit_fold(panel, fold, job: dict) -> tuple[GbtFoldInfo, dict[str, np.ndarray]
     from pyspark.ml.regression import GBTRegressor
     from pyspark.sql import functions as F  # noqa: N812 (quy ước của pyspark)
 
-    from vnstock_ml.modeling.lgbm import inner_split
+    from vnstock_ml.modeling.lgbm import inner_split, to_sigma
 
     feats, cat = tuple(job["features"]), tuple(job["categorical"])
     params = gbt_params(job["spark_gbt"], job["seed"])
@@ -209,7 +204,7 @@ def fit_fold(panel, fold, job: dict) -> tuple[GbtFoldInfo, dict[str, np.ndarray]
         "sess": out["sess"].astype("int64"),
         "log_pred": out["prediction"].astype("float64"),
         "var": var,
-        "sigma": sigma(var, float(job["label_floor"])),
+        "sigma": to_sigma(var, float(job["label_floor"])),
     }
     t3 = time.time()
     sizes = dict(zip(cat, (int(s) for s in final.stages[1].categorySizes), strict=True))

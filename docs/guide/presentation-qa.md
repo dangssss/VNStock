@@ -295,7 +295,7 @@ Giới thiệu tên đề tài và 5 thành viên: DE-1 Khánh, DE-2 Sơn (lead)
 **Tra / tái hiện**
 - `docs/03-architecture/adr/0013-ml-block-mlops-lifecycle.md` (§1, §4, §5 cổng promote).
 - Cấu hình: `configs/env/base.yaml` mục `ml.universe`, `ml.training` (nhánh ML).
-- DQ gate, biên độ, sàn theo ngày: `pipelines/ml/src/vnstock_ml/data/quality.py` (`band_limits`, `exchange_at`).
+- DQ gate: `pipelines/ml/src/vnstock_ml/data/quality.py`; biên độ, sàn theo ngày: `data/price_limits.py` (`band_limits`, `exchange_at`).
 - Log nhánh: `docs/log/2026-12-15-ml-{dq-gate,features-labels,walk-forward-baselines}.md`.
 - Chạy lại mốc: `git switch feat/ml-rebuild`, rồi `python -m vnstock_ml.train baselines --garch-top 50 --sanity` (~5,5 phút) hoặc `make build S=ml-train && make job J=ml-train`.
 - LightGBM / tuning / ablation: hỏi DS (code trên máy Đăng, chưa push).

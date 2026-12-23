@@ -85,7 +85,7 @@ def test_khoang_tin_cay_va_so_sanh_cap():
 
 
 def test_luat_h10_va_dieu_kien_vung():
-    from vnstock_ml.train import _h10
+    from vnstock_ml.evaluation.ranking import _h10
 
     def tabs(sp_lo=0.5, pr_lo=0.35, fold_min=0.5, p_har=0.01):
         models = pd.DataFrame(

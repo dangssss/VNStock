@@ -22,42 +22,30 @@ chéo với cột ``worst_fold_skill_vs_base`` của bảng T052.
 
 from __future__ import annotations
 
-import json
 import re
-import tempfile
-from collections.abc import Callable, Mapping, Sequence
 from dataclasses import replace
-from pathlib import Path
+from functools import cached_property
+from typing import Any
 
 import pandas as pd
 
-from vnstock_ml.config import MLConfig
-from vnstock_ml.governance.evidence import (
-    KPI_BASE,
-    REPORTS,
-    Evidence,
-    EvidenceDirs,
-    Report,
-    _ci,
-    _date,
-    _row,
-    data_source_limitation,
-    find_run,
-    gather_reports,
-    label_section,
-    preprocessing_section,
-    report_sources,
-    required_files,
-    sampling_section,
-    source_row,
-)
+from vnstock_ml.governance.evidence import ModelEvidence, Report
+from vnstock_ml.governance.evidence_lgbm import HAR, MODEL, REPORTS, ROLES
 from vnstock_ml.governance.model_card import num, pct, pval, table
-from vnstock_ml.governance.policy import GateInput, RegistryState
-from vnstock_ml.modeling.baselines import HAR_REGRESSORS
-from vnstock_ml.modeling.split import Fold
-
-#: Nhãn của HAR-log trong bảng T052, T063, T065, T066 (tên biến thể nằm ở ``predictions.meta.json``).
-HAR = "har"
+from vnstock_ml.governance.sections import (
+    data_source_limit,
+    label,
+    names,
+    performance,
+    preprocessing,
+    row,
+    sample_size_limit,
+    sampling,
+    skill_ci,
+    slope_ci,
+)
+from vnstock_ml.modeling.baselines import HAR_REGRESSORS, KPI_BASE
+from vnstock_ml.tracking.registry import load_model
 
 REPORTS_HAR: dict[str, Report] = {
     "baseline_val": Report(
@@ -78,29 +66,27 @@ REPORTS_HAR: dict[str, Report] = {
         "test",
         "T052",
     ),
-    "inference_val": replace(REPORTS["inference_val"], run_model="lgbm"),
-    "inference_test": replace(REPORTS["inference_test"], run_model="lgbm"),
+    "inference_val": replace(REPORTS["inference_val"], run_model=MODEL),
+    "inference_test": replace(REPORTS["inference_test"], run_model=MODEL),
     "calibration": Report(
         "calibration",
         {"calibration_mz.csv": "mz", "calibration_folds.csv": "folds"},
         "calibration",
         "test",
         "T065",
-        "lgbm",
+        MODEL,
     ),
-    "ranking": replace(REPORTS["ranking"], run_model="lgbm"),
+    "ranking": replace(REPORTS["ranking"], run_model=MODEL),
 }
 
 
 def har_snapshot(client, run_id: str) -> dict | None:
     """Hệ số của lần fit cuối, đọc từ model pyfunc đã log trong run (``HarModel``); không có model → ``None``."""
-    import mlflow
-
     exp_id = client.get_run(run_id).info.experiment_id
     models = list(client.search_logged_models([exp_id], filter_string=f"source_run_id = '{run_id}'"))
     if len(models) != 1:
         return None
-    m = mlflow.pyfunc.load_model(f"models:/{models[0].model_id}").unwrap_python_model()
+    m = load_model(models[0].model_id)
     return {
         "beta": [float(b) for b in m.beta],
         "c": float(m.c),
@@ -109,10 +95,10 @@ def har_snapshot(client, run_id: str) -> dict | None:
     }
 
 
-def fold_skills(by_fold: pd.DataFrame, ref: str = KPI_BASE) -> pd.DataFrame:
+def fold_skills(by_fold: pd.DataFrame) -> pd.DataFrame:
     """Bảng theo fold của T052 → QLIKE của HAR-log, của mốc và skill ``1 − q / q_mốc`` cho từng fold (bỏ ``all``)."""
     q = by_fold[by_fold["fold"] != "all"].pivot(index="fold", columns="model", values="qlike")
-    out = pd.DataFrame({"qlike": q[HAR], "qlike_ref": q[ref]})
+    out = pd.DataFrame({"qlike": q[HAR], "qlike_ref": q[KPI_BASE]})
     out["skill"] = 1 - out["qlike"] / out["qlike_ref"]
     return out
 
@@ -129,334 +115,293 @@ def worst_fold(by_fold_test: pd.DataFrame, table_value: float) -> str:
     return str(fs["skill"].idxmin())
 
 
-def collect_har(
-    cfg: MLConfig,
-    dirs: EvidenceDirs,
-    calendar: pd.Series,
-    folds: Sequence[Fold],
-    *,
-    snapshot_version: str,
-    client=None,
-    registry: RegistryState | None = None,
-    snapshot: Callable[[str], Mapping | None] | None = None,
-) -> Evidence:
-    """Gom số + nội dung card cho HAR-log ở chế độ champion đầu tiên.
+class HarEvidence(ModelEvidence):
+    """HAR-log ở chế độ champion đầu tiên."""
 
-    ``client``: ``MlflowClient``; ``None`` = không đọc MLflow (G2, G3 trượt). ``snapshot``: hàm run id → hệ số của lần
-    fit cuối (:func:`har_snapshot`); ``None`` hoặc trả ``None`` thì mục Thuật toán và Giải thích ghi là không đọc được.
-    """
-    meta_path = dirs.baselines / "predictions.meta.json"
-    need = [meta_path] + [p for ps in required_files(dirs, REPORTS_HAR).values() for p in ps]
-    if miss := [str(p) for p in need if not p.exists()]:
-        raise FileNotFoundError("thiếu bảng của các stage trước, chạy lại stage tương ứng: " + ", ".join(miss))
-    meta = json.loads(meta_path.read_text(encoding="utf-8"))
-    dv, fsv, spec_name = meta["data_version"], meta["feature_set_version"], meta["har_spec"]
-    perf = {r: pd.read_csv(dirs.baselines / f"baselines_universe_{r}.csv") for r in ("val", "test")}
-    by_fold = {r: pd.read_csv(dirs.baselines / f"baselines_universe_{r}_by_fold.csv") for r in ("val", "test")}
-    test = _row(perf["test"], model=HAR, fold="all")
+    candidate = Report("baselines", {"baselines_universe_test.csv": "summary"}, "baseline", "test", "T052")
+    candidate_files = "`ml_baselines/baselines_universe_{val,test}.csv`, `…_by_fold.csv`, `har_grid_val.csv`"
+    reports = REPORTS_HAR
+    inputs = (("baselines", "predictions.meta.json"),)
 
-    exp_id = None
-    if client is not None:
-        exp = client.get_experiment_by_name(cfg.experiment)
-        exp_id = exp.experiment_id if exp else None
-    look = {"model": spec_name, "data_version": dv, "feature_set_version": fsv}
-    cand = None
-    if exp_id is not None:
-        cand = find_run(client, exp_id, run_kind="baseline", role="test", qlike=float(test["qlike"]), **look)
-    with tempfile.TemporaryDirectory() as tmp:
-        reports, runs, mismatch = gather_reports(client, exp_id, dirs, REPORTS_HAR, look, Path(tmp))
-    snap = snapshot(cand["run_id"]) if (snapshot is not None and cand is not None) else None
+    def load(self) -> None:
+        src = self.src
+        meta = src.json("baselines", "predictions.meta.json")
+        self.model = self.har_model = meta["har_spec"]
+        self.data_version, self.feature_set_version = meta["data_version"], meta["feature_set_version"]
+        self.perf = {r: src.csv("baselines", f"baselines_universe_{r}.csv") for r in ROLES}
+        self.by_fold = {r: src.csv("baselines", f"baselines_universe_{r}_by_fold.csv") for r in ROLES}
+        self.test = row(self.perf["test"], model=HAR, fold="all")
+        self.qlike = float(self.test["qlike"])
+        self.dm = {r: src.csv("inference", f"inference_{r}_dm.csv") for r in ROLES}
+        self.ci = {r: src.csv("inference", f"inference_{r}_ci.csv") for r in ROLES}
+        self.stocks = {r: src.csv("inference", f"inference_{r}_stocks_summary.csv") for r in ROLES}
+        self.mcs = {r: src.csv("inference", f"inference_{r}_mcs.csv") for r in ROLES}
+        self.mz = src.csv("calibration", "calibration_mz.csv")
+        window = re.search(r"_w(\d+)$", self.model)
+        self.window = int(window.group(1)) if window else None
+        self.window_text = f"{self.window} phiên" if window else "mở rộng từ đầu dữ liệu"
 
-    # --- số của cổng: đọc thẳng bảng T052, kiểm chéo fold tệ nhất ---
-    worst = worst_fold(by_fold["test"], float(test["worst_fold_skill_vs_base"]))
-    gate = GateInput(
-        model=spec_name,
-        card_text=None,
-        owner=cfg.governance.owner,
-        data_version=dv,
-        feature_set_version=fsv,
-        reports=reports,
-        run_id=cand and cand["run_id"],
-        git_commit=cand and cand["git_commit"],
-        kpi_skill=float(test[f"skill_qlike_vs_{KPI_BASE}"]),
-        dm_p_vs_har=None,
-        worst_fold=worst,
-        worst_fold_skill=float(test["worst_fold_skill_vs_base"]),
-        registry=registry or RegistryState(None, None, "không đọc được"),
-        har_model=spec_name,
-        first_champion=True,
-        snapshot_data_version=snapshot_version,
-        required_reports={name: r.task for name, r in REPORTS_HAR.items()},
-    )
+    def gate_numbers(self) -> dict[str, Any]:
+        worst = float(self.test["worst_fold_skill_vs_base"])
+        return {
+            "kpi_skill": float(self.test[f"skill_qlike_vs_{KPI_BASE}"]),
+            "dm_p_vs_har": None,
+            "worst_fold": worst_fold(self.by_fold["test"], worst),
+            "worst_fold_skill": worst,
+            "first_champion": True,
+        }
 
-    s: dict[str, str] = {}
-    h, t = cfg.horizon_days, cfg.training
-    window = int(m.group(1)) if (m := re.search(r"_w(\d+)$", spec_name)) else None
-    wtxt = f"{window} phiên" if window else "mở rộng từ đầu dữ liệu"
-    rows = []
-    for fo in folds:
-        lo = max(0, fo.test_start - h - window) if window else 0
-        hi = fo.test_start - h - 1
-        rows.append(
+    @cached_property
+    def snapshot(self) -> dict | None:
+        """Hệ số của lần fit cuối; ``None`` khi không đọc được model đã log. Chỉ gọi sau khi đã tìm run ứng viên."""
+        return None if self.run is None else har_snapshot(self.src.client, self.run["run_id"])
+
+    def extra_lineage(self) -> dict[str, str]:
+        return {"Model đã log": f"`{self.snapshot['model_id']}`" if self.snapshot else "–"}
+
+    def extra_info(self) -> dict[str, Any]:
+        return {"snapshot": self.snapshot}
+
+    def _mz(self, frame: str, method: str = "ols") -> pd.Series:
+        return row(self.mz, model=HAR, method=method, frame=frame)
+
+    def _stress_rank(self) -> pd.Series:
+        """Xếp hạng của HAR-log so với naive trong cửa sổ stress."""
+        pairs = self.src.csv("ranking", "ranking_pairs.csv")
+        return row(pairs, a=HAR, b="naive", metric="spearman", frame="stress")
+
+    def sections(self) -> dict[str, str]:
+        cfg, cells = self.cfg, self.test
+        log_input = (
+            f"Đầu vào HAR chặn dưới ở {num(cfg.label_floor, 3)} rồi lấy log. Không chuẩn hoá: hệ số tự co giãn theo đơn"
+            " vị."
+        )
+        return {
+            "Giai đoạn dữ liệu train": self._training_period(),
+            "Định nghĩa nhãn": label(cfg),
+            "Lấy mẫu": sampling(cfg, cells["n_obs"], cells["n_sessions"]),
+            "Tiền xử lý": preprocessing(cfg, self.src.snapshot_version, log_input),
+            "Feature": (
+                f"HAR-log dùng 3 trong các feature của bộ `{self.feature_set_version}`: {names(HAR_REGRESSORS)}, tức"
+                " biến động close-to-close 5, 20, 60 phiên (tầng tuần, tháng, quý của Corsi 2009), lấy log. Không dùng"
+                " tầng 1 phiên: |r| ngày bằng 0 ở phiên không khớp nên log không xác định (T052)."
+            ),
+            "Thuật toán và tham số": self._algorithm(),
+            "Hiệu năng": performance(
+                "Cổng đọc trên phần chấm; biến thể HAR được chọn trên validation (log T071 mục 1.2). Khoảng tin cậy:"
+                " stationary bootstrap khối 5 phiên, 10.000 lần (T063). HAR mức không thuộc lưới chọn của ADR-0013 mục"
+                " 5, in để so.",
+                self._performance("val"),
+                self._performance("test"),
+            ),
+            "Hiệu chuẩn": self._calibration(),
+            "Giải thích mô hình": self._explanation(),
+            "Độ bền": self._robustness(),
+            "Hạn chế": self._limits(),
+        }
+
+    def _training_period(self) -> str:
+        h, t, day = self.cfg.horizon_days, self.cfg.training, self.src.day
+        rows = []
+        for f in self.src.folds:
+            last = f.test_start - h - 1
+            first = max(0, last - self.window + 1) if self.window else 0
+            rows.append([f.name, f"{day(f.test_start)} – {day(f.test_end)}", f"{day(first)} – {day(last)}"])
+        snap = self.snapshot
+        logged = (
+            f"Model ghi trong run ứng viên là ảnh chụp hệ số của lần fit tại phiên {snap['fit_session']} (phiên chấm"
+            " cuối). Job hằng ngày (M5) fit lại trên cửa sổ mới rồi chấm, như cách chấm walk-forward."
+            if snap
+            else "Không đọc được model đã log trong run (chạy không MLflow): thiếu ảnh chụp hệ số."
+        )
+        return "\n".join(
             [
-                fo.name,
-                f"{_date(calendar, fo.test_start)} – {_date(calendar, fo.test_end)}",
-                f"{_date(calendar, lo)} – {_date(calendar, hi)}",
+                f"HAR-log fit lại **mỗi phiên** t trên cửa sổ cuộn {self.window_text} kết thúc tại t − {h} − 1 (bỏ {h}"
+                " phiên cuối vì nhãn của chúng chưa biết lúc t), chỉ trên ô thuộc universe và có nhãn (ADR-0013 mục"
+                f" 5). Walk-forward {t.val_folds} fold validation + {t.folds} fold chấm, mỗi fold {t.fold_days} phiên."
+                f" Lịch có dữ liệu từ {day(0)} tới {day(len(self.src.calendar) - 1)}.",
+                "",
+                table(["Fold", "Phiên chấm", "Cửa sổ fit của phiên chấm đầu tiên"], rows, "lll"),
+                "",
+                logged,
             ]
         )
-    snap_line = (
-        f"Model ghi trong run ứng viên là ảnh chụp hệ số của lần fit tại phiên {snap['fit_session']} (phiên chấm"
-        " cuối). Job hằng ngày (M5) fit lại trên cửa sổ mới rồi chấm, như cách chấm walk-forward."
-        if snap
-        else "Không đọc được model đã log trong run (chạy không MLflow): thiếu ảnh chụp hệ số."
-    )
-    s["Giai đoạn dữ liệu train"] = "\n".join(
-        [
-            f"HAR-log fit lại **mỗi phiên** t trên cửa sổ cuộn {wtxt} kết thúc tại t − {h} − 1 (bỏ {h} phiên cuối vì"
-            " nhãn của chúng chưa biết lúc t), chỉ trên ô thuộc universe và có nhãn (ADR-0013 mục 5). Walk-forward"
-            f" {t.val_folds} fold validation + {t.folds} fold chấm, mỗi fold {t.fold_days} phiên. Lịch có dữ liệu từ"
-            f" {_date(calendar, 0)} tới {_date(calendar, len(calendar) - 1)}.",
-            "",
-            table(["Fold", "Phiên chấm", "Cửa sổ fit của phiên chấm đầu tiên"], rows, "lll"),
-            "",
-            snap_line,
+
+    def _algorithm(self) -> str:
+        t, spec, snap = self.cfg.training, self.model, self.snapshot
+        grid = self.src.csv("baselines", "har_grid_val.csv")
+        grid = grid[grid["model"].str.startswith("harlog_")].sort_values("qlike")
+        top = [
+            [f"`{r['model']}`" + (" ← chọn" if r["model"] == spec else ""), num(r["qlike"], 4)]
+            for _, r in grid.head(5).iterrows()
         ]
-    )
-    s["Định nghĩa nhãn"] = label_section(cfg)
-    s["Lấy mẫu"] = sampling_section(cfg, test["n_obs"], test["n_sessions"])
-    s["Tiền xử lý"] = preprocessing_section(
-        cfg,
-        snapshot_version,
-        f"Đầu vào HAR chặn dưới ở {num(cfg.label_floor, 3)} rồi lấy log. Không chuẩn hoá: hệ số tự co giãn theo đơn"
-        " vị.",
-    )
-    regs = ", ".join(f"`{c}`" for c in HAR_REGRESSORS)
-    s["Feature"] = (
-        f"HAR-log dùng 3 trong các feature của bộ `{fsv}`: {regs}, tức biến động close-to-close 5, 20, 60 phiên"
-        " (tầng tuần, tháng, quý của Corsi 2009), lấy log. Không dùng tầng 1 phiên: |r| ngày bằng 0 ở phiên không khớp"
-        " nên log không xác định (T052)."
-    )
-
-    grid = pd.read_csv(dirs.baselines / "har_grid_val.csv")
-    grid = grid[grid["model"].str.startswith("harlog_")].sort_values("qlike")
-    top = [
-        [f"`{r['model']}`" + (" ← chọn" if r["model"] == spec_name else ""), num(r["qlike"], 4)]
-        for _, r in grid.head(5).iterrows()
-    ]
-    params = [
-        ["Biến thể", f"`{spec_name}`"],
-        ["Gộp mọi mã", "có" if "_pool_" in spec_name else "không (từng mã)"],
-        ["Ước lượng", "WLS khả thi (FGLS, Wooldridge mục 8.4)" if "_wls_" in spec_name else "OLS"],
-        ["Cửa sổ", wtxt],
-        ["Fit lại", "mỗi phiên"],
-    ]
-    algo = [
-        "Hồi quy log-HAR (Corsi 2009): ln y = b0 + b1 · ln cc5 + b2 · ln cc20 + b3 · ln cc60 + e. Đổi về phương sai:"
-        " σ̂² = c · exp(2 · x'b), với c = mean(exp(2e)) trên cửa sổ fit (smearing, Duan 1983).",
-        "",
-        table(["Tham số", "Giá trị"], params, "ll"),
-        "",
-        f"Chọn biến thể (T052): lưới {len(grid)} biến thể {{gộp, từng mã}} × {{OLS, WLS}} × cửa sổ"
-        f" {', '.join(map(str, t.har_windows))} phiên, trên {t.val_folds} fold validation, luật QLIKE nhỏ nhất ghi"
-        " trước (ADR-0013 mục 5). Năm biến thể tốt nhất:",
-        "",
-        table(["Biến thể", "QLIKE validation"], top, "lr"),
-    ]
-    if snap:
-        b = snap["beta"]
-        algo += [
-            "",
-            f"Hệ số của lần fit cuối (phiên {snap['fit_session']}):",
-            "",
-            table(
-                ["b0", "b1 (cc5)", "b2 (cc20)", "b3 (cc60)", "c"],
-                [[num(b[0], 4), num(b[1], 4), num(b[2], 4), num(b[3], 4), num(snap["c"], 4)]],
-                "rrrrr",
-            ),
+        params = [
+            ["Biến thể", f"`{spec}`"],
+            ["Gộp mọi mã", "có" if "_pool_" in spec else "không (từng mã)"],
+            ["Ước lượng", "WLS khả thi (FGLS, Wooldridge mục 8.4)" if "_wls_" in spec else "OLS"],
+            ["Cửa sổ", self.window_text],
+            ["Fit lại", "mỗi phiên"],
         ]
-    s["Thuật toán và tham số"] = "\n".join(algo)
+        out = [
+            "Hồi quy log-HAR (Corsi 2009): ln y = b0 + b1 · ln cc5 + b2 · ln cc20 + b3 · ln cc60 + e. Đổi về phương"
+            " sai: σ̂² = c · exp(2 · x'b), với c = mean(exp(2e)) trên cửa sổ fit (smearing, Duan 1983).",
+            "",
+            table(["Tham số", "Giá trị"], params, "ll"),
+            "",
+            f"Chọn biến thể (T052): lưới {len(grid)} biến thể {{gộp, từng mã}} × {{OLS, WLS}} × cửa sổ"
+            f" {', '.join(map(str, t.har_windows))} phiên, trên {t.val_folds} fold validation, luật QLIKE nhỏ nhất ghi"
+            " trước (ADR-0013 mục 5). Năm biến thể tốt nhất:",
+            "",
+            table(["Biến thể", "QLIKE validation"], top, "lr"),
+        ]
+        if snap:
+            coef = [[num(v, 4) for v in (*snap["beta"], snap["c"])]]
+            out += [
+                "",
+                f"Hệ số của lần fit cuối (phiên {snap['fit_session']}):",
+                "",
+                table(["b0", "b1 (cc5)", "b2 (cc20)", "b3 (cc60)", "c"], coef, "rrrrr"),
+            ]
+        return "\n".join(out)
 
-    inf = {r: pd.read_csv(dirs.inference / f"inference_{r}_dm.csv") for r in ("val", "test")}
-    ci = {r: pd.read_csv(dirs.inference / f"inference_{r}_ci.csv") for r in ("val", "test")}
-
-    def perf_rows(role: str) -> dict[str, str]:
-        p = _row(perf[role], model=HAR, fold="all")
-        st = _row(pd.read_csv(dirs.inference / f"inference_{role}_stocks_summary.csv"), model=HAR, ref=KPI_BASE)
-        mcs = pd.read_csv(dirs.inference / f"inference_{role}_mcs.csv")
-        inm = mcs[(mcs["set"] == "baselines") & mcs["in_mcs"]]["model"].tolist()
-        q_ref = _row(perf[role], model=KPI_BASE, fold="all")["qlike"]
-        q_lvl_role = _row(perf[role], model="har_lvl", fold="all")["qlike"]
+    def _performance(self, role: str) -> dict[str, str]:
+        perf, ci = self.perf[role], self.ci[role]
+        p = row(perf, model=HAR, fold="all")
+        q = {m: num(row(perf, model=m, fold="all")["qlike"], 4) for m in (KPI_BASE, "har_lvl")}
+        dm = row(self.dm[role], model=HAR, ref=KPI_BASE)
+        stocks = row(self.stocks[role], model=HAR, ref=KPI_BASE)
+        mcs = self.mcs[role]
+        kept = mcs[(mcs["set"] == "baselines") & mcs["in_mcs"]]["model"]
         return {
             "Ô / phiên": f"{num(p['n_obs'], 0)} / {num(p['n_sessions'], 0)}",
             "QLIKE": num(p["qlike"], 4),
-            f"QLIKE `{KPI_BASE}` / HAR mức (chỉ để so)": f"{num(q_ref, 4)} / {num(q_lvl_role, 4)}",
-            f"Skill so với `{KPI_BASE}` [KTC 95 %]": _ci(_row(ci[role], model=HAR, ref=KPI_BASE)),
-            f"DM một phía so với `{KPI_BASE}`, p": pval(_row(inf[role], model=HAR, ref=KPI_BASE)["p_less"]),
+            f"QLIKE `{KPI_BASE}` / HAR mức (chỉ để so)": f"{q[KPI_BASE]} / {q['har_lvl']}",
+            f"Skill so với `{KPI_BASE}` [KTC 95 %]": skill_ci(row(ci, model=HAR, ref=KPI_BASE)),
+            f"DM một phía so với `{KPI_BASE}`, p": pval(dm["p_less"]),
             "Skill so với naive thô": pct(p["skill_qlike_vs_naive"]),
-            "Skill so với `ewma_cal` [KTC 95 %]": _ci(_row(ci[role], model=HAR, ref="ewma_cal")),
+            "Skill so với `ewma_cal` [KTC 95 %]": skill_ci(row(ci, model=HAR, ref="ewma_cal")),
             f"MAE (σ ngày); skill MAE so với `{KPI_BASE}`": f"{num(p['mae'], 5)}; {pct(p[f'skill_mae_vs_{KPI_BASE}'])}",
             "Spearman theo ngày / precision@top 10 %": (
                 f"{num(p['spearman_daily'], 3)} / {num(p['precision_top10'], 3)}"
             ),
-            f"Mã thắng / thua `{KPI_BASE}` có ý nghĩa": f"{pct(st['share_win_sig'], 1, sign=False)} /"
-            f" {pct(st['share_loss_sig'], 1, sign=False)} trên {num(st['n_stocks'], 0)} mã",
-            "Model Confidence Set 90 % trong nhóm mốc": ", ".join(f"`{m}`" for m in inm) or "–",
+            f"Mã thắng / thua `{KPI_BASE}` có ý nghĩa": (
+                f"{pct(stocks['share_win_sig'], 1, sign=False)} / {pct(stocks['share_loss_sig'], 1, sign=False)} trên"
+                f" {num(stocks['n_stocks'], 0)} mã"
+            ),
+            "Model Confidence Set 90 % trong nhóm mốc": names(kept) or "–",
         }
 
-    pv, pt = perf_rows("val"), perf_rows("test")
-    s["Hiệu năng"] = "\n".join(
-        [
-            "Cổng đọc trên phần chấm; biến thể HAR được chọn trên validation (log T071 mục 1.2). Khoảng tin cậy:"
-            " stationary bootstrap khối 5 phiên, 10.000 lần (T063). HAR mức không thuộc lưới chọn của ADR-0013 mục"
-            " 5, in để so.",
-            "",
-            table(["Thước đo", "Validation", "Chấm"], [[k, pv[k], pt[k]] for k in pt], "lrr"),
-        ]
-    )
-
-    mz = pd.read_csv(dirs.calibration / "calibration_mz.csv")
-    mz_rows = []
-    for frame, label in (("val", "Validation"), ("test", "Chấm"), ("stress", "Cửa sổ stress")):
-        o = _row(mz, model=HAR, method="ols", frame=frame)
-        g = _row(mz, model=HAR, method="gls", frame=frame)
-        mz_rows.append(
+    def _calibration(self) -> str:
+        rows = []
+        for frame, title in (("val", "Validation"), ("test", "Chấm"), ("stress", "Cửa sổ stress")):
+            o = self._mz(frame)
+            gls = self._mz(frame, "gls")
+            rows.append([title, slope_ci(o), slope_ci(gls), pval(o["wald_p"]), num(o["ratio"], 3)])
+        f = self.src.csv("calibration", "calibration_folds.csv")
+        f = f[(f["model"] == HAR) & (f["method"] == "ols") & (f["frame"] == "test")]
+        alpha = self.cfg.governance.alpha
+        verdict = "không bác bỏ" if self._mz("test")["wald_p"] >= alpha else "bác bỏ"
+        header = ["Phần", "b (OLS) [KTC 95 %]", "b (GLS) [KTC 95 %]", "Wald a = 0, b = 1, p", "mean(y²)/mean(σ̂²)"]
+        return "\n".join(
             [
-                label,
-                f"{num(o['b'], 3)} [{num(o['b_ci_lo'], 3)}; {num(o['b_ci_hi'], 3)}]",
-                f"{num(g['b'], 3)} [{num(g['b_ci_lo'], 3)}; {num(g['b_ci_hi'], 3)}]",
-                pval(o["wald_p"]),
-                num(o["ratio"], 3),
+                "Hồi quy Mincer–Zarnowitz trên phương sai, y² = a + b · σ̂² (T065; OLS sai số Driscoll–Kraay, và GLS):",
+                "",
+                table(header, rows, "lrrrr"),
+                "",
+                f"Trên phần chấm, Wald {verdict} hiệu chuẩn đúng ở mức {pct(alpha, 0, sign=False)}. Tỉ số theo fold"
+                f" chấm: {num(f['ratio'].min(), 3)} – {num(f['ratio'].max(), 3)}; b theo fold {num(f['b'].min(), 3)} –"
+                f" {num(f['b'].max(), 3)}.",
             ]
         )
-    cf = pd.read_csv(dirs.calibration / "calibration_folds.csv")
-    cf = cf[(cf["model"] == HAR) & (cf["method"] == "ols") & (cf["frame"] == "test")]
-    mz_test = _row(mz, model=HAR, method="ols", frame="test")
-    alpha = cfg.governance.alpha
-    verdict = "không bác bỏ" if mz_test["wald_p"] >= alpha else "bác bỏ"
-    s["Hiệu chuẩn"] = "\n".join(
-        [
-            "Hồi quy Mincer–Zarnowitz trên phương sai, y² = a + b · σ̂² (T065; OLS sai số Driscoll–Kraay, và GLS):",
-            "",
-            table(
-                ["Phần", "b (OLS) [KTC 95 %]", "b (GLS) [KTC 95 %]", "Wald a = 0, b = 1, p", "mean(y²)/mean(σ̂²)"],
-                mz_rows,
-                "lrrrr",
-            ),
-            "",
-            f"Trên phần chấm, Wald {verdict} hiệu chuẩn đúng ở mức {pct(alpha, 0, sign=False)}. Tỉ số theo fold chấm:"
-            f" {num(cf['ratio'].min(), 3)} – {num(cf['ratio'].max(), 3)}; b theo fold {num(cf['b'].min(), 3)} –"
-            f" {num(cf['b'].max(), 3)}.",
-        ]
-    )
 
-    if snap:
-        b = snap["beta"]
-        tot = b[1] + b[2] + b[3]
-        expl = [
-            "Mô hình tuyến tính trên log nên hệ số là độ co giãn: ∂ ln σ̂ / ∂ ln cc = b. Tại lần fit cuối"
-            f" ({snap['fit_session']}):",
-            "",
-            table(
-                ["Tầng", "Hệ số", "Phần trong tổng b1 + b2 + b3"],
-                [
-                    ["tuần (`cc5`)", num(b[1], 4), pct(b[1] / tot, 1, sign=False)],
-                    ["tháng (`cc20`)", num(b[2], 4), pct(b[2] / tot, 1, sign=False)],
-                    ["quý (`cc60`)", num(b[3], 4), pct(b[3] / tot, 1, sign=False)],
-                ],
-                "lrr",
-            ),
-            "",
-            f"Tổng b1 + b2 + b3 = {num(tot, 3)}: σ̂ tăng khoảng {num(tot, 2)} % khi cả ba tầng cùng tăng 1 %"
-            " (dưới 1 là biến động quay về mức dài hạn).",
-        ]
-    else:
-        expl = ["Mô hình tuyến tính trên log; không đọc được hệ số (chạy không MLflow)."]
-    s["Giải thích mô hình"] = "\n".join(expl)
-
-    def fold_tab(role: str) -> list[list[str]]:
-        f = fold_skills(by_fold[role])
-        return [[k, num(r["qlike"], 4), num(r["qlike_ref"], 4), pct(r["skill"])] for k, r in f.iterrows()]
-
-    rp = pd.read_csv(dirs.ranking / "ranking_pairs.csv")
-    rk_stress = _row(rp, a=HAR, b="naive", metric="spearman", frame="stress")
-    mz_stress = _row(mz, model=HAR, method="ols", frame="stress")
-    s["Độ bền"] = "\n".join(
-        [
-            f"Theo fold (bảng theo fold của T052; skill = 1 − QLIKE / QLIKE `{KPI_BASE}`):",
-            "",
-            table(
-                ["Fold", "QLIKE HAR-log", f"QLIKE `{KPI_BASE}`", "Skill"], fold_tab("val") + fold_tab("test"), "lrrr"
-            ),
-            "",
-            f"Cửa sổ stress (T064 chọn, chỉ báo cáo): xếp hạng so với naive, Spearman theo phiên"
-            f" {num(rk_stress['mean_a'], 3)} so với {num(rk_stress['mean_b'], 3)} (p một phía"
-            f" {pval(rk_stress['p_greater'])}); Mincer–Zarnowitz b {num(mz_stress['b'], 3)}, Wald p"
-            f" {pval(mz_stress['wald_p'])}. Theo sàn: chưa đo cho HAR-log (T064 chỉ đo LightGBM).",
-        ]
-    )
-
-    # hạn chế
-    lim = []
-    dm_lgbm = _row(inf["test"], model="lgbm", ref=HAR)
-    if dm_lgbm["p_less"] < alpha:
-        mcs_all = pd.read_csv(dirs.inference / "inference_test_mcs.csv")
-        keep = mcs_all[(mcs_all["set"] == "all") & mcs_all["in_mcs"]]["model"].tolist()
-        lim.append(
-            f"- **Thua ứng viên ML trên phần chấm:** LightGBM tốt hơn"
-            f" {_ci(_row(ci['test'], model='lgbm', ref=HAR))} (DM p {pval(dm_lgbm['p_less'])}); Model Confidence Set"
-            f" 90 % trên mọi mô hình chỉ giữ {', '.join(f'`{m}`' for m in keep)}. HAR-log giữ champion tới khi"
-            " ứng viên qua cổng và chấm bóng (ADR-0013 mục 5, 11)."
+    def _explanation(self) -> str:
+        if not (snap := self.snapshot):
+            return "Mô hình tuyến tính trên log; không đọc được hệ số (chạy không MLflow)."
+        slopes = snap["beta"][1:]
+        total = sum(slopes)
+        tiers = ("tuần (`cc5`)", "tháng (`cc20`)", "quý (`cc60`)")
+        rows = [[t, num(b, 4), pct(b / total, 1, sign=False)] for t, b in zip(tiers, slopes, strict=True)]
+        return "\n".join(
+            [
+                "Mô hình tuyến tính trên log nên hệ số là độ co giãn: ∂ ln σ̂ / ∂ ln cc = b. Tại lần fit cuối"
+                f" ({snap['fit_session']}):",
+                "",
+                table(["Tầng", "Hệ số", "Phần trong tổng b1 + b2 + b3"], rows, "lrr"),
+                "",
+                f"Tổng b1 + b2 + b3 = {num(total, 3)}: σ̂ tăng khoảng {num(total, 2)} % khi cả ba tầng cùng tăng 1 %"
+                " (dưới 1 là biến động quay về mức dài hạn).",
+            ]
         )
-    q_lvl = float(_row(perf["test"], model="har_lvl", fold="all")["qlike"])
-    if q_lvl < float(test["qlike"]):
-        mcs_b = pd.read_csv(dirs.inference / "inference_test_mcs.csv")
-        p_har = float(_row(mcs_b, model=HAR, set="baselines")["mcs_pvalue"])
-        q_val = {m: float(_row(perf["val"], model=m, fold="all")["qlike"]) for m in (HAR, "har_lvl")}
-        lim.append(
-            f"- **HAR mức thấp hơn trên phần chấm:** QLIKE {num(q_lvl, 4)} so với {num(test['qlike'], 4)}; Model"
-            f" Confidence Set 90 % của nhóm mốc giữ cả hai (p của HAR-log {pval(p_har)}). Trên validation, nơi"
-            f" chọn mô hình, HAR-log tốt hơn ({num(q_val[HAR], 4)} so với {num(q_val['har_lvl'], 4)}); HAR mức không"
-            " thuộc lưới chọn của ADR-0013 mục 5."
-        )
-    shock = []
-    if rk_stress["p_greater"] >= alpha:
-        shock.append(f"xếp hạng không hơn naive có ý nghĩa (Spearman, p {pval(rk_stress['p_greater'])})")
-    if mz_stress["wald_p"] < alpha:
-        shock.append(f"hiệu chuẩn lệch (b {num(mz_stress['b'], 3)}, Wald p {pval(mz_stress['wald_p'])})")
-    if shock:
-        lim.append("- **Tháng sốc:** trong cửa sổ stress, " + "; ".join(shock) + ".")
-    st_test = _row(pd.read_csv(dirs.inference / "inference_test_stocks_summary.csv"), model=HAR, ref=KPI_BASE)
-    lim += [
-        f"- **Từng mã:** {pct(st_test['share_loss_sig'], 1, sign=False)} số mã thua `{KPI_BASE}` có ý nghĩa"
-        f" (mức nền của kiểm định {pct(st_test['alpha'], 0, sign=False)}).",
-        "- **Hệ số theo thời gian chưa lưu vào run:** run chỉ giữ ảnh chụp hệ số của lần fit cuối; độ ổn định hệ số"
-        " giữa các phiên chưa có trong báo cáo.",
-        "- **Theo sàn:** chưa đo cho HAR-log.",
-        f"- **Cỡ mẫu:** {num(test['n_sessions'], 0)} phiên chấm; DM trên chuỗi trung bình theo phiên có thể thiếu lực"
-        " (ADR-0013 mục 5).",
-    ]
-    lim += data_source_limitation(cfg)
-    s["Hạn chế"] = "\n".join(lim)
 
-    # ứng viên chính là run của báo cáo baseline_test (cùng run cha vai test), nên dùng lại phép đối chiếu file của nó
-    bt = runs.get("baseline_test")
-    same = cand is not None and bt is not None and bt["run_id"] == cand["run_id"]
-    files = "`ml_baselines/baselines_universe_{val,test}.csv`, `…_by_fold.csv`, `har_grid_val.csv`"
-    sources = [source_row("candidate", "T052", files, cand, {"candidate": mismatch["baseline_test"] if same else None})]
-    sources += report_sources(dirs, REPORTS_HAR, runs, mismatch)
-    lineage = {
-        "Mô hình": f"`{spec_name}`",
-        "data_version": f"`{dv}`",
-        "feature_set_version": f"`{fsv}`",
-        "Run ứng viên": f"`{cand['run_id']}`" if cand else "không tìm thấy",
-        "git_commit": f"`{cand['git_commit']}`" if cand else "–",
-        "Model đã log": f"`{snap['model_id']}`" if snap else "–",
-    }
-    info = {
-        "candidate": cand,
-        "reports": runs,
-        "tables_mismatch": mismatch,
-        "har_spec": spec_name,
-        "snapshot": snap,
-    }
-    return Evidence(gate, s, lineage, sources, info)
+    def _robustness(self) -> str:
+        rows = [
+            [fold, num(r["qlike"], 4), num(r["qlike_ref"], 4), pct(r["skill"])]
+            for role in ROLES
+            for fold, r in fold_skills(self.by_fold[role]).iterrows()
+        ]
+        rank, mz = self._stress_rank(), self._mz("stress")
+        return "\n".join(
+            [
+                f"Theo fold (bảng theo fold của T052; skill = 1 − QLIKE / QLIKE `{KPI_BASE}`):",
+                "",
+                table(["Fold", "QLIKE HAR-log", f"QLIKE `{KPI_BASE}`", "Skill"], rows, "lrrr"),
+                "",
+                "Cửa sổ stress (T064 chọn, chỉ báo cáo): xếp hạng so với naive, Spearman theo phiên"
+                f" {num(rank['mean_a'], 3)} so với {num(rank['mean_b'], 3)} (p một phía {pval(rank['p_greater'])});"
+                f" Mincer–Zarnowitz b {num(mz['b'], 3)}, Wald p {pval(mz['wald_p'])}. Theo sàn: chưa đo cho HAR-log"
+                " (T064 chỉ đo LightGBM).",
+            ]
+        )
+
+    def _behind_lgbm(self) -> list[str]:
+        """Hạn chế "thua ứng viên ML", chỉ khi LightGBM thắng có ý nghĩa."""
+        dm = row(self.dm["test"], model=MODEL, ref=HAR)
+        if dm["p_less"] >= self.cfg.governance.alpha:
+            return []
+        mcs = self.mcs["test"]
+        kept = mcs[(mcs["set"] == "all") & mcs["in_mcs"]]["model"]
+        gain = skill_ci(row(self.ci["test"], model=MODEL, ref=HAR))
+        return [
+            f"- **Thua ứng viên ML trên phần chấm:** LightGBM tốt hơn {gain} (DM p {pval(dm['p_less'])}); Model"
+            f" Confidence Set 90 % trên mọi mô hình chỉ giữ {names(kept)}. HAR-log giữ champion tới khi ứng viên qua"
+            " cổng và chấm bóng (ADR-0013 mục 5, 11)."
+        ]
+
+    def _behind_level_har(self) -> list[str]:
+        """Hạn chế "HAR mức thấp hơn trên phần chấm", chỉ khi đúng là thấp hơn."""
+        q = {(m, r): float(row(self.perf[r], model=m, fold="all")["qlike"]) for m in (HAR, "har_lvl") for r in ROLES}
+        if q["har_lvl", "test"] >= q[HAR, "test"]:
+            return []
+        p = float(row(self.mcs["test"], model=HAR, set="baselines")["mcs_pvalue"])
+        return [
+            f"- **HAR mức thấp hơn trên phần chấm:** QLIKE {num(q['har_lvl', 'test'], 4)} so với"
+            f" {num(q[HAR, 'test'], 4)}; Model Confidence Set 90 % của nhóm mốc giữ cả hai (p của HAR-log {pval(p)})."
+            f" Trên validation, nơi chọn mô hình, HAR-log tốt hơn ({num(q[HAR, 'val'], 4)} so với"
+            f" {num(q['har_lvl', 'val'], 4)}); HAR mức không thuộc lưới chọn của ADR-0013 mục 5."
+        ]
+
+    def _shock_limit(self) -> list[str]:
+        alpha, rank, mz = self.cfg.governance.alpha, self._stress_rank(), self._mz("stress")
+        found = []
+        if rank["p_greater"] >= alpha:
+            found.append(f"xếp hạng không hơn naive có ý nghĩa (Spearman, p {pval(rank['p_greater'])})")
+        if mz["wald_p"] < alpha:
+            found.append(f"hiệu chuẩn lệch (b {num(mz['b'], 3)}, Wald p {pval(mz['wald_p'])})")
+        return ["- **Tháng sốc:** trong cửa sổ stress, " + "; ".join(found) + "."] if found else []
+
+    def _limits(self) -> str:
+        stocks = row(self.stocks["test"], model=HAR, ref=KPI_BASE)
+        return "\n".join(
+            [
+                *self._behind_lgbm(),
+                *self._behind_level_har(),
+                *self._shock_limit(),
+                f"- **Từng mã:** {pct(stocks['share_loss_sig'], 1, sign=False)} số mã thua `{KPI_BASE}` có ý nghĩa (mức"
+                f" nền của kiểm định {pct(stocks['alpha'], 0, sign=False)}).",
+                "- **Hệ số theo thời gian chưa lưu vào run:** run chỉ giữ ảnh chụp hệ số của lần fit cuối; độ ổn định"
+                " hệ số giữa các phiên chưa có trong báo cáo.",
+                "- **Theo sàn:** chưa đo cho HAR-log.",
+                sample_size_limit(self.test["n_sessions"]),
+                *data_source_limit(self.cfg),
+            ]
+        )

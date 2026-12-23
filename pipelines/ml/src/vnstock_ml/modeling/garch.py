@@ -45,7 +45,8 @@ def top_symbols(panel: pd.DataFrame, n: int, at_sess: int, min_history: int) -> 
     return ok.sort_values("log_adv", ascending=False)["symbol"].head(n).tolist()
 
 
-def _model(r100: pd.Series, kind: str):
+def garch_model(r100: pd.Series, kind: str):
+    """Mô hình ``arch`` chưa fit của một chuỗi lợi suất tính theo %."""
     from arch import arch_model
 
     o = 1 if kind == "gjr" else 0
@@ -60,7 +61,7 @@ def fit_forecast(
     Trả (σ̂ theo phiên chấm của fold, thông tin fit).
     """
     r = returns.loc[fold.train_start : fold.test_end].astype("float64") * 100.0
-    am = _model(r, kind)
+    am = garch_model(r, kind)
     last = int(np.searchsorted(r.index.to_numpy(), fold.train_end, "right"))
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
@@ -83,13 +84,6 @@ def fit_forecast(
     sig = np.sqrt(var.mean(axis=1)) / 100.0
     sig.index = r.index[start : start + len(sig)]
     return sig.loc[fold.test_start : fold.test_end], info
-
-
-def fit_full(returns: pd.Series, kind: str = "gjr"):
-    """Fit một lần trên cả chuỗi (để đối chiếu tham số với NYU V-Lab, R46)."""
-    with warnings.catch_warnings():
-        warnings.simplefilter("ignore")
-        return _model(returns.astype("float64") * 100.0, kind).fit(disp="off", show_warning=False)
 
 
 def garch_predictions(

@@ -151,11 +151,11 @@ def cfg():
 
 
 def test_stage_inference_dau_cuoi(tmp_path, monkeypatch, cfg):
-    from vnstock_ml import train
+    from vnstock_ml.evaluation import inference
 
-    monkeypatch.setattr(train, "INF_REPS", 300)
+    monkeypatch.setattr(inference, "REPS", 300)
     base_dir, lgbm_dir = _write_preds(tmp_path)
-    res = train.run_inference(cfg, tmp_path / "out", base_dir, lgbm_dir, log_mlflow=False)
+    res = inference.run_inference(cfg, tmp_path / "out", base_dir, lgbm_dir, log_mlflow=False)
     for role in ("val", "test"):
         r = res[role]
         assert r["n_cells"] == 40 * 75 and r["n_sessions"] == 75 and r["block"] >= cfg.horizon_days
@@ -176,11 +176,11 @@ def test_stage_inference_dau_cuoi(tmp_path, monkeypatch, cfg):
 
 
 def test_stage_inference_chan_meta_lech(tmp_path, cfg):
-    from vnstock_ml import train
+    from vnstock_ml.evaluation import inference
 
     base_dir, lgbm_dir = _write_preds(tmp_path, lgbm_meta={"data_version": "sha256:" + "b" * 64})
     with pytest.raises(ValueError, match="data_version"):
-        train.run_inference(cfg, tmp_path / "out", base_dir, lgbm_dir, log_mlflow=False)
+        inference.run_inference(cfg, tmp_path / "out", base_dir, lgbm_dir, log_mlflow=False)
     (lgbm_dir / "predictions_lgbm.meta.json").unlink()
     with pytest.raises(FileNotFoundError, match="train lgbm"):
-        train.run_inference(cfg, tmp_path / "out", base_dir, lgbm_dir, log_mlflow=False)
+        inference.run_inference(cfg, tmp_path / "out", base_dir, lgbm_dir, log_mlflow=False)

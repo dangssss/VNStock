@@ -42,6 +42,6 @@ R = làm · A = chịu trách nhiệm cuối · C = được hỏi ý kiến · 
 | DE → DS | Bảng gold + bản mẫu DVC | idem + `data/` | Schema không đổi MAJOR mà không báo trước 1 sprint |
 | DA → DE | Định nghĩa metric | `contracts/metrics/*` | Biểu thức Spark SQL chạy được trên dataset |
 | DA → DE | Spec dashboard → endpoint | `dashboard-catalog.md` + issue | Spec trước khi DE làm API |
-| DS → DE/DA | Predictions | `gold.price_predictions`, `ml.predictions.v1` | Chỉ từ model `@champion`, mỗi ngày 16:30 |
+| DS → DE/DA | Predictions | `gold.price_predictions`, `gold.sector_predictions`, `ml.predictions.v1` | Chỉ từ model `@champion`, mỗi ngày 16:30 |
 | DS → DA | Diễn giải model | model card trong PR đổi champion | Metric, giới hạn, ngày train |
 | DE → mọi role | Môi trường chạy | `make up-<role>` | Chạy được trên laptop 8 GB |

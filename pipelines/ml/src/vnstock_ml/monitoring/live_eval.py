@@ -9,15 +9,17 @@ số liệu ở log T082 mục 1.6).
 from __future__ import annotations
 
 from collections.abc import Iterable
+from dataclasses import dataclass
+from typing import Any
 
 import numpy as np
 import pandas as pd
 
+from vnstock_ml.labels import ANNUAL
 from vnstock_ml.modeling.metrics import qlike
 from vnstock_ml.monitoring.report import ALERT, OK, UNKNOWN, Metric, finite, grade
-from vnstock_ml.serving.scoring import ANNUAL
+from vnstock_ml.serving.records import PUBLISHED
 
-PUBLISHED = ("champion", "fallback")
 ALIASES = ("champion", "challenger", "fallback")
 LOG_COLUMNS = (
     "symbol",
@@ -33,7 +35,7 @@ LOG_COLUMNS = (
 CALIB_WATCH, CALIB_ALERT = 1.5, 2.0
 
 
-def _dates(s: pd.Series) -> pd.Series:
+def _day(s: pd.Series) -> pd.Series:
     return pd.to_datetime(s).dt.normalize()
 
 
@@ -41,143 +43,128 @@ def attach_labels(log: pd.DataFrame, labels: pd.DataFrame) -> pd.DataFrame:
     """Nối dự báo với nhãn theo ``(symbol, feature_date)``; ``y`` trống khi chưa đủ H phiên.
 
     Một ``(symbol, feature_date, model_alias)`` chấm nhiều lần (chạy lại với ``--date`` khác) thì giữ lần có
-    ``prediction_date`` muộn nhất.
+    ``prediction_date`` muộn nhất. Kết quả có thêm ``sigma_naive`` (σ̂ ngày của ``baseline_score``).
     """
     lg = log.loc[:, list(LOG_COLUMNS)].copy()
-    lg["feature_date"], lg["prediction_date"] = _dates(lg["feature_date"]), _dates(lg["prediction_date"])
+    lg["feature_date"], lg["prediction_date"] = _day(lg["feature_date"]), _day(lg["prediction_date"])
     lg = lg.sort_values("prediction_date").drop_duplicates(["symbol", "feature_date", "model_alias"], keep="last")
+    lg["sigma_1d"] = lg["sigma_1d"].astype("float64")
+    lg["sigma_naive"] = lg["baseline_score"].astype("float64") / ANNUAL
     lab = labels.loc[:, ["symbol", "trade_date", "y"]].rename(columns={"trade_date": "feature_date"})
-    lab["feature_date"] = _dates(lab["feature_date"])
+    lab["feature_date"], lab["y"] = _day(lab["feature_date"]), lab["y"].astype("float64")
     return lg.merge(lab, on=["symbol", "feature_date"], how="left")
 
 
-def _qlike(y: pd.Series, h: pd.Series, day: pd.Series) -> float:
-    return float(pd.Series(qlike(y, h), index=y.index).groupby(day).mean().mean())
+def _mean_qlike(rows: pd.DataFrame, sigma: str) -> float:
+    loss = pd.Series(qlike(rows["y"], rows[sigma]), index=rows.index)
+    return float(loss.groupby(rows["feature_date"]).mean().mean())
 
 
-def _calib(y: pd.Series, h: pd.Series) -> float:
-    return float((y.to_numpy() ** 2).sum() / (h.to_numpy() ** 2).sum())
+@dataclass(frozen=True)
+class _Window:
+    """Các dòng đã có nhãn của ``size`` ``feature_date`` gần nhất."""
+
+    rows: pd.DataFrame
+    size: int
+    complete: bool  # đủ ``size`` phiên
+
+    @classmethod
+    def last(cls, labelled: pd.DataFrame, size: int) -> _Window:
+        have = labelled[np.isfinite(labelled["y"])]
+        days = sorted(have["feature_date"].unique())[-size:]
+        return cls(have[have["feature_date"].isin(days)], size, len(days) >= size)
+
+    def of(self, alias: str) -> pd.DataFrame:
+        return self.rows[self.rows["model_alias"] == alias]
+
+    def metric(
+        self,
+        name: str,
+        subject: str,
+        value: float | None,
+        rows: pd.DataFrame,
+        *,
+        status: str | None = None,
+        watch: float | None = None,
+        alert: float | None = None,
+        **details: Any,
+    ) -> Metric:
+        """Chỉ số tính trên ``rows``. Chưa đủ cửa sổ hoặc không có số thì ``unknown``; ``status``: trạng thái khi đủ."""
+        day = rows["feature_date"]
+        versions = [] if subject == "naive" else sorted({str(v) for v in rows["model_version"].dropna()})
+        return Metric(
+            "performance",
+            name,
+            subject,
+            value,
+            (status or OK) if self.complete and finite(value) else UNKNOWN,
+            watch,
+            alert,
+            window_sessions=self.size,
+            model_version=versions[-1] if versions else None,
+            details={
+                "n_dates": int(day.nunique()),
+                "n_obs": len(rows),
+                "first_feature_date": day.min().date().isoformat() if len(rows) else None,
+                "last_feature_date": day.max().date().isoformat() if len(rows) else None,
+                "versions": versions,
+                "complete": self.complete,
+                **details,
+            },
+        )
 
 
-def _calib_status(r: float, complete: bool) -> str:
-    if not complete or not finite(r) or r <= 0:
-        return UNKNOWN
-    return grade(max(r, 1 / r), CALIB_WATCH, CALIB_ALERT)
+def _errors(w: _Window, subject: str, rows: pd.DataFrame, sigma: str) -> list[Metric]:
+    """QLIKE, MAE và tỉ số hiệu chỉnh của cột dự báo ``sigma``."""
+    if rows.empty:
+        names = ("qlike_20", "mae_20", "calib_ratio_20")
+        return [w.metric(name, subject, None, rows, reason="chưa có dự báo đủ nhãn") for name in names]
+    y, h = rows["y"], rows[sigma]
+    mae = float((y - h).abs().mean() * ANNUAL)
+    ratio = float((y.to_numpy() ** 2).sum() / (h.to_numpy() ** 2).sum())
+    off = max(ratio, 1 / ratio) if ratio > 0 else None  # lệch bao nhiêu lần, bất kể phía nào
+    return [
+        w.metric("qlike_20", subject, _mean_qlike(rows, sigma), rows),
+        w.metric("mae_20", subject, mae, rows, unit="điểm % năm hoá (cùng đơn vị score)"),
+        w.metric("calib_ratio_20", subject, ratio, rows, status=grade(off, CALIB_WATCH, CALIB_ALERT),
+                 watch=CALIB_WATCH, alert=CALIB_ALERT, rule="Σy²/Σσ̂²; xét max(r, 1/r) với hai ngưỡng"),
+    ]  # fmt: skip
+
+
+def _skill_vs_naive(w: _Window, rows: pd.DataFrame, min_skill: float) -> Metric:
+    limits = {"watch": min_skill, "alert": 0.0}
+    if rows.empty:
+        return w.metric("skill_20", "champion", None, rows, reason="chưa có dự báo champion đủ nhãn", **limits)
+    q_model, q_naive = _mean_qlike(rows, "sigma_1d"), _mean_qlike(rows, "sigma_naive")
+    skill = 1 - q_model / q_naive
+    status = grade(skill, min_skill, 0.0, lower_is_worse=True)
+    return w.metric("skill_20", "champion", skill, rows, status=status, qlike_model=q_model, qlike_naive=q_naive,
+                    **limits)  # fmt: skip
+
+
+def _skill_vs_champion(w: _Window, rows: pd.DataFrame) -> Metric:
+    """Challenger so với champion trên đúng các ô cả hai cùng chấm."""
+    champ = w.of("champion")[["symbol", "feature_date", "sigma_1d"]]
+    both = rows.merge(champ, on=["symbol", "feature_date"], suffixes=("", "_champ"))
+    skill = None if both.empty else 1 - _mean_qlike(both, "sigma_1d") / _mean_qlike(both, "sigma_1d_champ")
+    use = "bằng chứng promote: chấm bóng ≥ 2 tuần (ADR-0013 mục 11)"
+    return w.metric("skill_vs_champion_20", "challenger", skill, rows if both.empty else both, use=use)
 
 
 def performance(labelled: pd.DataFrame, window: int, *, min_skill: float) -> list[Metric]:
     """Chỉ số trượt ``window`` phiên có nhãn. Chưa đủ ``window`` phiên thì vẫn ghi số, ``status = unknown``."""
-    have = labelled[np.isfinite(labelled["y"].astype("float64"))]
-    dates = sorted(have["feature_date"].unique())[-window:]
-    w = have[have["feature_date"].isin(dates)]
-    complete = len(dates) >= window
+    w = _Window.last(labelled, window)
+    logged = set(labelled["model_alias"])
     out: list[Metric] = []
-
-    def base(subject: str, rows: pd.DataFrame) -> dict:
-        d = rows["feature_date"]
-        return {
-            "window_sessions": window,
-            "details": {
-                "n_dates": int(d.nunique()),
-                "n_obs": len(rows),
-                "first_feature_date": d.min().date().isoformat() if len(rows) else None,
-                "last_feature_date": d.max().date().isoformat() if len(rows) else None,
-                "versions": sorted({str(v) for v in rows["model_version"].dropna()}) if subject != "naive" else [],
-                "complete": complete,
-            },
-        }
-
-    def record(layer_metric: str, subject: str, value: float | None, rows: pd.DataFrame, **kw) -> Metric:
-        kw.setdefault("status", OK if complete and finite(value) else UNKNOWN)
-        b = base(subject, rows)
-        b["details"].update(kw.pop("extra", {}))
-        vers = b["details"]["versions"]
-        return Metric("performance", layer_metric, subject, value, model_version=vers[-1] if vers else None, **b, **kw)
-
-    def losses(subject: str, rows: pd.DataFrame, sigma: pd.Series) -> None:
-        if rows.empty:
-            for m in ("qlike_20", "mae_20", "calib_ratio_20"):
-                out.append(record(m, subject, None, rows, status=UNKNOWN, extra={"reason": "chưa có dự báo đủ nhãn"}))
-            return
-        y = rows["y"].astype("float64")
-        out.append(record("qlike_20", subject, _qlike(y, sigma, rows["feature_date"]), rows))
-        mae = float((y - sigma).abs().mean() * ANNUAL)
-        out.append(record("mae_20", subject, mae, rows, extra={"unit": "điểm % năm hoá (cùng đơn vị score)"}))
-        r = _calib(y, sigma)
-        out.append(
-            record(
-                "calib_ratio_20",
-                subject,
-                r,
-                rows,
-                status=_calib_status(r, complete),
-                threshold_watch=CALIB_WATCH,
-                threshold_alert=CALIB_ALERT,
-                extra={"rule": "Σy²/Σσ̂²; xét max(r, 1/r) với hai ngưỡng"},
-            )
-        )
-
-    present = set(labelled["model_alias"].unique())
     for alias in ALIASES:
-        if alias not in present and alias != "champion":
-            continue
-        rows = w[w["model_alias"] == alias]
-        losses(alias, rows, rows["sigma_1d"].astype("float64"))
+        rows = w.of(alias)
+        if alias == "champion" or alias in logged:
+            out += _errors(w, alias, rows, "sigma_1d")
         if alias == "champion":
-            if rows.empty:
-                out.append(
-                    record(
-                        "skill_20",
-                        alias,
-                        None,
-                        rows,
-                        status=UNKNOWN,
-                        threshold_watch=min_skill,
-                        threshold_alert=0.0,
-                        extra={"reason": "chưa có dự báo champion đủ nhãn"},
-                    )
-                )
-            else:
-                y, day = rows["y"].astype("float64"), rows["feature_date"]
-                q_m = _qlike(y, rows["sigma_1d"].astype("float64"), day)
-                q_n = _qlike(y, rows["baseline_score"].astype("float64") / ANNUAL, day)
-                sk = 1 - q_m / q_n
-                st = grade(sk, min_skill, 0.0, lower_is_worse=True) if complete else UNKNOWN
-                out.append(
-                    record(
-                        "skill_20",
-                        alias,
-                        sk,
-                        rows,
-                        status=st,
-                        threshold_watch=min_skill,
-                        threshold_alert=0.0,
-                        extra={"qlike_model": q_m, "qlike_naive": q_n},
-                    )
-                )
+            out.append(_skill_vs_naive(w, rows, min_skill))
         if alias == "challenger" and not rows.empty:
-            champ = w[w["model_alias"] == "champion"][["symbol", "feature_date", "sigma_1d"]]
-            j = rows.merge(champ, on=["symbol", "feature_date"], suffixes=("", "_champ"))
-            if j.empty:
-                sk = None
-            else:
-                y, day = j["y"].astype("float64"), j["feature_date"]
-                sk = 1 - _qlike(y, j["sigma_1d"].astype("float64"), day) / _qlike(
-                    y, j["sigma_1d_champ"].astype("float64"), day
-                )
-            out.append(
-                record(
-                    "skill_vs_champion_20",
-                    alias,
-                    sk,
-                    j if not j.empty else rows,
-                    extra={"use": "bằng chứng promote: chấm bóng ≥ 2 tuần (ADR-0013 mục 11)"},
-                )
-            )
-
-    pub = w[w["model_alias"].isin(PUBLISHED)]
-    losses("naive", pub, pub["baseline_score"].astype("float64") / ANNUAL)
-    return out
+            out.append(_skill_vs_champion(w, rows))
+    return out + _errors(w, "naive", w.rows[w.rows["model_alias"].isin(PUBLISHED)], "sigma_naive")
 
 
 def ml_alert(metrics: Iterable[Metric], *, psi_alert: float, min_skill: float) -> Metric:
@@ -185,26 +172,26 @@ def ml_alert(metrics: Iterable[Metric], *, psi_alert: float, min_skill: float) -
 
     Drift một mình không bao giờ cảnh báo. Chưa có skill_20 đủ cửa sổ thì ``unknown``.
     """
-    ms = list(metrics)
-    skill = next((m for m in ms if m.metric == "skill_20" and m.subject == "champion"), None)
-    psi_score = next((m for m in ms if m.layer == "drift" and m.metric == "psi" and m.subject == "score"), None)
+    by_key = {(m.layer, m.metric, m.subject): m for m in metrics}
+    skill = by_key.get(("performance", "skill_20", "champion"))
+    psi_score = by_key.get(("drift", "psi", "score"))
     sk = skill.value if skill and skill.status != UNKNOWN else None
     ps = psi_score.value if psi_score else None
-    details = {"skill_20": sk, "psi_score": ps, "psi_alert": psi_alert, "min_skill": min_skill, "rules": []}
+    rules: list[str] = []
+    details = {"skill_20": sk, "psi_score": ps, "psi_alert": psi_alert, "min_skill": min_skill, "rules": rules}
     if sk is None:
         details["reason"] = "chưa có skill_20 của champion trên đủ cửa sổ"
         return Metric("performance", "ml_alert", "champion", None, UNKNOWN, details=details)
     if sk < 0:
-        details["rules"].append("skill_20 < 0: champion kém hơn naive (bản fallback sẽ thay nó)")
+        rules.append("skill_20 < 0: champion kém hơn naive (bản fallback sẽ thay nó)")
     if ps is not None and ps > psi_alert and sk < min_skill:
-        details["rules"].append(f"PSI score > {psi_alert} và skill_20 < {min_skill}")
-    fired = bool(details["rules"])
+        rules.append(f"PSI score > {psi_alert} và skill_20 < {min_skill}")
     return Metric(
         "performance",
         "ml_alert",
         "champion",
-        float(fired),
-        ALERT if fired else OK,
+        float(bool(rules)),
+        ALERT if rules else OK,
         threshold_alert=0.0,
         details=details,
     )

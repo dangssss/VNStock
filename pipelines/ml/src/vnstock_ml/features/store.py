@@ -19,15 +19,16 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from datetime import date
 
-import numpy as np
 import pandas as pd
 
 from vnstock_ml.config import MLConfig
-from vnstock_ml.data import CheckedBars, TradingCalendar, check_freshness
+from vnstock_ml.data import CheckedBars, TradingCalendar, check_freshness, load_checked_bars
 from vnstock_ml.data.snapshot import Snapshot, delta_version
+from vnstock_ml.features.candidates import build_candidates
 from vnstock_ml.features.grid import add_universe, build_grid
 from vnstock_ml.features.v1 import FEATURES_V1, build_features, feature_set_version
 from vnstock_ml.labels import make_labels
+from vnstock_ml.lake import lake_table
 
 DATASET = "gold.ml_features"
 #: Cột của bảng mà người đọc cần (contract 1.1.0).
@@ -36,7 +37,6 @@ TABLE_COLUMNS = [
     "trade_date",
     "in_universe",
     *FEATURES_V1,
-    "is_traded",
     "label_excluded",
     "after_last_bar",
     "source_data_version",
@@ -64,29 +64,38 @@ def _labels(grid: pd.DataFrame, cfg: MLConfig) -> pd.Series:
     return make_labels(grid, cfg.horizon_days, cfg.label_floor)["y"]
 
 
-def from_bars(checked: CheckedBars, cfg: MLConfig, *, extend: bool) -> FeatureFrame:
-    """Bản pandas: lưới (kéo tới phiên cuối nếu ``extend``), universe, feature, nhãn — như trước T080."""
+def from_bars(checked: CheckedBars, cfg: MLConfig, *, extend: bool, candidates: bool = False) -> FeatureFrame:
+    """Bản pandas: lưới (kéo tới phiên cuối nếu ``extend``), universe, feature, nhãn — như trước T080.
+
+    ``candidates``: thêm cột của :mod:`vnstock_ml.features.candidates` (ablation, báo cáo độ ổn định).
+    """
     cal = checked.calendar
     t = len(cal) - 1
     grid = build_grid(checked.bars, cal, extend_to=t if extend else None)
     u = cfg.universe
     grid = add_universe(grid, u.min_value_vnd, u.min_traded_ratio, u.min_history)
     f = build_features(grid, cfg.label_floor)
+    extra: list[str] = []
+    if candidates:
+        cand = build_candidates(grid, f)
+        extra = list(cand.columns)
+        f = pd.concat([f, cand.set_axis(f.index)], axis=1)
     f["y"] = _labels(grid, cfg).to_numpy()
     f["r_use"] = grid["r_use"].to_numpy()
     last_bar = checked.bars[checked.bars["sess"] >= 0].groupby("symbol")["sess"].max()
     f["after_last_bar"] = (f["sess"].to_numpy() > f["symbol"].map(last_bar).to_numpy()).astype(bool)
-    return FeatureFrame(f[FRAME_COLUMNS].reset_index(drop=True), cal, checked.snapshot, feature_set_version())
+    del grid  # trả RAM của lưới trước khi chép khung (4 triệu dòng)
+    f = f[[*FRAME_COLUMNS, *extra]].reset_index(drop=True)
+    return FeatureFrame(f, cal, checked.snapshot, feature_set_version())
 
 
 def table_location(cfg: MLConfig, settings: Mapping) -> tuple[str, dict[str, str] | None]:
     """URI cho delta-rs: thư mục cục bộ (dev) hoặc dataset trên lake."""
     if cfg.features.path is not None:
         return str(cfg.features.path), None
-    from vnstock_batch.lake import dataset_uri, storage_options
     from vnstock_common.contracts import load_registry
 
-    return dataset_uri(dict(settings), load_registry().dataset(DATASET)), storage_options(dict(settings))
+    return lake_table(settings, load_registry().dataset(DATASET))
 
 
 def frame_from_table(df: pd.DataFrame, cfg: MLConfig, *, training: bool) -> tuple[pd.DataFrame, TradingCalendar]:
@@ -103,7 +112,7 @@ def frame_from_table(df: pd.DataFrame, cfg: MLConfig, *, training: bool) -> tupl
     df = df.sort_values(["symbol", "sess"], kind="mergesort").reset_index(drop=True)
     if training:
         df = df[~df["after_last_bar"].to_numpy(bool)].reset_index(drop=True)
-    for c in ("in_universe", "is_traded", "label_excluded", "after_last_bar"):
+    for c in ("in_universe", "label_excluded", "after_last_bar"):
         df[c] = df[c].astype(bool)
     grid = pd.DataFrame(
         {
@@ -113,7 +122,6 @@ def frame_from_table(df: pd.DataFrame, cfg: MLConfig, *, training: bool) -> tupl
             "r2": df["r1"] * df["r1"],
             "bad_return": df["label_excluded"],
             "is_jump": False,
-            "is_traded": df["is_traded"],
         }
     )
     df["y"] = _labels(grid, cfg).to_numpy()
@@ -224,8 +232,6 @@ def load_frame(
 
             settings = load_settings()
         return read_table(cfg, settings, start=start, end=end, asof=asof, training=training)
-    from vnstock_ml.data import load_checked_bars
-
     checked = load_checked_bars(cfg, start=start, end=end, asof=asof)
     return from_bars(checked, cfg, extend=not training)
 
@@ -233,28 +239,3 @@ def load_frame(
 def as_frame(obj: CheckedBars | FeatureFrame, cfg: MLConfig) -> FeatureFrame:
     """Test và chấm bù truyền nến đã qua gate thì tính bằng pandas, như trước T080."""
     return obj if isinstance(obj, FeatureFrame) else from_bars(obj, cfg, extend=True)
-
-
-def compare(ref: pd.DataFrame, got: pd.DataFrame, columns: list[str]) -> dict[str, dict]:
-    """So từng cột trên cùng (symbol, trade_date): số ô khác, NaN khác chỗ, lệch tuyệt đối/tương đối lớn nhất (C11)."""
-    keys = ["symbol", "trade_date"]
-    a = ref.set_index(keys).sort_index()
-    b = got.set_index(keys).sort_index()
-    if not a.index.equals(b.index):
-        only_a, only_b = a.index.difference(b.index), b.index.difference(a.index)
-        raise AssertionError(f"tập dòng khác nhau: {len(only_a)} chỉ ở bản pandas, {len(only_b)} chỉ ở bảng")
-    out: dict[str, dict] = {}
-    for c in columns:
-        x, y = a[c].to_numpy("float64"), b[c].to_numpy("float64")
-        nan_x, nan_y = np.isnan(x), np.isnan(y)
-        both = ~nan_x & ~nan_y
-        d = np.abs(x[both] - y[both])
-        rel = d / np.maximum(np.abs(x[both]), 1e-300)
-        out[c] = {
-            "rows": int(len(x)),
-            "nan_mismatch": int((nan_x != nan_y).sum()),
-            "cells_different": int((d > 0).sum()),
-            "max_abs": float(d.max()) if len(d) else 0.0,
-            "max_rel": float(rel.max()) if len(rel) else 0.0,
-        }
-    return out

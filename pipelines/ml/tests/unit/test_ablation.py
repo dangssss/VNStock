@@ -121,15 +121,15 @@ def test_cham_test_can_quyet_dinh_tren_val(tmp_path, monkeypatch):
     from types import SimpleNamespace
 
     from vnstock_common.settings import load_settings
-    from vnstock_ml import train
     from vnstock_ml.config import load_config
+    from vnstock_ml.experiments import ablation
 
     cfg = load_config(load_settings("dev", environ={}))
     fake = SimpleNamespace(data_version="sha256:" + "0" * 64, folds=[], frame=pd.DataFrame())
-    monkeypatch.setattr(train, "build_panel", lambda *a, **k: fake)
-    monkeypatch.setattr(train, "load_baseline_predictions", lambda *a, **k: (pd.DataFrame(), {"har_spec": "har"}))
+    monkeypatch.setattr(ablation, "build_panel", lambda *a, **k: fake)
+    monkeypatch.setattr(ablation, "load_baseline_predictions", lambda *a, **k: (pd.DataFrame(), {"har_spec": "har"}))
     with pytest.raises(FileNotFoundError, match="role val"):
-        train.run_lgbm_ablation(cfg, tmp_path, tmp_path, role="test", log_mlflow=False)
+        ablation.run_lgbm_ablation(cfg, tmp_path, tmp_path, role="test", log_mlflow=False)
     sets, _ = ablation_sets()
     dec = {
         "data_version": fake.data_version,
@@ -140,6 +140,6 @@ def test_cham_test_can_quyet_dinh_tren_val(tmp_path, monkeypatch):
     }
     (tmp_path / "decision.json").write_text(json.dumps(dec), encoding="utf-8")
     with pytest.raises(ValueError, match="lgbm"):
-        train.run_lgbm_ablation(cfg, tmp_path, tmp_path, role="test", log_mlflow=False)
+        ablation.run_lgbm_ablation(cfg, tmp_path, tmp_path, role="test", log_mlflow=False)
     with pytest.raises(ValueError, match="role"):
-        train.run_lgbm_ablation(cfg, tmp_path, tmp_path, role="all", log_mlflow=False)
+        ablation.run_lgbm_ablation(cfg, tmp_path, tmp_path, role="all", log_mlflow=False)

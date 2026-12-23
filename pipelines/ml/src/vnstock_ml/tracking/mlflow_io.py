@@ -37,6 +37,7 @@ from vnstock_ml.tracking.conventions import ALL_FOLDS, run_name, validate_tags
 
 LIBRARIES = ("numpy", "pandas", "scipy", "sklearn", "statsmodels", "arch", "lightgbm", "mlflow", "pyarrow")
 _DIST = {"sklearn": "scikit-learn"}  # tên module → tên package khi khác nhau
+MAX_PARAM = 6000  # MLflow giới hạn độ dài một param
 
 
 def library_versions() -> dict[str, str]:
@@ -78,6 +79,35 @@ def _metrics(row: Mapping[str, Any]) -> dict[str, float]:
     return {k: float(v) for k, v in row.items() if isinstance(v, int | float) and pd.notna(v)}
 
 
+def _params(params: Mapping[str, Any]) -> dict[str, str]:
+    return {k: str(v)[:MAX_PARAM] for k, v in params.items()}
+
+
+def _common_tags(role: str, model: str, run_kind: str, extra: Mapping[str, str] | None) -> dict[str, str]:
+    """Tag giống nhau ở mọi run của một lần ghi: vai, mô hình, loại run, version thư viện."""
+    libs = {f"lib.{k}": v for k, v in library_versions().items()}
+    return {"role": role, "model": model, "run_kind": run_kind, **(extra or {}), **libs}
+
+
+def _experiment_id(name: str) -> str:
+    """Id của experiment; chưa có thì tạo."""
+    import mlflow
+
+    exp = mlflow.get_experiment_by_name(name)
+    return exp.experiment_id if exp else mlflow.create_experiment(name)
+
+
+def _log_tables(tables: Mapping[str, pd.DataFrame] | None) -> None:
+    """Mỗi bảng thành artifact ``tables/<tên>.csv`` của run đang mở."""
+    import mlflow
+
+    with tempfile.TemporaryDirectory() as d:
+        for name, df in (tables or {}).items():
+            path = Path(d) / f"{name}.csv"
+            df.to_csv(path, index=False)
+            mlflow.log_artifact(str(path), artifact_path="tables")
+
+
 def log_walk_forward(
     *,
     experiment: str,
@@ -100,45 +130,27 @@ def log_walk_forward(
     import mlflow
     from mlflow.models import infer_signature
 
-    n_folds = len(fold_metrics)
-    common = {"role": role, "model": model, "run_kind": run_kind, **(extra_tags or {})}
-    common |= {f"lib.{k}": v for k, v in library_versions().items()}
-    parent_tags = {**lineage.tags(ALL_FOLDS), **common}
-    validate_tags(parent_tags, folds=n_folds)
-    child_tags = []
-    for k in fold_metrics["k"]:
-        t = {**lineage.tags(int(k)), **common}
-        validate_tags(t, folds=n_folds)
-        child_tags.append(t)
+    if python_model is not None and input_example is None:
+        raise ValueError("cần input_example để suy signature của model")
+    common, fsv = _common_tags(role, model, run_kind, extra_tags), lineage.feature_set_version
+    tags = {fold: {**lineage.tags(fold), **common} for fold in (ALL_FOLDS, *fold_metrics["k"].astype(int))}
+    for t in tags.values():
+        validate_tags(t, folds=len(fold_metrics))
 
-    exp = mlflow.get_experiment_by_name(experiment)
-    exp_id = exp.experiment_id if exp else mlflow.create_experiment(experiment)
-    name = f"{model}-{role}"
-    with mlflow.start_run(
-        experiment_id=exp_id, run_name=run_name(model, lineage.feature_set_version) + f"-{role}", tags=parent_tags
-    ) as parent:
-        mlflow.log_params({k: str(v)[:6000] for k, v in params.items()})
+    exp_id, name = _experiment_id(experiment), f"{run_name(model, fsv)}-{role}"
+    with mlflow.start_run(experiment_id=exp_id, run_name=name, tags=tags[ALL_FOLDS]) as parent:
+        mlflow.log_params(_params(params))
         mlflow.log_metrics(_metrics(summary))
-        for tags, (_, row) in zip(child_tags, fold_metrics.iterrows(), strict=True):
+        for _, row in fold_metrics.iterrows():
             k = int(row["k"])
-            with mlflow.start_run(
-                experiment_id=exp_id,
-                run_name=run_name(model, lineage.feature_set_version, k) + f"-{role}",
-                tags=tags,
-                nested=True,
-            ):
+            name = f"{run_name(model, fsv, k)}-{role}"
+            with mlflow.start_run(experiment_id=exp_id, run_name=name, tags=tags[k], nested=True):
                 mlflow.log_metrics(_metrics(row.drop(labels=["k"])))
-        with tempfile.TemporaryDirectory() as d:
-            for tname, df in (tables or {}).items():
-                path = Path(d) / f"{tname}.csv"
-                df.to_csv(path, index=False)
-                mlflow.log_artifact(str(path), artifact_path="tables")
+        _log_tables(tables)
         if python_model is not None:
-            if input_example is None:
-                raise ValueError("cần input_example để suy signature của model")
             out = python_model.predict(None, input_example)
             mlflow.pyfunc.log_model(
-                name=name,
+                name=f"{model}-{role}",
                 python_model=python_model,
                 signature=infer_signature(input_example, out),
                 input_example=input_example.head(5),
@@ -171,13 +183,9 @@ def log_tuning(
     """
     import mlflow
 
-    common = {"role": role, "model": model, "run_kind": run_kind, **(extra_tags or {})}
-    common |= {f"lib.{k}": v for k, v in library_versions().items()}
-    tags = {**lineage.tags(ALL_FOLDS), **common}
+    tags = {**lineage.tags(ALL_FOLDS), **_common_tags(role, model, run_kind, extra_tags)}
     validate_tags(tags, folds=n_folds)
-    exp = mlflow.get_experiment_by_name(experiment)
-    exp_id = exp.experiment_id if exp else mlflow.create_experiment(experiment)
-    base = run_name(model, lineage.feature_set_version) + f"-{suffix}"
+    base = f"{run_name(model, lineage.feature_set_version)}-{suffix}"
     pcols = [c for c in trials.columns if c.startswith("param.")]
     tcols = [c for c in trials.columns if c.startswith("tag.")]
     kids = []
@@ -185,21 +193,18 @@ def log_tuning(
         kt = {**tags, key: str(row[key]), **{c.removeprefix("tag."): str(row[c]) for c in tcols}}
         validate_tags(kt, folds=n_folds)
         kids.append((str(row[key]), kt, row))
+    exp_id = _experiment_id(experiment)
     with mlflow.start_run(experiment_id=exp_id, run_name=base, tags=tags) as parent:
-        mlflow.log_params({k: str(v)[:6000] for k, v in params.items()})
+        mlflow.log_params(_params(params))
         mlflow.log_metrics(_metrics(summary))
         for name, kt, row in kids:
             with mlflow.start_run(experiment_id=exp_id, run_name=f"{base}-{name}", tags=kt, nested=True):
-                mlflow.log_params({c.removeprefix("param."): str(row[c])[:6000] for c in pcols})
+                mlflow.log_params(_params({c.removeprefix("param."): row[c] for c in pcols}))
                 mlflow.log_metrics(_metrics(row.drop(labels=[key, *pcols, *tcols])))
                 fq = fold_qlike[fold_qlike[key] == name].sort_values("k")
                 for k, q in zip(fq["k"], fq["qlike"], strict=True):
                     mlflow.log_metric("qlike_fold", float(q), step=int(k))
-        with tempfile.TemporaryDirectory() as d:
-            for tname, df in (tables or {}).items():
-                path = Path(d) / f"{tname}.csv"
-                df.to_csv(path, index=False)
-                mlflow.log_artifact(str(path), artifact_path="tables")
+        _log_tables(tables)
         return parent.info.run_id
 
 
@@ -223,18 +228,11 @@ def log_report(
     """
     import mlflow
 
-    tags = {**lineage.tags(ALL_FOLDS), "role": role, "model": model, "run_kind": run_kind, **(extra_tags or {})}
-    tags |= {f"lib.{k}": v for k, v in library_versions().items()}
+    tags = {**lineage.tags(ALL_FOLDS), **_common_tags(role, model, run_kind, extra_tags)}
     validate_tags(tags, folds=n_folds)
-    exp = mlflow.get_experiment_by_name(experiment)
-    exp_id = exp.experiment_id if exp else mlflow.create_experiment(experiment)
-    name = run_name(model, lineage.feature_set_version) + f"-{suffix}"
-    with mlflow.start_run(experiment_id=exp_id, run_name=name, tags=tags) as run:
-        mlflow.log_params({k: str(v)[:6000] for k, v in params.items()})
+    name = f"{run_name(model, lineage.feature_set_version)}-{suffix}"
+    with mlflow.start_run(experiment_id=_experiment_id(experiment), run_name=name, tags=tags) as run:
+        mlflow.log_params(_params(params))
         mlflow.log_metrics(_metrics(metrics))
-        with tempfile.TemporaryDirectory() as d:
-            for tname, df in (tables or {}).items():
-                path = Path(d) / f"{tname}.csv"
-                df.to_csv(path, index=False)
-                mlflow.log_artifact(str(path), artifact_path="tables")
+        _log_tables(tables)
         return run.info.run_id

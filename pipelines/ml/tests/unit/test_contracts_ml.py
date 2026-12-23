@@ -14,6 +14,7 @@ from vnstock_common.contracts import load_registry, record_errors
 from vnstock_ml.features import FEATURES_V1, feature_set_version
 from vnstock_ml.features.store import TABLE_COLUMNS
 from vnstock_ml.features.v1 import CATEGORICAL, EX_CODE
+from vnstock_ml.serving import sectors
 from vnstock_ml.tracking.conventions import ALIASES
 
 
@@ -60,3 +61,11 @@ def test_alias_cua_du_bao_khop_registry(reg):
     rules = reg.get("QualityRuleSet", "gold_price_predictions").spec["checks"]
     domain = next(c for c in rules if c["name"] == "score_domain")["params"]
     assert domain["min"] <= 0.001 * 252**0.5 * 100 < domain["max"]  # sàn nhãn năm hoá vẫn hợp lệ
+
+
+def test_bang_theo_nganh_chep_dung_truong_cua_bang_theo_ma(reg):
+    stock, sector = _fields(reg, "gold.price_predictions"), _fields(reg, sectors.DATASET)
+    assert set(sector) == {"sector", "score", "baseline_score", "n_symbols", *sectors.RELEASE_FIELDS}
+    assert all(sector[c]["type"] == stock[c]["type"] for c in ("score", "baseline_score", *sectors.RELEASE_FIELDS))
+    assert sector["score"]["unit"] == sector["baseline_score"]["unit"] == "%"
+    assert sector["model_alias"]["allowed_values"] == ["champion", "fallback"]  # không có dòng của bản chấm bóng

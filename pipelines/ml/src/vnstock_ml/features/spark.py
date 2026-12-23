@@ -2,7 +2,8 @@
 
 Bản Spark của :func:`~vnstock_ml.features.grid.build_grid`, :func:`~vnstock_ml.features.grid.add_universe` và
 :func:`~vnstock_ml.features.v1.build_features`. Mọi cửa sổ là ``partitionBy(symbol).orderBy(sess)``, khung chỉ gồm các
-dòng ≤ t. Bản pandas là tham chiếu của phép so C11 (:func:`compare`); log T080 mục 1.3 ghi mức khớp mong đợi:
+dòng ≤ t. Bản pandas là tham chiếu của phép so C11 (:mod:`vnstock_ml.features.parity`); log T080 mục 1.3 ghi mức khớp
+mong đợi:
 
 - tổng, trung bình: khung ``rowsBetween(-(n-1), 0)`` được tính lại từ đầu theo thứ tự dòng, đúng thứ tự của
   :func:`~vnstock_ml.features.grid.window_sum` → trùng từng bit;
@@ -20,33 +21,13 @@ import numpy as np
 from pyspark.sql import Column, DataFrame, SparkSession, Window
 from pyspark.sql import functions as F  # noqa: N812
 
-from vnstock_ml.data.quality import HOSE_HNX_CHANGE
-from vnstock_ml.features.grid import UNIVERSE_WINDOW
+from vnstock_ml.data.price_limits import HOSE_HNX_CHANGE
+from vnstock_ml.data.schema import PRICE_COLUMNS
+from vnstock_ml.features.grid import BAR_COLS, FLAGS, UNIVERSE_WINDOW
 from vnstock_ml.features.v1 import EX_CODE, FEATURES_V1, PARAMS
 
 #: λ^{-k} của EWMA dạng đóng tràn số thực khi k ≈ 11.450 với λ = 0,94; dừng sớm, báo rõ (lịch dev: 3.677 phiên).
 MAX_EWMA_SESSIONS = 10_000
-
-BAR_COLS = [
-    "symbol",
-    "sess",
-    "exchange",
-    "ex_at",
-    "open_vnd",
-    "high_vnd",
-    "low_vnd",
-    "close_vnd",
-    "value_vnd",
-    "is_traded",
-    "is_repaired",
-    "r",
-    "gap",
-    "is_bad_bar",
-    "bad_return",
-    "is_jump",
-]
-FLAGS = ("is_traded", "is_repaired", "is_bad_bar", "bad_return", "is_jump")
-PRICES = ("open_vnd", "high_vnd", "low_vnd", "close_vnd")
 
 
 def _w() -> Window:
@@ -111,7 +92,7 @@ def build_grid(bars: DataFrame, calendar: DataFrame, extend_to: int, extend_with
     # sàn hiện tại / sàn tại ngày: dòng không có nến lấy theo nến gần nhất trước đó của cùng mã (như ffill)
     g = g.withColumn("exchange", F.last("exchange", ignorenulls=True).over(_cum()))
     g = g.withColumn("ex_at", F.last("ex_at", ignorenulls=True).over(_cum()))
-    for c in PRICES:
+    for c in PRICE_COLUMNS:
         g = g.withColumn(c, F.when(~F.col("is_bad_bar"), F.col(c).cast("double")))
     g = g.withColumn("value_vnd", F.when(F.col("is_traded"), F.col("value_vnd").cast("double")).otherwise(F.lit(0.0)))
     r_use = F.when(F.col("is_traded"), F.when(F.col("bad_return"), F.lit(0.0)).otherwise(F.col("r")))
@@ -229,14 +210,6 @@ def table_rows(features: DataFrame, fsv: str, source_data_version: str) -> DataF
     )
 
 
-def check_ewma_range(grid: DataFrame) -> int:
-    """Số phiên dài nhất của một mã; vượt :data:`MAX_EWMA_SESSIONS` thì raise thay vì ghi EWMA tràn số."""
-    n = grid.groupBy("symbol").count().agg(F.max("count")).first()[0] or 0
-    if n > MAX_EWMA_SESSIONS:
-        raise ValueError(f"mã dài {n} phiên > {MAX_EWMA_SESSIONS}: EWMA dạng đóng sẽ tràn số (λ^-k), cần đổi cách tính")
-    return int(n)
-
-
 def spark_session(master: str, driver_memory: str) -> SparkSession:
     return (
         SparkSession.builder.master(master)
@@ -246,16 +219,3 @@ def spark_session(master: str, driver_memory: str) -> SparkSession:
         .config("spark.ui.enabled", "false")
         .getOrCreate()
     )
-
-
-__all__ = [
-    "BAR_COLS",
-    "MAX_EWMA_SESSIONS",
-    "add_universe",
-    "build_features",
-    "build_grid",
-    "check_ewma_range",
-    "ewma_column",
-    "spark_session",
-    "table_rows",
-]

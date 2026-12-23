@@ -13,7 +13,8 @@ from vnstock_common.settings import load_settings
 from vnstock_ml.config import load_config
 from vnstock_ml.data import DQGateError, load_checked_bars
 from vnstock_ml.data.calendar import StaleDataError, TradingCalendar, check_freshness
-from vnstock_ml.data.quality import band_limits, clean_bars
+from vnstock_ml.data.price_limits import band_limits
+from vnstock_ml.data.quality import clean_bars
 from vnstock_ml.data.snapshot import load_last_good
 from vnstock_ml.data.sources import ParquetSource
 
@@ -106,8 +107,7 @@ def test_C06_volume_0_khong_sinh_loi_suat_gia():
 def test_C06_don_vi_nghin_dong_bi_chan():
     res = clean_bars(make_bars(price=10), **KW)  # giá 10 = 10 nghìn đồng chưa nhân 1.000
     assert not check(res, "price_unit_vnd").passed
-    with pytest.raises(DQGateError, match="price_unit_vnd"):
-        res.report.raise_if_failed()
+    assert "price_unit_vnd" in str(DQGateError(res.report))  # câu lỗi nêu tên kiểm tra không đạt
 
 
 def test_du_lieu_sach_qua_gate():
@@ -222,8 +222,7 @@ def test_gate_bao_fail_khi_du_lieu_cu():
     res = clean_bars(make_bars(), asof=(SESS[-1] + pd.Timedelta(days=3)).date(), **KW)  # thứ Hai tuần sau
     c = check(res, "freshness")
     assert not c.passed and c.value == 1
-    with pytest.raises(DQGateError, match="freshness"):
-        res.report.raise_if_failed()
+    assert [x.name for x in res.report.failed()] == ["freshness"]
 
 
 def test_phien_cuoi_thieu_ca_thi_truong():

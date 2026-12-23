@@ -18,18 +18,19 @@ from vnstock_ml.governance import (
     FAIL,
     NA,
     PASS,
-    REQUIRED_REPORTS,
     REQUIRED_SECTIONS,
     GateInput,
     RegistryState,
     ReportRef,
     evaluate,
 )
+from vnstock_ml.governance.evidence_lgbm import REPORTS
 from vnstock_ml.governance.model_card import CardContext, render
 
 DV = "sha256:" + "a" * 64
 FSV = "v1-01f8bd04"
 HAR = "harlog_pool_wls_w250"
+LGBM_REPORTS = {name: r.task for name, r in REPORTS.items()}
 CLEAN = "0123456789abcdef0123456789abcdef01234567"
 CFG = GovernanceConfig("data-science", 0.10, 0.05, 0.0, MonitoringConfig(0.1, 0.25, 20))
 
@@ -47,7 +48,8 @@ def base(**kw) -> GateInput:
         owner="data-science",
         data_version=DV,
         feature_set_version=FSV,
-        reports={n: ReportRef(True, f"run_{n}", DV, FSV, ()) for n in REQUIRED_REPORTS},
+        required_reports=LGBM_REPORTS,
+        reports={n: ReportRef(True, f"run_{n}", DV, FSV, ()) for n in LGBM_REPORTS},
         run_id="run_cand",
         git_commit=CLEAN,
         kpi_skill=0.2596,

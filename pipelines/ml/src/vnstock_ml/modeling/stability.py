@@ -29,28 +29,30 @@ LIQ_NAMES = ("thấp", "vừa", "cao")
 REGIME_NAMES = ("cao", "thường")
 
 
-def liquidity_tercile(frame: pd.DataFrame, col: str = "log_adv", sess: str = "sess") -> pd.Series:
-    """Tercile thanh khoản cắt trong từng phiên: hạng trong phiên (hoà thì theo mã) → ``thấp`` / ``vừa`` / ``cao``.
+def liquidity_tercile(frame: pd.DataFrame) -> pd.Series:
+    """Tercile thanh khoản (``log_adv``) cắt trong từng phiên: hạng trong phiên, hoà thì theo mã → ``thấp`` / ``vừa`` /
+    ``cao``.
 
     Nhóm k gồm các hạng ``r`` (1…n) có ``(r − 1)·3 // n = k``: số học nguyên, không phụ thuộc làm tròn số thực.
     """
-    if frame[col].isna().any():
-        raise ValueError(f"{col} thiếu ở {int(frame[col].isna().sum())} ô: không xếp được nhóm thanh khoản")
-    order = frame.sort_values([sess, col, "symbol"], kind="stable")
-    rank = order.groupby(sess).cumcount().to_numpy()
-    n = order.groupby(sess)[col].transform("size").to_numpy()
+    if frame["log_adv"].isna().any():
+        raise ValueError(f"log_adv thiếu ở {int(frame['log_adv'].isna().sum())} ô: không xếp được nhóm thanh khoản")
+    order = frame.sort_values(["sess", "log_adv", "symbol"], kind="stable")
+    rank = order.groupby("sess").cumcount().to_numpy()
+    n = order.groupby("sess")["log_adv"].transform("size").to_numpy()
     k = pd.Series(rank * 3 // n, index=order.index).reindex(frame.index)
     return k.map(dict(enumerate(LIQ_NAMES)))
 
 
-def vol_regime(frame: pd.DataFrame, col: str = "mkt_cc20", sess: str = "sess", top: float = 1 / 3) -> pd.Series:
-    """``cao`` cho ``top`` số phiên có biến động thị trường tại t cao nhất trong khung; còn lại ``thường``.
+def vol_regime(frame: pd.DataFrame, top: float = 1 / 3) -> pd.Series:
+    """``cao`` cho ``top`` số phiên có biến động thị trường tại t (``mkt_cc20``) cao nhất trong khung; còn lại
+    ``thường``.
 
     Bằng nhau thì phiên sớm hơn được xếp cao hơn (sắp xếp ổn định trên phiên tăng dần).
     """
-    per = frame.groupby(sess)[col].first().sort_index()
+    per = frame.groupby("sess")["mkt_cc20"].first().sort_index()
     high = per.sort_values(ascending=False, kind="stable").index[: int(round(len(per) * top))]
-    return pd.Series(np.where(frame[sess].isin(high), "cao", "thường"), index=frame.index)
+    return pd.Series(np.where(frame["sess"].isin(high), "cao", "thường"), index=frame.index)
 
 
 def group_table(
@@ -117,58 +119,3 @@ def stress_window(mkt: pd.Series, length: int, first_ok: int, last_ok: int) -> t
         raise ValueError(f"không có khối {length} phiên nào trong [{first_ok}, {last_ok}]")
     end = int(cand.idxmax())
     return end - length + 1, end
-
-
-#: Màu theo vai trò của hàng (palette tham chiếu dataviz, khe 1 và 2); chữ dùng mực chữ, không dùng màu series.
-_COLORS = {"test": "#257de0", "stress": "#f47230"}
-_INK, _INK2, _GRID = "#191919", "#666666", "#d9d9d9"
-
-
-def plot_forest(rows: pd.DataFrame, path, *, titles: dict[str, str], legend: dict[str, str]) -> None:
-    """Hình F5: skill (điểm) + khoảng tin cậy 95 % (vạch) theo nhóm, mỗi mốc một ô; đường 0 là không hơn mốc.
-
-    ``rows``: cột ``ref, label, section, kind (test | stress), skill, ci_lo, ci_hi``, theo thứ tự từ trên xuống.
-    """
-    import matplotlib
-
-    matplotlib.use("Agg")
-    import matplotlib.pyplot as plt
-
-    refs = list(titles)
-    first = rows[rows["ref"] == refs[0]].reset_index(drop=True)
-    n = len(first)
-    fig, axes = plt.subplots(1, len(refs), figsize=(5.2 * len(refs), 0.3 * n + 1.4), sharey=True)
-    ypos = np.arange(n)[::-1]
-    for ax, ref in zip(np.atleast_1d(axes), refs, strict=True):
-        r = rows[rows["ref"] == ref].reset_index(drop=True)
-        if not r["label"].equals(first["label"]):
-            raise ValueError("các mốc phải có cùng danh sách hàng")
-        ax.axvline(0, color=_INK2, lw=1, ls="--", zorder=1)
-        for kind, color in _COLORS.items():
-            m = (r["kind"] == kind).to_numpy()
-            if not m.any():
-                continue
-            x, lo, hi = r["skill"].to_numpy()[m] * 100, r["ci_lo"].to_numpy()[m] * 100, r["ci_hi"].to_numpy()[m] * 100
-            ax.hlines(ypos[m], lo, hi, color=color, lw=2, zorder=2)
-            ax.plot(x, ypos[m], "o", ms=6, color=color, mec="white", mew=1.5, zorder=3, label=legend[kind])
-        ax.set_title(titles[ref], fontsize=10, color=_INK, loc="left")
-        ax.set_xlabel("skill QLIKE (%)", fontsize=9, color=_INK2)
-        ax.grid(axis="x", color=_GRID, lw=0.6)
-        ax.tick_params(colors=_INK2, labelsize=8)
-        for side in ("top", "right"):
-            ax.spines[side].set_visible(False)
-        for side in ("left", "bottom"):
-            ax.spines[side].set_color(_GRID)
-    ax0 = np.atleast_1d(axes)[0]
-    ax0.set_yticks(ypos, first["label"], fontsize=8, color=_INK)
-    # đường kẻ mảnh giữa các phần (fold / sàn / thanh khoản …)
-    sec = first["section"].to_numpy()
-    for i in range(1, n):
-        if sec[i] != sec[i - 1]:
-            for ax in np.atleast_1d(axes):
-                ax.axhline(ypos[i] + 0.5, color=_GRID, lw=0.8)
-    handles, labels = ax0.get_legend_handles_labels()
-    fig.legend(handles, labels, loc="lower center", ncol=len(labels), frameon=False, fontsize=8)
-    fig.tight_layout(rect=(0, 0.05, 1, 1))
-    fig.savefig(path, dpi=200, facecolor="white")
-    plt.close(fig)

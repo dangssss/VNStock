@@ -6,11 +6,10 @@ import numpy as np
 import pandas as pd
 import pytest
 
+from vnstock_ml.config import SESSIONS_PER_YEAR
 from vnstock_ml.modeling.split import (
-    SESSIONS_PER_YEAR,
     assign_folds,
     eval_sessions,
-    iter_rolling,
     last_labeled_session,
     rolling_window,
     walk_forward,
@@ -65,7 +64,8 @@ def test_C03_moi_ma_cung_phien_cung_fold(folds):
 
 def test_C03_cua_so_cuon_dung_gap():
     for w in (250, 1000, None):
-        for t, lo, hi in iter_rolling(np.arange(2000, 2050), w, H):
+        for t in range(2000, 2050):
+            lo, hi = rolling_window(t, w, H)
             assert hi + H < t  # cùng luật với fold
             assert hi == t - H - 1
             assert lo == (0 if w is None else hi - w + 1)

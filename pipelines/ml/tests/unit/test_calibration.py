@@ -6,7 +6,7 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from vnstock_ml.modeling.calibration import decile_table, mz, plot_reliability, session_codes
+from vnstock_ml.modeling.calibration import decile_table, mz, session_codes
 
 pytest.importorskip("statsmodels")
 
@@ -97,7 +97,7 @@ def test_bang_decile_deu_tang_dan_va_on_dinh():
 
 
 def test_luat_h9_va_dieu_kien_vung():
-    from vnstock_ml.train import _h9
+    from vnstock_ml.evaluation.calibration import _h9
 
     def tab(b, lo, hi, b_gls):
         base = {"frame": "test", "model": "lgbm", "a": 0.0, "a_rel": 0.0, "wald_p": 0.5, "r2": 0.1, "ratio": 1.0}
@@ -118,14 +118,3 @@ def test_luat_h9_va_dieu_kien_vung():
     assert rule(0.95, 0.85, 1.05, 1.3) == (True, False)  # GLS ngoài dải
     assert rule(0.78, 0.70, 0.86, 1.0) == (False, False)
     assert rule(1.2, 1.1, 1.2, 1.0) == (True, True)  # biên đóng
-
-
-def test_hinh_hieu_chuan_ghi_file(tmp_path):
-    f = _cells(n_sess=30, n_sym=20)
-    f["h"] = f["sig"] * 1.2
-    d = pd.concat(
-        [decile_table(f, m).assign(frame=k) for k in ("test", "stress") for m in ("sig", "h")], ignore_index=True
-    )
-    path = tmp_path / "hieu-chuan.png"
-    plot_reliability(d, path, panels={"test": "Phần chấm", "stress": "Stress"}, labels={"sig": "đúng", "h": "cao"})
-    assert path.stat().st_size > 10_000

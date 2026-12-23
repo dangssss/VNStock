@@ -24,15 +24,17 @@ from vnstock_common.contracts import load_registry
 from vnstock_common.settings import load_settings
 from vnstock_ml import predict as pr
 from vnstock_ml.config import UniverseConfig, load_config
-from vnstock_ml.data import CheckedBars, Snapshot
+from vnstock_ml.data import CheckedBars
 from vnstock_ml.data.quality import clean_bars
 from vnstock_ml.features import FEATURES_V1, build_grid, feature_set_version
+from vnstock_ml.features.store import as_frame
 from vnstock_ml.modeling.baselines import HarSpec, har_forecast
 from vnstock_ml.modeling.har_model import HarModel
 from vnstock_ml.modeling.lgbm_model import LgbmModel
+from vnstock_ml.serving import checks, sinks
 from vnstock_ml.serving import records as rec
 from vnstock_ml.serving import scoring as sc
-from vnstock_ml.serving import sinks
+from vnstock_ml.serving import sectors as sec
 from vnstock_ml.tracking.registry import RegistryView, VersionInfo
 
 NAME = "vnstock-volatility"
@@ -52,18 +54,7 @@ def settings():
 
 
 def checked_from(raw: pd.DataFrame, kw: dict) -> CheckedBars:
-    res = clean_bars(raw, **kw)
-    assert res.report.passed
-    b = res.bars
-    snap = Snapshot.now(
-        "sha256:" + "c" * 64,
-        "test",
-        len(b),
-        int(b["symbol"].nunique()),
-        f"{b['trade_date'].min():%Y-%m-%d}",
-        f"{b['trade_date'].max():%Y-%m-%d}",
-    )
-    return CheckedBars(b, res.calendar, res.report, snap)
+    return CheckedBars.of(clean_bars(raw, **kw), "sha256:" + "c" * 64, "test")
 
 
 @pytest.fixture(scope="module")
@@ -75,9 +66,8 @@ def checked(synth):
 def base_cfg(synth, settings, tmp_path_factory):
     c = load_config(settings)
     out = tmp_path_factory.mktemp("pred")
-    return replace(
-        c, universe=UniverseConfig(**synth.UNIVERSE), prediction=replace(c.prediction, out_dir=out, sinks=("parquet",))
-    )
+    prediction = replace(c.prediction, out_dir=out, sinks=("parquet",), sector_map=out / "sector_map.parquet")
+    return replace(c, universe=UniverseConfig(**synth.UNIVERSE), prediction=prediction)
 
 
 @pytest.fixture
@@ -87,7 +77,8 @@ def cfg(base_cfg, tmp_path):
 
 @pytest.fixture(scope="module")
 def frame(checked, base_cfg):
-    return pr.build_frame(checked, base_cfg)
+    ff = as_frame(checked, base_cfg)
+    return ff.frame, len(ff.calendar) - 1
 
 
 @pytest.fixture(scope="module")
@@ -177,7 +168,7 @@ def test_dq_feature_truot_thi_model_loi(frame):
     at_t = f[f["sess"] == t].copy()
     u = at_t.index[at_t["in_universe"].to_numpy()][0]
     at_t.loc[u, "ewma"] = np.nan
-    dq = sc.feature_dq(at_t, ("cc5", "cc20", "ewma"))
+    dq = checks.core_features(at_t, ("cc5", "cc20", "ewma"))
     assert not dq.ok and dq.value == 1 and "ewma: 1" in dq.detail
     r = sc.evaluate(
         cand("champion", har_model()), f, t, [], fsv=FSV, horizon=5, floor=FLOOR, domain=(1.58, 400),
@@ -235,7 +226,7 @@ def test_challenger_cung_version_champion_thi_bo(cfg, reg, checked):
 
 
 def _checks(sigma, naive, ref, eligible=None, ref_sessions=20):
-    got = sc.check_scores(
+    got = checks.scores(
         sigma, naive, len(sigma) if eligible is None else eligible, pd.Series(ref, dtype="float64"),
         domain=(1.58, 400.0), min_coverage=0.99, max_shift=2.0, ref_sessions=ref_sessions,
     )  # fmt: skip
@@ -313,6 +304,89 @@ def test_luat_expression_moi_chua_co_ban_pandas_thi_bao_loi(reg, cfg, checked, m
         rec.rule_results(reg, run(cfg, reg, checked, {}).records)
 
 
+# --- theo ngành ---------------------------------------------------------------------------------------------------
+
+BANKS = ("AAA", "BBB", "CCC", "DDD", "FAA")
+SECTOR_OF = dict.fromkeys(BANKS, "Ngân hàng") | dict.fromkeys(("FBB", "FCC"), "Công nghệ")
+
+
+@pytest.fixture(scope="module")
+def market(synth):
+    """8 mã được chấm: Ngân hàng 5 mã (vừa đủ luật ``enough_members``), Công nghệ 2 mã, FDD không có ngành."""
+    more = synth.make_raw(2)
+    more["symbol"] = "F" + more["symbol"].str[1:]
+    return checked_from(pd.concat([synth.make_raw(1), more], ignore_index=True), synth.KW)
+
+
+def test_nganh_gop_tu_ban_phat_hanh_khong_lay_challenger(cfg, reg, market, lgbm):
+    cands = {"champion": cand("champion", har_model()), "challenger": cand("challenger", lgbm, "2", kind="lgbm")}
+    out = run(cfg, reg, market, cands, sector_of=SECTOR_OF)
+    (row,) = out.sector_records
+    champ = by_alias(out, "champion")
+    assert len(champ) == 8 and len(by_alias(out, "challenger")) == 8
+    assert (row["sector"], row["n_symbols"]) == ("Ngân hàng", 5)
+    for name in ("score", "baseline_score"):
+        assert row[name] == pytest.approx(champ.loc[list(BANKS), name].mean())
+    assert (row["model_alias"], row["model_version"], row["run_id"]) == ("champion", "1", "run-1")
+    assert out.manifest["sectors"] == {"rows": 1, "stocks": 5, "stocks_without_sector": 1}
+
+
+def test_nganh_khi_phat_hanh_fallback_bang_dung_moc_so(cfg, reg, market):
+    (row,) = run(cfg, reg, market, {}, sector_of=SECTOR_OF).sector_records
+    assert row["model_alias"] == "fallback" and row["score"] == pytest.approx(row["baseline_score"])
+
+
+def test_mat_bang_nganh_khong_chan_du_bao_theo_ma(cfg, reg, market, settings, tmp_path):
+    """Chạy lại trong ngày mà không đọc được bảng ngành: bảng theo mã như cũ, bảng theo ngành của ngày đó thành rỗng."""
+    cfg = replace(cfg, prediction=replace(cfg.prediction, sector_map=tmp_path / "sector_map.parquet"))
+    pd.DataFrame(SECTOR_OF.items(), columns=["symbol", "sector"]).to_parquet(cfg.prediction.sector_map)
+
+    def daily():
+        cands = {"champion": cand("champion", har_model())}
+        return pr.predict(cfg, settings=settings, reg=reg, cands=cands, loader=lambda s, e: market)
+
+    day = daily().prediction_date.isoformat()
+    stocks, sectors = (sinks.parquet_path(cfg.prediction.out_dir, day, name) for name in ("predictions", "sectors"))
+    before = pq.read_table(sectors)
+    assert before.num_rows == 1
+
+    cfg.prediction.sector_map.unlink()
+    assert daily().published == "champion" and pq.read_table(stocks).num_rows == 8
+    after = pq.read_table(sectors)
+    assert after.num_rows == 0 and after.schema == before.schema
+    man = json.loads(stocks.with_name("manifest.json").read_text(encoding="utf-8"))["sectors"]
+    assert man == {"rows": 0, "stocks": 0, "stocks_without_sector": 8, "sinks": {"parquet": str(sectors)}}
+
+
+def test_publish_ghi_hai_bang_tren_lake(cfg, reg, market, settings, tmp_path, monkeypatch):
+    from deltalake import DeltaTable
+
+    monkeypatch.setattr(pr, "lake_table", lambda _s, ds: (str(tmp_path / ds.name), None))
+    pr.publish(run(cfg, reg, market, {}, sector_of=SECTOR_OF), cfg, reg, settings, ("delta",))
+    rows = {name: DeltaTable(str(tmp_path / name)).count() for name in (rec.DATASET, sec.DATASET)}
+    assert rows == {rec.DATASET: 8, sec.DATASET: 1}
+
+
+def test_ngay_khong_gop_duoc_nganh_thi_xoa_dong_cu_cua_ngay_do(cfg, reg, market, settings, tmp_path):
+    from deltalake import DeltaTable
+
+    ds, uri, client = reg.dataset(sec.DATASET), str(tmp_path / "sector_predictions"), FakeMongo()
+
+    def write(day, records):
+        sinks.write_delta(ds, records, uri, day)
+        return sinks.write_mongo(settings, ds, records, day, client=client)
+
+    today = run(cfg, reg, market, {}, sector_of=SECTOR_OF)
+    other = run(cfg, reg, market, {}, sector_of=SECTOR_OF, prediction_date=date(2026, 12, 31))
+    for out in (other, today):
+        write(out.prediction_date.isoformat(), out.sector_records)
+    assert DeltaTable(uri).count() == 2
+    assert write(today.prediction_date.isoformat(), []) == {"upserted": 0, "deleted": 1}
+    left = DeltaTable(uri).to_pyarrow_table(columns=["prediction_date"]).to_pylist()
+    assert left == [{"prediction_date": date(2026, 12, 31)}]
+    assert list(client.colls["serving_batch.sector_predictions"].docs) == ["Ngân hàng|2026-12-31"]
+
+
 # --- lưới phiên cuối, cửa sổ đọc --------------------------------------------------------------------------------
 
 
@@ -325,7 +399,7 @@ def test_ma_nghi_phien_cuoi_van_duoc_cham(synth, base_cfg, reg):
     t = len(ck.calendar) - 1
     plain = build_grid(ck.bars, ck.calendar)
     assert not ((plain["symbol"] == "BBB") & (plain["sess"] == t)).any()
-    f, _ = pr.build_frame(ck, base_cfg)
+    f = as_frame(ck, base_cfg).frame
     row = f[(f["symbol"] == "BBB") & (f["sess"] == t)]
     assert len(row) == 1 and bool(row["in_universe"].iloc[0])
     out = run(base_cfg, reg, ck, {})

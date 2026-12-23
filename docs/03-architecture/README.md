@@ -57,7 +57,7 @@ Quyết định công nghệ và lý do: [ADR](adr/).
    → API → Streamlit. Song song, alert engine đánh giá luật → `alerts.fired.v1` → notifier → Slack.
 2. **Batch:** Kafka → `hdfs-sink` → bronze (Delta) → Airflow 15:30 → Spark jobs → gold → `serving_batch` + Parquet exports.
 3. **ML** (đang dựng lại theo ADR-0013, chạy lại từ M5): `gold.ml_features` → train walk-forward (MLflow) → `@champion`
-   → Airflow `vnstock_ml_daily` (Asset `bars_1d`) → `gold.price_predictions` + `ml.predictions.v1`.
+   → Airflow `vnstock_ml_daily` (Asset `bars_1d`) → `gold.price_predictions`, `gold.sector_predictions` + `ml.predictions.v1`.
 4. **Tin tức:** Senses → `news-crawler` → `news.raw.v1` → `news-processor` → `news.tagged.v1` → ES + Mongo.
 
 ## 4. Phi chức năng (tóm tắt)

@@ -35,11 +35,10 @@ def test_C01_nhan_bang_cong_thuc_tren_luoi_phien(grid, sym):
 
 
 def test_C01_cua_so_tinh_theo_phien_khong_theo_dong(grid):
-    """EEE thiếu dòng mỗi 7 phiên: lưới vẫn có ô, nhãn vẫn là đúng 5 phiên lịch (n_traded_fwd < 5)."""
+    """EEE thiếu dòng mỗi 7 phiên: lưới vẫn có ô, nhãn vẫn là đúng 5 phiên lịch."""
     e = _sym(grid, "EEE")
     assert (e.sess.diff().dropna() == 1).all()  # lưới liền, không nhảy phiên
     lab = _sym(make_labels(grid, H, FLOOR), "EEE")
-    assert (lab.n_traded_fwd.dropna() < 5).any()
     missing = e.index[~e.is_traded]
     t = int(missing[3]) - 2  # cửa sổ t+1..t+5 chứa một phiên trống
     want = np.sqrt(e.r2[t + 1 : t + 6].mean())

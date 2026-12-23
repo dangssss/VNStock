@@ -20,13 +20,15 @@ from vnstock_common.settings import load_settings
 from vnstock_ml import monitor as mo
 from vnstock_ml import predict as pr
 from vnstock_ml.config import UniverseConfig, load_config
-from vnstock_ml.data import CheckedBars, Snapshot, TradingCalendar
+from vnstock_ml.data import CheckedBars, TradingCalendar
 from vnstock_ml.data.quality import clean_bars
-from vnstock_ml.features import FEATURES_V1, feature_set_version
+from vnstock_ml.features import FEATURES_V1, feature_set_version, rules
+from vnstock_ml.labels import ANNUAL
 from vnstock_ml.modeling.baselines import HarSpec
 from vnstock_ml.modeling.har_model import HarModel
-from vnstock_ml.monitoring import live_eval, quality
-from vnstock_ml.monitoring.psi import EPS, expected_noise, psi
+from vnstock_ml.monitoring import inputs, layers, live_eval
+from vnstock_ml.monitoring.psi import EPS, psi
+from vnstock_ml.monitoring.reference import lookback_start
 from vnstock_ml.monitoring.report import ALERT, OK, UNKNOWN, WATCH, Metric, grade, to_records
 from vnstock_ml.serving import scoring as sc
 
@@ -60,7 +62,7 @@ def test_c16_cung_phan_phoi_chi_con_nhieu_mau():
     rng = np.random.default_rng(0)
     ref = rng.standard_normal(20_000)
     v = np.array([psi(ref, rng.standard_normal(268)).value for _ in range(300)])
-    assert v.mean() == pytest.approx(expected_noise(20_000, 268), rel=0.1)
+    assert v.mean() == pytest.approx(9 * (1 / 20_000 + 1 / 268), rel=0.1)  # χ² của 10 ô
     assert (v > 0.1).mean() < 0.02
 
 
@@ -137,7 +139,7 @@ def _feature_rows(n: int = 6) -> pd.DataFrame:
 
 
 def test_luat_feature_sach(reg):
-    res = {r["name"]: r for r in quality.feature_rule_results(reg, _feature_rows())}
+    res = {r["name"]: r for r in rules.rule_results(reg, _feature_rows())}
     assert set(res) == {"pk_unique", "keys_present", "universe_core_features", "nonnegative", "hit_flags_binary",
                         "ex_code_known", "hit_null_iff_no_band"}  # fmt: skip
     assert all(r["bad"] == 0 for r in res.values())
@@ -150,7 +152,7 @@ def test_luat_feature_bat_loi(reg):
     df.loc[1, "hit_up"] = 2.0  # hit_flags_binary
     df.loc[2, "hit_dn"] = 1.0  # UPCoM có hit → hit_null_iff_no_band
     df.loc[3, "ret5"] = np.nan  # universe_core_features
-    res = {r["name"]: r["bad"] for r in quality.feature_rule_results(reg, df)}
+    res = {r["name"]: r["bad"] for r in rules.rule_results(reg, df)}
     assert res == {"pk_unique": 0, "keys_present": 0, "universe_core_features": 1, "nonnegative": 1,
                    "hit_flags_binary": 1, "ex_code_known": 0, "hit_null_iff_no_band": 1}  # fmt: skip
 
@@ -167,7 +169,7 @@ def _log(days: int, symbols: int = 4, champ: float = 1.0, naive: float = 2.0, ch
             y = 0.01 + 0.005 * i
             labels.append({"symbol": f"S{i}", "trade_date": d, "y": y})
             base = {"symbol": f"S{i}", "prediction_date": d.date(), "feature_date": d.date(), "model_version": "1",
-                    "baseline_score": y * naive * sc.ANNUAL, "feature_set_version": FSV}  # fmt: skip
+                    "baseline_score": y * naive * ANNUAL, "feature_set_version": FSV}  # fmt: skip
             rows.append({**base, "model_alias": "champion", "sigma_1d": y * champ})
             if chal is not None:
                 rows.append({**base, "model_alias": "challenger", "model_version": "2", "sigma_1d": y * chal})
@@ -192,7 +194,7 @@ def test_hieu_nang_so_tinh_tay():
     sk = _get(ms, "skill_20", "champion")
     assert sk.value == pytest.approx(1 - _q(1.1) / _q(2.0)) and sk.status == OK and sk.details["n_dates"] == 20
     assert sk.details["first_feature_date"] == "2026-10-08"  # 20 phiên cuối của 25
-    assert _get(ms, "mae_20", "naive").value == pytest.approx(lab["y"].iloc[:4].mean() * sc.ANNUAL)  # |y − 2y| = y
+    assert _get(ms, "mae_20", "naive").value == pytest.approx(lab["y"].iloc[:4].mean() * ANNUAL)  # |y − 2y| = y
     assert _get(ms, "calib_ratio_20", "champion").value == pytest.approx(1 / 1.21)
     assert _get(ms, "calib_ratio_20", "champion").status == OK
     assert _get(ms, "calib_ratio_20", "naive").value == pytest.approx(0.25)
@@ -281,10 +283,7 @@ def settings():
 @pytest.fixture(scope="module")
 def checked(synth):
     res = clean_bars(synth.make_raw(1), **synth.KW)
-    b = res.bars
-    snap = Snapshot.now("sha256:" + "c" * 64, "test", len(b), int(b["symbol"].nunique()),
-                        f"{b['trade_date'].min():%Y-%m-%d}", f"{b['trade_date'].max():%Y-%m-%d}")  # fmt: skip
-    return CheckedBars(b, res.calendar, res.report, snap)
+    return CheckedBars.of(res, "sha256:" + "c" * 64, "test")
 
 
 @pytest.fixture(scope="module")
@@ -294,7 +293,7 @@ def cfg(synth, settings, tmp_path_factory):
     return replace(
         c,
         universe=UniverseConfig(**synth.UNIVERSE),
-        prediction=replace(c.prediction, out_dir=root / "pred", sinks=("parquet",)),
+        prediction=replace(c.prediction, out_dir=root / "pred", sinks=("parquet",), sector_map=root / "khong_co"),
         monitor=replace(c.monitor, out_dir=root / "mon", sinks=("parquet",), notify=False),
     )
 
@@ -372,6 +371,15 @@ def test_ban_fallback_tham_chieu_naive(cfg, reg, checked):
     ]
 
 
+def test_mat_phan_theo_nganh_thi_theo_doi():
+    def status(manifest):
+        return [m.status for m in layers.system(manifest, "champion") if m.metric == "sector_rows"]
+
+    assert status({"sectors": {"rows": 0, "stocks_without_sector": 235}}) == [WATCH]
+    assert status({"sectors": {"rows": 11, "stocks_without_sector": 0}}) == [OK]
+    assert status({}) == []  # manifest ghi trước khi có bảng theo ngành
+
+
 def test_do_lai_ngay_cu_khong_nhin_log_sau_do(cfg, reg, checked, history):
     """Đo lại ngày D bỏ qua các dòng log có prediction_date > D (như monitor chạy đúng ngày D)."""
     log_df, outs = history
@@ -395,7 +403,7 @@ def test_monitor_ghi_parquet_chay_lai_giong_het(cfg, reg, settings, checked, his
     sent = []
     monkeypatch.setattr("vnstock_common.slack.ops_alert", lambda title, **f: sent.append((title, f)))
     kw = {"settings": settings, "reg": reg, "log_df": log_df, "loader": lambda s, e: checked,
-          "model_loader": lambda c, v: har(), "manifest_reader": lambda d: outs[-1].manifest}  # fmt: skip
+          "model_loader": lambda c, v: har(), "manifest_reader": lambda c, d: outs[-1].manifest}  # fmt: skip
     first = mo.monitor(cfg, **kw)
     path = cfg.monitor.out_dir / f"run_date={first.run_date}" / "monitoring.parquet"
 
@@ -416,7 +424,7 @@ def test_monitor_ghi_delta_merge_khong_nhan_doi(cfg, reg, checked, history, tmp_
     settings = load_settings("dev", environ={})
     settings["lake"] = {**settings["lake"], "uri": (tmp_path / "lake").as_posix(), "storage_options": None}
     kw = {"settings": settings, "reg": reg, "log_df": log_df, "loader": lambda s, e: checked,
-          "model_loader": lambda c, v: har(), "manifest_reader": lambda d: outs[-1].manifest,
+          "model_loader": lambda c, v: har(), "manifest_reader": lambda c, d: outs[-1].manifest,
           "chosen_sinks": ("delta",)}  # fmt: skip
     first = mo.monitor(cfg, **kw)
     mo.monitor(cfg, **kw)
@@ -425,24 +433,24 @@ def test_monitor_ghi_delta_merge_khong_nhan_doi(cfg, reg, checked, history, tmp_
 
 
 def test_log_trong_va_ngay_khong_co(cfg, reg, settings, checked, history):
-    with pytest.raises(mo.MonitorError, match="trống"):
-        mo.monitor(cfg, settings=settings, reg=reg, log_df=pd.DataFrame(columns=mo.LOG_READ_COLUMNS))
-    with pytest.raises(mo.MonitorError, match="không có bản phát hành"):
+    with pytest.raises(inputs.MonitorError, match="trống"):
+        mo.monitor(cfg, settings=settings, reg=reg, log_df=pd.DataFrame(columns=inputs.LOG_READ_COLUMNS))
+    with pytest.raises(inputs.MonitorError, match="không có bản phát hành"):
         mo.monitor(cfg, settings=settings, reg=reg, log_df=history[0], run_date=date(2020, 1, 1))
 
 
 def test_doc_log_parquet_cua_predict(cfg, reg, settings, checked):
     out = pr.run(cfg, reg, champion(har()), checked, model_name=NAME, now=NOW)
     pr.publish(out, cfg, reg, settings, ("parquet",))
-    got = mo.read_log(cfg, settings, reg, "parquet")
-    assert set(mo.LOG_READ_COLUMNS) <= set(got.columns) and len(got) == len(out.records)
-    assert mo.read_manifest(cfg, out.prediction_date)["published"] == "champion"
+    got = inputs.read_log(cfg, settings, reg, "parquet")
+    assert set(inputs.LOG_READ_COLUMNS) <= set(got.columns) and len(got) == len(out.records)
+    assert inputs.read_manifest(cfg, out.prediction_date)["published"] == "champion"
 
 
 def test_lookback_it_nhat_bang_predict(cfg):
     d = date(2026, 12, 10)
-    assert mo.lookback_start(cfg, "har", har(250), d) <= d.replace(year=2023, month=12, day=6)
-    assert mo.lookback_start(cfg, "har", HarModel(HarSpec(window=None), np.zeros(4), 0.0, FLOOR, ""), d) is None
+    assert lookback_start(cfg, har(250), d) <= d.replace(year=2023, month=12, day=6)
+    assert lookback_start(cfg, HarModel(HarSpec(window=None), np.zeros(4), 0.0, FLOOR, ""), d) is None
 
 
 # --- predict --feature-date, cấu hình --------------------------------------------------------------------------------
@@ -455,8 +463,8 @@ def test_predict_cham_bu_mot_phien(cfg, reg, settings, checked):
                      feature_date=d, chosen_sinks=("parquet",))  # fmt: skip
     assert out.feature_date == d and out.manifest["backfill"] is True
     # T083: monitor lấy thời gian của task predict từ manifest đã ghi
-    (task,) = [m for m in mo.system_metrics(mo.read_manifest(cfg, d), "champion") if m.metric == "task_seconds"]
-    assert task.status == mo.OK and task.value >= task.details["seconds_scoring"] >= 0
+    (task,) = [m for m in layers.system(inputs.read_manifest(cfg, d), "champion") if m.metric == "task_seconds"]
+    assert task.status == OK and task.value >= task.details["seconds_scoring"] >= 0
     with pytest.raises(pr.PredictError, match="không phải phiên"):
         pr.predict(cfg, settings=settings, reg=reg, cands=champion(har()), loader=lambda s, e: upto(checked, k),
                    feature_date=date(2026, 12, 13), chosen_sinks=("parquet",))  # fmt: skip
