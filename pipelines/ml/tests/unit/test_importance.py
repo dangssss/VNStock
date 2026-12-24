@@ -95,10 +95,3 @@ def test_rank_stability_rule() -> None:
     s2, tab2 = imp.rank_stability(by2, top=5, lead=3)
     assert "f2" in s2["leaders"].split(",") and not s2["stable"]
     assert int(tab2.set_index("feature").loc["f2", "n_folds_top"]) == 5
-
-
-def test_plot_importance_writes_file(tmp_path) -> None:
-    d = pd.DataFrame({"name": ["a", "b"] * 3, "fold": np.repeat(["t0", "t1", "t2"], 2), "delta": [3.0, 1.0] * 3})
-    path = tmp_path / "f6.png"
-    imp.plot_importance({"feature": d, "group": d}, path, titles={"feature": "x", "group": "y"}, xlabel="z")
-    assert path.stat().st_size > 1000

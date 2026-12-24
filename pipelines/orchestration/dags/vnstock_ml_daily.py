@@ -3,7 +3,8 @@
 ml_features DQ gate on the bars, then Spark (image vnstock/spark) → gold.ml_features, partition of the current
             feature_set_version (T080)
 predict     @champion (naive fallback when it cannot be loaded or fails its checks) + @challenger in shadow
-            → gold.price_predictions, serving_batch.predictions
+            → gold.price_predictions; its published rows averaged by sector → gold.sector_predictions; both also to
+            Mongo serving_batch
 monitor     PSI, live skill on lagged labels, data quality, system → gold.ml_monitoring + #stock-ops
 
 predict and monitor read gold.ml_features (one feature logic for train and serving); predict fails, and publishes

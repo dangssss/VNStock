@@ -1,16 +1,13 @@
-"""Quy ước MLflow (T006): tag bắt buộc, tên run, tên experiment/model khớp configs/env/base.yaml."""
+"""Quy ước MLflow (T006): tag bắt buộc, tên run."""
 
 from __future__ import annotations
 
 import pytest
 
-from vnstock_common.settings import load_settings
 from vnstock_ml.tracking import (
     ALL_FOLDS,
     REQUIRED_TAGS,
-    experiment_name,
     git_commit,
-    registered_model_name,
     run_name,
     validate_tags,
 )
@@ -21,12 +18,6 @@ GOOD = {
     "git_commit": "0123456789abcdef0123456789abcdef01234567",
     "fold": ALL_FOLDS,
 }
-
-
-def test_names_come_from_base_yaml():
-    s = load_settings(env="dev", environ={})
-    assert experiment_name(s) == "vnstock-volatility"
-    assert registered_model_name(s) == "vnstock-volatility"
 
 
 def test_run_name_parent_and_child():

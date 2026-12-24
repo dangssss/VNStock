@@ -1,4 +1,4 @@
-"""T067 — permutation importance theo từng fold chấm, độ ổn định thứ hạng giữa các fold, hình F6.
+"""T067 — permutation importance theo từng fold chấm, độ ổn định thứ hạng giữa các fold.
 
 Thiết kế ghi trước khi chạy (log T067 mục 1):
 
@@ -117,48 +117,3 @@ def rank_stability(by_fold: pd.DataFrame, top: int, lead: int) -> tuple[dict, pd
         "stable": bool(kw["p"] < 0.05 and lead_ok),
     }
     return summary, feats.reset_index()
-
-
-#: Màu (palette tham chiếu dataviz): một đại lượng nên một hue; cột trung bình đậm, điểm từng fold là bậc đậm hơn.
-_BAR, _DOT = "#84b9f3", "#1757ac"
-_INK, _INK2, _GRID = "#191919", "#666666", "#d9d9d9"
-
-
-def plot_importance(panels: Mapping[str, pd.DataFrame], path, *, titles: Mapping[str, str], xlabel: str) -> None:
-    """Hình F6: mỗi ô một bảng (``name, fold, delta`` theo %, đã lấy trung bình qua các lần xáo); thanh = trung bình
-    các fold, điểm = từng fold; sắp từ lớn xuống nhỏ. Đường 0: xáo không đổi QLIKE. Mỗi ô một trục x riêng: xáo cả
-    nhóm làm QLIKE tăng gấp khoảng 10 lần xáo một feature, chung trục thì ô feature bị ép mất."""
-    import matplotlib
-
-    matplotlib.use("Agg")
-    import matplotlib.pyplot as plt
-    from matplotlib.lines import Line2D
-    from matplotlib.patches import Patch
-
-    sizes = [p["name"].nunique() for p in panels.values()]
-    fig, axes = plt.subplots(
-        len(panels), 1, figsize=(7.2, 0.28 * sum(sizes) + 1.9 * len(panels)), height_ratios=sizes, sharex=False
-    )
-    for ax, (key, d) in zip(np.atleast_1d(axes), panels.items(), strict=True):
-        mean = d.groupby("name")["delta"].mean().sort_values(ascending=True, kind="mergesort")
-        pos = {nm: i for i, nm in enumerate(mean.index)}
-        ax.barh(np.arange(len(mean)), mean.to_numpy(), height=0.55, color=_BAR, zorder=2)
-        ax.plot(d["delta"], d["name"].map(pos), "o", ms=3.5, color=_DOT, alpha=0.85, zorder=3, mew=0)
-        ax.axvline(0, color=_INK2, lw=1, zorder=1)
-        ax.set_yticks(np.arange(len(mean)), mean.index, fontsize=8, color=_INK)
-        ax.set_title(titles[key], fontsize=10, color=_INK, loc="left")
-        ax.grid(axis="x", color=_GRID, lw=0.6, zorder=0)
-        ax.tick_params(colors=_INK2, labelsize=8)
-        for side in ("top", "right"):
-            ax.spines[side].set_visible(False)
-        for side in ("left", "bottom"):
-            ax.spines[side].set_color(_GRID)
-        ax.set_xlabel(xlabel, fontsize=9, color=_INK2)
-    handles = [
-        Patch(color=_BAR, label="trung bình 6 fold"),
-        Line2D([], [], ls="", marker="o", ms=4, color=_DOT, label="từng fold"),
-    ]
-    fig.legend(handles=handles, loc="lower center", ncol=2, frameon=False, fontsize=8)
-    fig.tight_layout(rect=(0, 0.03, 1, 1))
-    fig.savefig(path, dpi=200, facecolor="white")
-    plt.close(fig)

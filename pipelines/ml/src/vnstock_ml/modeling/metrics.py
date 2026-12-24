@@ -56,10 +56,10 @@ def _daily_rank_stats(sess: pd.Series, y: pd.Series, h: pd.Series, top: float) -
     return float(sp.mean()), float(hit.mean())
 
 
-def score(frame: pd.DataFrame, pred: str, y: str = "y", sess: str = "sess", top: float = 0.10) -> dict[str, float]:
+def score(frame: pd.DataFrame, pred: str, top: float = 0.10) -> dict[str, float]:
     """Mọi thước đo của một cột dự báo trên một tập dòng (vd. một fold)."""
-    lo = losses(frame[y], frame[pred])
-    spearman, prec = _daily_rank_stats(frame[sess], frame[y], frame[pred], top)
+    lo = losses(frame["y"], frame[pred])
+    spearman, prec = _daily_rank_stats(frame["sess"], frame["y"], frame[pred], top)
     return {
         "qlike": float(lo["qlike"].mean()),
         "mae": float(lo["ae"].mean()),
@@ -68,7 +68,7 @@ def score(frame: pd.DataFrame, pred: str, y: str = "y", sess: str = "sess", top:
         "spearman_daily": spearman,
         "precision_top10": prec,
         "n_obs": float(len(frame)),
-        "n_sessions": float(frame[sess].nunique()),
+        "n_sessions": float(frame["sess"].nunique()),
     }
 
 
@@ -77,10 +77,10 @@ def skill(model_loss: float, base_loss: float) -> float:
     return 1.0 - model_loss / base_loss
 
 
-def daily_loss(frame: pd.DataFrame, pred: str, y: str = "y", sess: str = "sess", kind: str = "qlike") -> pd.Series:
-    """Loss trung bình theo phiên (chuỗi cho Diebold–Mariano)."""
-    lo = losses(frame[y], frame[pred])[{"qlike": "qlike", "mae": "ae"}[kind]]
-    return lo.groupby(frame[sess].to_numpy()).mean().sort_index()
+def daily_loss(frame: pd.DataFrame, pred: str) -> pd.Series:
+    """QLIKE trung bình theo phiên (chuỗi cho Diebold–Mariano)."""
+    q = pd.Series(qlike(frame["y"], frame[pred]))
+    return q.groupby(frame["sess"].to_numpy()).mean().sort_index()
 
 
 @dataclass(frozen=True)
@@ -133,10 +133,10 @@ def compare(s: pd.DataFrame, a: str, b: str, horizon: int) -> dict:
     return out | {"p_less": dm.p_less, "p_two": dm.p_value, "n_sessions": dm.n}
 
 
-def by_fold(frame: pd.DataFrame, preds: list[str], fold: str = "fold") -> pd.DataFrame:
+def by_fold(frame: pd.DataFrame, preds: list[str]) -> pd.DataFrame:
     """Bảng thước đo theo (fold, mô hình); thêm dòng ``all`` gộp mọi dòng của bảng."""
     rows = []
-    for name, part in [*frame.groupby(fold, sort=False), ("all", frame)]:
+    for name, part in [*frame.groupby("fold", sort=False), ("all", frame)]:
         for p in preds:
             rows.append({"fold": name, "model": p, **score(part, p)})
     return pd.DataFrame(rows)

@@ -1,13 +1,13 @@
-"""Gom bằng chứng cho cổng duyệt và model card (task T071).
+"""Khung gom bằng chứng cho cổng duyệt và model card (T071, T072).
 
-Đọc bảng do các stage trước ghi (T060 ``train lgbm``, T063 ``inference``, T064 ``stability``, T065 ``calibration``, T066
-``ranking``, T067 ``importance``), tìm run tương ứng trong MLflow và đọc registry. Trả về:
+Đọc bảng do các bước trước của ``vnstock_ml.train`` ghi, tìm run tương ứng trong MLflow, rồi dựng:
 
 - số cho cổng (:class:`~vnstock_ml.governance.policy.GateInput`, chưa có card);
 - nội dung có số của từng mục card (các mục còn lại ở :func:`~vnstock_ml.governance.model_card.fixed_sections`);
 - bảng nguồn số liệu (báo cáo → file → run → commit), cách xử lý rủi ro K10 của kế hoạch.
 
-Không tính lại số đo nào: mọi con số đã có trong bảng của task tạo ra nó.
+Phần chung ở :class:`ModelEvidence`; mỗi mô hình một lớp con (:mod:`.evidence_lgbm`, :mod:`.evidence_har`) khai báo cáo
+bắt buộc, số của cổng và câu chữ từng mục.
 
 - Thiếu file bắt buộc: báo lỗi và liệt kê file. Thiếu báo cáo thì không sinh được card, nên không có gì để duyệt.
 - Thiếu run MLflow hoặc không đọc được registry: vẫn sinh card, để trống chỗ đó; cổng (G2, G3, G6, G8) trượt.
@@ -16,34 +16,35 @@ Không tính lại số đo nào: mọi con số đã có trong bảng của tas
 
 from __future__ import annotations
 
-import ast
-import json
 import tempfile
+from abc import ABC, abstractmethod
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
+from typing import Any
 
 import pandas as pd
 
+from vnstock_ml import artifacts
 from vnstock_ml.config import MLConfig
-from vnstock_ml.governance.model_card import num, pct, pval, table
 from vnstock_ml.governance.policy import GateInput, RegistryState, ReportRef
 from vnstock_ml.modeling.split import Fold
+from vnstock_ml.tracking.registry import CHAMPION, PREVIOUS
 
-#: Mốc của KPI (log M3 mục 3), như ``train.KPI_BASE``.
-KPI_BASE = "naive_cal"
+#: Cột đo thời gian chạy: chạy lại cùng cấu hình cho kết quả trùng tới từng bit nhưng thời gian khác, nên không so.
+TIMING_COLUMNS = ("seconds",)
 
 
 @dataclass(frozen=True)
 class EvidenceDirs:
-    lgbm: Path = Path("data/processed/ml_lgbm")
-    baselines: Path = Path("data/processed/ml_baselines")
-    inference: Path = Path("data/processed/ml_inference")
-    stability: Path = Path("data/processed/ml_stability")
-    calibration: Path = Path("data/processed/ml_calibration")
-    ranking: Path = Path("data/processed/ml_ranking")
-    importance: Path = Path("data/processed/ml_importance")
-    ablation: Path = Path("data/processed/ml_ablation")
+    lgbm: Path = artifacts.LGBM
+    baselines: Path = artifacts.BASELINES
+    inference: Path = artifacts.INFERENCE
+    stability: Path = artifacts.STABILITY
+    calibration: Path = artifacts.CALIBRATION
+    ranking: Path = artifacts.RANKING
+    importance: Path = artifacts.IMPORTANCE
+    ablation: Path = artifacts.ABLATION
 
 
 @dataclass(frozen=True)
@@ -63,65 +64,36 @@ class Report:
     run_model: str | None = None
 
 
-#: Báo cáo bắt buộc của LightGBM (T071).
-REPORTS: dict[str, Report] = {
-    "inference_val": Report(
-        "inference",
-        {
-            "inference_val_dm.csv": "dm",
-            "inference_val_ci.csv": "ci",
-            "inference_val_mcs.csv": "mcs",
-            "inference_val_stocks_summary.csv": "stocks_summary",
-        },
-        "inference",
-        "val",
-        "T063",
-    ),
-    "inference_test": Report(
-        "inference",
-        {
-            "inference_test_dm.csv": "dm",
-            "inference_test_ci.csv": "ci",
-            "inference_test_mcs.csv": "mcs",
-            "inference_test_stocks_summary.csv": "stocks_summary",
-            "inference_test_hypotheses.csv": "hypotheses",
-        },
-        "inference",
-        "test",
-        "T063",
-    ),
-    "stability": Report(
-        "stability",
-        {
-            "stability_test_groups.csv": "groups",
-            "stability_stress_groups.csv": "stress_groups",
-            "stability_hypotheses.csv": "hypotheses",
-            "stress_window.json": None,
-        },
-        "stability",
-        "test",
-        "T064",
-    ),
-    "calibration": Report(
-        "calibration",
-        {"calibration_hypotheses.csv": "hypotheses", "calibration_folds.csv": "folds"},
-        "calibration",
-        "test",
-        "T065",
-    ),
-    "ranking": Report(
-        "ranking", {"ranking_hypotheses.csv": "hypotheses", "ranking_pairs.csv": "pairs"}, "ranking", "test", "T066"
-    ),
-    "importance": Report(
-        "importance",
-        {"importance_feature.csv": "feature", "importance_group.csv": "group", "importance_stability.csv": "stability"},
-        "importance",
-        "test",
-        "T067",
-    ),
-}
-#: Cột đo thời gian chạy: chạy lại cùng cấu hình cho kết quả trùng tới từng bit nhưng thời gian khác, nên không so.
-TIMING_COLUMNS = ("seconds",)
+@dataclass(frozen=True)
+class Source:
+    """Nơi lấy bằng chứng: bảng trên đĩa, lịch và fold của lần train, MLflow.
+
+    ``client``: ``MlflowClient``; ``None`` = không đọc MLflow, khi đó G2 và G3 trượt.
+    """
+
+    cfg: MLConfig
+    calendar: pd.Series  # phiên → ngày
+    folds: Sequence[Fold]
+    snapshot_version: str  # data_version của nến đang qua DQ gate
+    client: Any = None
+    registry: RegistryState | None = None
+    dirs: EvidenceDirs = field(default_factory=EvidenceDirs)
+
+    def path(self, folder: str, name: str) -> Path:
+        return getattr(self.dirs, folder) / name
+
+    def csv(self, folder: str, name: str) -> pd.DataFrame:
+        return pd.read_csv(self.path(folder, name))
+
+    def json(self, folder: str, name: str) -> Any:
+        return artifacts.read_json(self.path(folder, name))
+
+    def day(self, sess: int) -> str:
+        return f"{self.calendar.iloc[int(sess)]:%d/%m/%Y}"
+
+    def experiment_id(self) -> str | None:
+        exp = None if self.client is None else self.client.get_experiment_by_name(self.cfg.experiment)
+        return exp.experiment_id if exp else None
 
 
 @dataclass
@@ -158,19 +130,17 @@ def find_run(
     for r in runs:
         if qlike is not None and abs(r.data.metrics.get("qlike", float("nan")) - qlike) > 1e-12:
             continue
-        t = r.data.tags
+        tags = r.data.tags
         return {
             "run_id": r.info.run_id,
-            "git_commit": t.get("git_commit"),
-            "data_version": t.get("data_version"),
-            "feature_set_version": t.get("feature_set_version"),
+            "git_commit": tags.get("git_commit"),
+            "data_version": tags.get("data_version"),
+            "feature_set_version": tags.get("feature_set_version"),
         }
     return None
 
 
-def registry_state(
-    client, name: str, champion_alias: str = "champion", previous_alias: str = "previous"
-) -> RegistryState:
+def registry_state(client, name: str) -> RegistryState:
     """Tên mô hình (tag ``model`` của run nguồn) đang giữ ``@champion`` / ``@previous``; registry rỗng → ``None``."""
     from mlflow.exceptions import MlflowException
 
@@ -188,7 +158,7 @@ def registry_state(
         mv = client.get_model_version(name, v)
         return mv.tags.get("model") or client.get_run(mv.run_id).data.tags.get("model")
 
-    return RegistryState(model_of(champion_alias), model_of(previous_alias))
+    return RegistryState(model_of(CHAMPION), model_of(PREVIOUS))
 
 
 def tables_mismatch(client, run_id: str, folder: Path, files: Mapping[str, str | None], dst: Path) -> list[str]:
@@ -213,369 +183,12 @@ def tables_mismatch(client, run_id: str, folder: Path, files: Mapping[str, str |
         a, b = pd.read_csv(folder / local), pd.read_csv(got)
         if "frame" in a.columns and "frame" in b.columns:
             a = a[a["frame"].isin(b["frame"].unique())].reset_index(drop=True)
-        a = a.drop(columns=[c for c in TIMING_COLUMNS if c in a.columns])
-        b = b.drop(columns=[c for c in TIMING_COLUMNS if c in b.columns])
+        a, b = (d.drop(columns=[c for c in TIMING_COLUMNS if c in d.columns]) for d in (a, b))
         try:
             pd.testing.assert_frame_equal(a, b, check_exact=True)
         except AssertionError:
             bad.append(local)
     return bad
-
-
-# --- đọc bảng -------------------------------------------------------------------------------------------------------
-
-
-def _row(df: pd.DataFrame, **eq) -> pd.Series:
-    m = pd.Series(True, index=df.index)
-    for k, v in eq.items():
-        m &= df[k] == v
-    hit = df[m]
-    if len(hit) != 1:
-        raise ValueError(f"cần đúng 1 dòng {eq}, có {len(hit)}")
-    return hit.iloc[0]
-
-
-def _ci(r: pd.Series) -> str:
-    return f"{pct(r['skill'])} [{pct(r['ci_lo'], sign=False)}; {pct(r['ci_hi'], sign=False)}]"
-
-
-def _date(cal: pd.Series, s: int) -> str:
-    return f"{cal.iloc[int(s)]:%d/%m/%Y}"
-
-
-def collect(
-    cfg: MLConfig,
-    dirs: EvidenceDirs,
-    calendar: pd.Series,
-    folds: Sequence[Fold],
-    *,
-    snapshot_version: str,
-    client=None,
-    registry: RegistryState | None = None,
-    first_champion: bool = False,
-) -> Evidence:
-    """Gom số + nội dung card cho ``lgbm``.
-
-    ``client``: ``MlflowClient``; ``None`` = không đọc MLflow, khi đó G2 và G3 trượt.
-    """
-    from vnstock_ml.modeling.ablation import GROUPS_V1
-
-    model = "lgbm"
-    need = [
-        dirs.lgbm / "predictions_lgbm.meta.json",
-        dirs.lgbm / "lgbm_val.csv",
-        dirs.lgbm / "lgbm_test.csv",
-        dirs.lgbm / "lgbm_folds.csv",
-        dirs.ablation / "decision.json",
-    ]
-    need += [p for ps in required_files(dirs).values() for p in ps]
-    if miss := [str(p) for p in need if not p.exists()]:
-        raise FileNotFoundError("thiếu bảng của các stage trước, chạy lại stage tương ứng: " + ", ".join(miss))
-    lmeta = json.loads((dirs.lgbm / "predictions_lgbm.meta.json").read_text(encoding="utf-8"))
-    dv, fsv, har = lmeta["data_version"], lmeta["feature_set_version"], lmeta["har_spec"]
-    perf = {role: pd.read_csv(dirs.lgbm / f"lgbm_{role}.csv") for role in ("val", "test")}
-    q_test = float(_row(perf["test"], model=model, fold="all")["qlike"])
-
-    exp_id = None
-    if client is not None:
-        exp = client.get_experiment_by_name(cfg.experiment)
-        exp_id = exp.experiment_id if exp else None
-    look = dict(model=model, data_version=dv, feature_set_version=fsv)
-    cand = None
-    if exp_id is not None:
-        cand = find_run(client, exp_id, run_kind="candidate", role="test", qlike=q_test, **look)
-    mismatch: dict[str, list[str] | None] = {}
-    with tempfile.TemporaryDirectory() as tmp:
-        if cand is not None:
-            mismatch["candidate"] = tables_mismatch(
-                client, cand["run_id"], dirs.lgbm, {"lgbm_folds.csv": "lgbm_folds"}, Path(tmp, "candidate")
-            )
-        reports, runs, more = gather_reports(client, exp_id, dirs, REPORTS, look, Path(tmp))
-    mismatch |= more
-
-    # --- số của cổng ---
-    inf = {r: pd.read_csv(dirs.inference / f"inference_{r}_dm.csv") for r in ("val", "test")}
-    ci = {r: pd.read_csv(dirs.inference / f"inference_{r}_ci.csv") for r in ("val", "test")}
-    hyp = pd.read_csv(dirs.inference / "inference_test_hypotheses.csv")
-    kpi = float(_row(hyp, hypothesis="H7")["skill_vs_kpi_base"])
-    p_har = float(_row(inf["test"], model=model, ref="har")["p_less"])
-    grp = pd.read_csv(dirs.stability / "stability_test_groups.csv")
-    by_fold = grp[(grp["by"] == "fold") & (grp["model"] == model) & (grp["group"] != "all")]
-    fk = by_fold[by_fold["ref"] == KPI_BASE].set_index("group")["skill"]
-    gate = GateInput(
-        model=model,
-        card_text=None,
-        owner=cfg.governance.owner,
-        data_version=dv,
-        feature_set_version=fsv,
-        reports=reports,
-        run_id=cand and cand["run_id"],
-        git_commit=cand and cand["git_commit"],
-        kpi_skill=kpi,
-        dm_p_vs_har=p_har,
-        worst_fold=str(fk.idxmin()),
-        worst_fold_skill=float(fk.min()),
-        registry=registry or RegistryState(None, None, "không đọc được"),
-        har_model=har,
-        dm_p_vs_champion={har: p_har},
-        first_champion=first_champion,
-        snapshot_data_version=snapshot_version,
-        required_reports={name: r.task for name, r in REPORTS.items()},
-    )
-
-    # --- mục có số ---
-    s: dict[str, str] = {}
-    by_role = {f.name: f for f in folds}
-    lf = pd.read_csv(dirs.lgbm / "lgbm_folds.csv")
-    rows = []
-    for _, r in lf.iterrows():
-        fo = by_role[r["fold"]]
-        rows.append(
-            [
-                r["fold"],
-                f"{_date(calendar, fo.train_start)} – {_date(calendar, fo.train_end)}",
-                f"{_date(calendar, fo.test_start)} – {_date(calendar, fo.test_end)}",
-                num(r["n_train"], 0),
-                num(r["best_iter"], 0),
-            ]
-        )
-    last = [f for f in folds if f.role == "test"][-1]
-    s["Giai đoạn dữ liệu train"] = "\n".join(
-        [
-            f"Walk-forward {cfg.training.val_folds} fold validation + {cfg.training.folds} fold chấm, mỗi fold"
-            f" {cfg.training.fold_days} phiên; cửa sổ train cuộn {cfg.training.years} năm, cách phần chấm"
-            f" {cfg.horizon_days} phiên. Lịch có dữ liệu từ {_date(calendar, 0)} tới"
-            f" {_date(calendar, len(calendar) - 1)}.",
-            "",
-            table(["Fold", "Train", "Chấm", "Ô train", "Số cây"], rows, "lllrr"),
-            "",
-            f"Model ghi trong run ứng viên là bản fit ở fold chấm cuối ({last.name}): train"
-            f" {_date(calendar, last.train_start)} – {_date(calendar, last.train_end)}.",
-        ]
-    )
-    n_cells = _row(perf["test"], model=model, fold="all")
-    s["Định nghĩa nhãn"] = label_section(cfg)
-    s["Lấy mẫu"] = sampling_section(cfg, n_cells["n_obs"], n_cells["n_sessions"])
-    s["Tiền xử lý"] = preprocessing_section(cfg, snapshot_version, "Feature không chuẩn hoá: cây quyết định không cần.")
-    dec = json.loads((dirs.ablation / "decision.json").read_text(encoding="utf-8"))
-    grows = [[f"`{g}`", ", ".join(f"`{c}`" for c in cols)] for g, cols in GROUPS_V1.items()]
-    s["Feature"] = "\n".join(
-        [
-            f"Bộ `{fsv}`: {len(lmeta['features'])} feature, tính point-in-time từ nến ngày (ADR-0013 mục 4).",
-            "",
-            table(["Nhóm", "Feature"], grows, "ll"),
-            "",
-            f"Chọn bộ feature (T062): thử {dec['family']} thay đổi trên 6 fold validation, luật ghi trước"
-            f" (Holm–Bonferroni {pct(dec['alpha'], 0, sign=False)}); {len(dec['accepted'])} thay đổi được nhận, giữ"
-            f" `{dec['chosen']}`.",
-        ]
-    )
-    lg = ast.literal_eval(lmeta["lgbm"]) if isinstance(lmeta["lgbm"], str) else lmeta["lgbm"]  # meta ghi str(dict)
-    prow = [[f"`{k}`", f"`{v}`"] for k, v in lg.items() if k not in ("verbose",)]
-    tf = lf[lf["fold"].str.startswith("test")]
-    s["Thuật toán và tham số"] = "\n".join(
-        [
-            "LightGBM, `objective = gamma` trên y² (½ deviance Gamma = QLIKE, ADR-0013 mục 1). Tham số cây chọn ở"
-            " T061 trên"
-            " 6 fold validation; early stopping trên"
-            f" {cfg.lgbm.es_sessions} phiên cuối cửa sổ train (dừng sau {cfg.lgbm.early_stopping_rounds} vòng không cải"
-            f" thiện, trần {cfg.lgbm.max_rounds} cây), rồi fit lại cả cửa sổ với số cây tốt nhất. Số cây ở 6 fold chấm:"
-            f" {num(tf['best_iter'].min(), 0)}–{num(tf['best_iter'].max(), 0)}.",
-            "",
-            table(["Tham số", "Giá trị"], prow, "ll"),
-        ]
-    )
-
-    # hiệu năng
-    def perf_rows(role: str) -> dict[str, str]:
-        p = _row(perf[role], model=model, fold="all")
-        c = ci[role]
-        st = pd.read_csv(dirs.inference / f"inference_{role}_stocks_summary.csv")
-        sh = _row(st, model=model, ref="har")
-        mcs = pd.read_csv(dirs.inference / f"inference_{role}_mcs.csv")
-        inm = mcs[(mcs["set"] == "all") & mcs["in_mcs"]]["model"].tolist()
-        return {
-            "Ô / phiên": f"{num(p['n_obs'], 0)} / {num(p['n_sessions'], 0)}",
-            "QLIKE": num(p["qlike"], 4),
-            f"QLIKE `{KPI_BASE}` / HAR-log": f"{num(_row(perf[role], model=KPI_BASE, fold='all')['qlike'], 4)} /"
-            f" {num(_row(perf[role], model='har', fold='all')['qlike'], 4)}",
-            f"Skill so với `{KPI_BASE}` [KTC 95 %]": _ci(_row(c, model=model, ref=KPI_BASE)),
-            "Skill so với naive thô": pct(p["skill_qlike_vs_naive"]),
-            "Skill so với HAR-log [KTC 95 %]": _ci(_row(c, model=model, ref="har")),
-            "DM một phía so với HAR-log, p": pval(_row(inf[role], model=model, ref="har")["p_less"]),
-            "MAE (σ ngày); skill MAE so với `naive_cal`": f"{num(p['mae'], 5)}; {pct(p['skill_mae_vs_naive_cal'])}",
-            "Spearman theo ngày / precision@top 10 %": (
-                f"{num(p['spearman_daily'], 3)} / {num(p['precision_top10'], 3)}"
-            ),
-            "Mã thắng / thua HAR-log có ý nghĩa": f"{pct(sh['share_win_sig'], 1, sign=False)} /"
-            f" {pct(sh['share_loss_sig'], 1, sign=False)} trên {num(sh['n_stocks'], 0)} mã",
-            "Model Confidence Set 90 %": ", ".join(f"`{m}`" for m in inm) or "–",
-        }
-
-    pv, pt = perf_rows("val"), perf_rows("test")
-    s["Hiệu năng"] = "\n".join(
-        [
-            "Cổng đọc trên phần chấm; validation lạc quan vì tham số và feature được chọn trên đó (log T071 mục"
-            " 1.2). Khoảng"
-            " tin cậy: stationary bootstrap khối 5 phiên, 10.000 lần (T063).",
-            "",
-            table(["Thước đo", "Validation", "Chấm"], [[k, pv[k], pt[k]] for k in pt], "lrr"),
-        ]
-    )
-    cal = _row(pd.read_csv(dirs.calibration / "calibration_hypotheses.csv"), hypothesis="H9")
-    cf = pd.read_csv(dirs.calibration / "calibration_folds.csv")
-    cf = cf[(cf["model"] == model) & (cf["method"] == "ols")]
-    s["Hiệu chuẩn"] = "\n".join(
-        [
-            "Hồi quy Mincer–Zarnowitz trên phương sai, y² = a + b · σ̂² (T065, phần chấm):",
-            "",
-            table(
-                ["Thước đo", "Giá trị"],
-                [
-                    [
-                        "b (OLS, Driscoll–Kraay) [KTC 95 %]",
-                        f"{num(cal['b'], 3)} [{num(cal['b_ci_lo'], 3)}; {num(cal['b_ci_hi'], 3)}]",
-                    ],
-                    [
-                        "b (GLS) [KTC 95 %]",
-                        f"{num(cal['gls_b'], 3)} [{num(cal['gls_b_ci_lo'], 3)}; {num(cal['gls_b_ci_hi'], 3)}]",
-                    ],
-                    ["Wald a = 0, b = 1 (OLS), p", pval(cal["wald_p"])],
-                    ["mean(y²) / mean(σ̂²)", num(cal["ratio"], 3)],
-                    [
-                        "Tỉ số theo fold chấm",
-                        f"{num(cf[cf['frame'] == 'test']['ratio'].min(), 3)} –"
-                        f" {num(cf[cf['frame'] == 'test']['ratio'].max(), 3)}",
-                    ],
-                ],
-                "lr",
-            ),
-            "",
-            f"H9: {'chấp nhận' if cal['accepted'] else 'bác bỏ'}{', vững' if cal['solid'] else ', không vững'}. Tỉ"
-            " số dưới 1 nghĩa là trung bình dự báo cao hơn biến động thực hiện. Thước đo xếp hạng (Spearman theo phiên,"
-            " mục Hiệu năng) không đổi khi dự báo bị nhân với một hằng số.",
-        ]
-    )
-    fi = pd.read_csv(dirs.importance / "importance_feature.csv").head(5)
-    gi = pd.read_csv(dirs.importance / "importance_group.csv")
-    ist = pd.read_csv(dirs.importance / "importance_stability.csv").set_index("kind")
-    s["Giải thích mô hình"] = "\n".join(
-        [
-            "Permutation importance trên mô hình đã fit, đo trên 6 fold chấm: QLIKE tăng bao nhiêu % khi xáo một"
-            " feature"
-            " (hoặc cả nhóm, cùng một hoán vị dòng), 10 lần xáo mỗi fold (T067).",
-            "",
-            table(
-                ["Feature", "TB 6 fold", "Fold thấp nhất", "Số fold trong top 5"],
-                [
-                    [f"`{r['name']}`", pct(r["mean"], 2), pct(r["min_fold"], 2), f"{int(r['n_folds_top'])}/6"]
-                    for _, r in fi.iterrows()
-                ],
-                "lrrr",
-            ),
-            "",
-            table(
-                ["Nhóm", "TB 6 fold", "Bỏ rồi fit lại (T062)"],
-                [[f"`{r['name']}`", pct(r["mean"], 1), pct(r["refit_drop"], 2)] for _, r in gi.iterrows()],
-                "lrr",
-            ),
-            "",
-            f"- Thứ hạng giữa fold: Kendall W {num(ist.loc['feature', 'kendall_w'], 3)} (p"
-            f" {pval(ist.loc['feature', 'kendall_p'])}); theo nhóm W {num(ist.loc['group', 'kendall_w'], 3)}.",
-            "- Importance xáo đo mức mô hình **dựa vào** feature, không phải nhân quả hay mức cần thiết; feature"
-            " biến động"
-            " tương quan mạnh nên đọc theo nhóm và đối chiếu cột bỏ rồi fit lại (Hooker, Mentch & Zhou 2021).",
-        ]
-    )
-
-    # độ bền
-    def skill_tab(by: str) -> list[list[str]]:
-        g = grp[(grp["by"] == by) & (grp["model"] == model)]
-        out = []
-        for name in g["group"].drop_duplicates():
-            a = _row(g, group=name, ref=KPI_BASE)
-            b = _row(g, group=name, ref="har")
-            out.append(["gộp" if name == "all" else name, _ci(a), _ci(b)])
-        return out
-
-    stress = json.loads((dirs.stability / "stress_window.json").read_text(encoding="utf-8"))
-    sg = pd.read_csv(dirs.stability / "stability_stress_groups.csv")
-    sg = sg[(sg["by"] == "fold") & (sg["model"] == model)]
-    s_all = {ref: _row(sg, group="all", ref=ref) for ref in (KPI_BASE, "har")}
-    s["Độ bền"] = "\n".join(
-        [
-            "Theo fold chấm (skill QLIKE [KTC 95 %], T064):",
-            "",
-            table(["Fold", f"So với `{KPI_BASE}`", "So với HAR-log"], skill_tab("fold"), "lrr"),
-            "",
-            "Theo sàn:",
-            "",
-            table(["Sàn", f"So với `{KPI_BASE}`", "So với HAR-log"], skill_tab("exchange"), "lrr"),
-            "",
-            f"Cửa sổ stress {_date(calendar, stress['start_sess'])} – {_date(calendar, stress['end_sess'])}: khối"
-            f" {int(stress['end_sess']) - int(stress['start_sess']) + 1} phiên có biến động thị trường 20 phiên"
-            " (`mkt_cc20`) trung bình cao nhất, cấu hình giữ cố định, chỉ để báo cáo (T064):"
-            f" so với `{KPI_BASE}` {_ci(s_all[KPI_BASE])}, so với HAR-log {_ci(s_all['har'])}.",
-        ]
-    )
-
-    # hạn chế
-    sh = _row(pd.read_csv(dirs.stability / "stability_hypotheses.csv"), hypothesis="H8")
-    worst_stress = str(sh["stress_worst_fold_vs_naive_cal"])
-    k = int(worst_stress.removeprefix("stress"))
-    s0 = int(stress["start_sess"]) + k * cfg.training.fold_days
-    s1 = s0 + cfg.training.fold_days - 1
-    ratio_ws = float(_row(cf, fold=worst_stress)["ratio"])
-    rp = pd.read_csv(dirs.ranking / "ranking_pairs.csv")
-    ewma_p = float(_row(rp, a=model, b="ewma", metric="spearman", frame="test")["p_greater"])
-    st_test = _row(pd.read_csv(dirs.inference / "inference_test_stocks_summary.csv"), model=model, ref="har")
-    lim = [
-        f"- **Tháng sốc.** Fold stress tệ nhất ({_date(calendar, s0)} – {_date(calendar, s1)}): skill so với"
-        f" `{KPI_BASE}` {pct(sh['stress_worst_fold_skill_vs_naive_cal'])}, so với naive thô"
-        f" {pct(sh['stress_worst_fold_skill_vs_naive'])}; biến động thực hiện gấp {num(ratio_ws, 2)} lần dự báo"
-        " (mean(y²)/mean(σ̂²)). Cổng không xét cửa sổ này (ghi trước ở T064).",
-    ]
-    if not bool(cal["solid"]):
-        lim.append(
-            f"- **Mức dự báo trôi.** H9 không vững: KTC của b tới {num(cal['b_ci_hi'], 3)}, Wald p"
-            f" {pval(cal['wald_p'])};"
-            f" tỉ số mean(y²)/mean(σ̂²) trên phần chấm {num(cal['ratio'], 3)}. Dùng cho xếp hạng tin cậy hơn dùng mức."
-        )
-    if ewma_p >= cfg.governance.alpha:
-        lim.append(f"- **Xếp hạng so với EWMA:** hơn chưa có ý nghĩa (Spearman, p một phía {pval(ewma_p)}; T066).")
-    lim += [
-        f"- **Giải thích:** thứ hạng feature từ hạng 4 trở xuống không ổn định giữa fold (Spearman cặp nhỏ nhất"
-        f" {num(ist.loc['feature', 'spearman_pairs_min'], 2)}).",
-        f"- **Từng mã:** {pct(st_test['share_loss_sig'], 1, sign=False)} số mã thua HAR-log có ý nghĩa, ngang mức nền"
-        f" {pct(st_test['alpha'], 0, sign=False)} của kiểm định.",
-        f"- **Cỡ mẫu:** {num(n_cells['n_sessions'], 0)} phiên chấm; DM trên chuỗi trung bình theo phiên có thể thiếu"
-        " lực (ADR-0013 mục 5).",
-    ]
-    lim += data_source_limitation(cfg)
-    s["Hạn chế"] = "\n".join(lim)
-
-    files = "`ml_lgbm/lgbm_{val,test}.csv`, `ml_lgbm/lgbm_folds.csv`"
-    sources = [source_row("candidate", "T060", files, cand, mismatch)]
-    sources += report_sources(dirs, REPORTS, runs, mismatch)
-    lineage = {
-        "Mô hình": f"`{model}`",
-        "data_version": f"`{dv}`",
-        "feature_set_version": f"`{fsv}`",
-        "Run ứng viên": f"`{cand['run_id']}`" if cand else "không tìm thấy",
-        "git_commit": f"`{cand['git_commit']}`" if cand else "–",
-        "Mốc HAR-log": f"`{har}`",
-    }
-    info = {"candidate": cand, "reports": runs, "tables_mismatch": mismatch, "har_spec": har}
-    return Evidence(gate, s, lineage, sources, info)
-
-
-def required_files(dirs: EvidenceDirs, reports: Mapping[str, Report] | None = None) -> Mapping[str, list[Path]]:
-    """File bắt buộc theo báo cáo (dùng cho thông báo lỗi khi thiếu)."""
-    reports = REPORTS if reports is None else reports
-    return {n: [getattr(dirs, r.dir) / f for f in r.files] for n, r in reports.items()}
-
-
-# --- phần dùng chung với HAR-log (T072) -----------------------------------------------------------------------------
 
 
 def gather_reports(
@@ -608,79 +221,106 @@ def gather_reports(
     return refs, runs, mismatch
 
 
-def source_row(
-    name: str, task: str, files: str, run: dict | None, mismatch: Mapping[str, list[str] | None]
-) -> list[str]:
+def _source_row(name: str, task: str, files: str, run: dict | None, bad: list[str] | None) -> list[str]:
     """Một dòng của bảng "Nguồn số liệu" trong card."""
     if run is None:
         return [name, task, files, "không tìm thấy", "–", "–"]
     c = run["git_commit"] or ""
-    bad = mismatch.get(name)
     check = "–" if bad is None else ("khớp" if not bad else "khác: " + ", ".join(bad))
     commit = f"`{c[:8]}`" + ("-dirty" if c.endswith("-dirty") else "")
     return [name, task, files, f"`{run['run_id']}`", commit, check]
 
 
-def report_sources(
-    dirs: EvidenceDirs,
-    reports: Mapping[str, Report],
-    runs: Mapping[str, dict | None],
-    mismatch: Mapping[str, list[str] | None],
-) -> list[list[str]]:
-    return [
-        source_row(
-            name, r.task, ", ".join(f"`{Path(getattr(dirs, r.dir)).name}/{f}`" for f in r.files), runs[name], mismatch
+# --- khung chung ----------------------------------------------------------------------------------------------------
+
+
+class ModelEvidence(ABC):
+    """Bằng chứng của một mô hình ứng viên. Lớp con khai phần riêng, :meth:`collect` lo phần chung."""
+
+    #: Run của chính mô hình (tìm theo lineage và QLIKE) và file đối chiếu với artifact của run đó.
+    candidate: Report
+    #: Cột "File" của dòng ứng viên trong bảng nguồn.
+    candidate_files: str
+    #: Báo cáo bắt buộc (G2).
+    reports: Mapping[str, Report]
+    #: File cần thêm ngoài báo cáo: (thư mục, tên).
+    inputs: tuple[tuple[str, str], ...]
+
+    model: str
+    har_model: str  # tên biến thể HAR-log làm mốc
+    data_version: str
+    feature_set_version: str
+    qlike: float  # trên phần chấm, để nhận đúng run ứng viên
+
+    def __init__(self, src: Source) -> None:
+        self.src, self.cfg = src, src.cfg
+        self.run: dict | None = None  # run ứng viên, có sau khi tìm trong MLflow
+        need = [src.path(*f) for f in self.inputs]
+        need += [src.path(r.dir, f) for r in self.reports.values() for f in r.files]
+        if miss := [str(p) for p in need if not p.exists()]:
+            raise FileNotFoundError("thiếu bảng của các stage trước, chạy lại stage tương ứng: " + ", ".join(miss))
+        self.load()
+
+    @abstractmethod
+    def load(self) -> None:
+        """Đọc các bảng dùng ở nhiều mục và điền ``model``, ``har_model``, lineage, ``qlike``."""
+
+    @abstractmethod
+    def gate_numbers(self) -> dict[str, Any]:
+        """Các trường của :class:`GateInput` riêng cho mô hình: skill, DM, fold tệ nhất."""
+
+    @abstractmethod
+    def sections(self) -> dict[str, str]:
+        """Mục card có số → nội dung markdown."""
+
+    def extra_lineage(self) -> dict[str, str]:
+        return {}
+
+    def extra_info(self) -> dict[str, Any]:
+        return {}
+
+    def collect(self) -> Evidence:
+        src, look = self.src, {"data_version": self.data_version, "feature_set_version": self.feature_set_version}
+        look = {"model": self.model, **look}
+        exp_id, own = src.experiment_id(), None
+        with tempfile.TemporaryDirectory() as tmp:
+            if exp_id is not None:
+                cand = self.candidate
+                self.run = find_run(
+                    src.client, exp_id, run_kind=cand.run_kind, role=cand.role, qlike=self.qlike, **look
+                )
+            if self.run is not None:
+                folder = getattr(src.dirs, self.candidate.dir)
+                own = tables_mismatch(src.client, self.run["run_id"], folder, self.candidate.files, Path(tmp, "own"))
+            refs, runs, mismatch = gather_reports(src.client, exp_id, src.dirs, self.reports, look, Path(tmp))
+        run = self.run
+        gate = GateInput(
+            model=self.model,
+            card_text=None,
+            owner=self.cfg.governance.owner,
+            data_version=self.data_version,
+            feature_set_version=self.feature_set_version,
+            reports=refs,
+            run_id=run and run["run_id"],
+            git_commit=run and run["git_commit"],
+            registry=src.registry or RegistryState(None, None, "không đọc được"),
+            har_model=self.har_model,
+            snapshot_data_version=src.snapshot_version,
+            required_reports={name: r.task for name, r in self.reports.items()},
+            **self.gate_numbers(),
         )
-        for name, r in reports.items()
-    ]
-
-
-def label_section(cfg: MLConfig) -> str:
-    h, fl = cfg.horizon_days, cfg.label_floor
-    return (
-        f"y(i, t) = max(√((1/{h}) · Σ r²(i, t+k), k = 1…{h}), {num(fl, 3)}), với r = ln(C_t / C_{{t−1}}) trên lưới"
-        " phiên (phiên không khớp r = 0), trung bình 0. Đơn vị: σ ngày. Nhãn để trống khi chưa đủ"
-        f" {h} phiên tương lai, hoặc cửa sổ t+1…t+{h} có nến lỗi (`bad_return`) hay bước nhảy chưa giải thích"
-        " (`is_jump`). Dự báo và chấm trên phương sai (y², σ̂²) bằng QLIKE (ADR-0013 mục 1, 2, 3)."
-    )
-
-
-def sampling_section(cfg: MLConfig, n_obs: float, n_sessions: float) -> str:
-    u = cfg.universe
-    return "\n".join(
-        [
-            f"- Universe tại ngày t: giá trị giao dịch trung vị 20 phiên ≥ {num(u.min_value_vnd / 1e9, 0)} tỷ đồng,"
-            " khớp"
-            f" ≥ {pct(u.min_traded_ratio, 0, sign=False)} số phiên trong 20 phiên, ≥ {u.min_history} phiên đã khớp"
-            " (point-in-time, ADR-0013 mục 3).",
-            f"- Phần chấm: {num(n_obs, 0)} ô mã × phiên trên {num(n_sessions, 0)} phiên"
-            f" (trung bình {num(n_obs / n_sessions, 1)} mã mỗi phiên). Không lấy mẫu con, không"
-            " cân bằng lại.",
-        ]
-    )
-
-
-def preprocessing_section(cfg: MLConfig, snapshot_version: str, model_note: str) -> str:
-    q, fl = cfg.dq, cfg.label_floor
-    return "\n".join(
-        [
-            f"- DQ gate trước khi tính feature (ADR-0013 mục 2): dung sai giá {pct(q.price_tol, 1, sign=False)},"
-            " bước giá"
-            f" {q.tick_vnd} đồng, độ phủ tối thiểu {pct(q.min_coverage, 0, sign=False)} số mã, phiên cuối"
-            f" của dữ liệu trễ tối đa {q.max_stale_sessions} phiên so với lịch. Snapshot qua gate:"
-            f" `{snapshot_version}`.",
-            f"- Nguồn nến: `{cfg.data.source}`. Lưới phiên theo lịch giao dịch; phiên không khớp có r = 0, không"
-            " điền giá"
-            " về trước.",
-            f"- Nhãn chặn dưới ở {num(fl, 3)} (tránh log 0). {model_note}",
-        ]
-    )
-
-
-def data_source_limitation(cfg: MLConfig) -> list[str]:
-    if cfg.data.source != "dnse_crawl":
-        return []
-    return [
-        "- **Nguồn dữ liệu:** số đo trên bản kéo DNSE của máy DS; chạy lại trên `gold.bars_1d` khi DE kéo lại lịch"
-        " sử các mã qua GDKHQ (log 2026-12-17-ml-integration-gap)."
-    ]
+        sources = [_source_row("candidate", self.candidate.task, self.candidate_files, run, own)]
+        for name, r in self.reports.items():
+            files = ", ".join(f"`{getattr(src.dirs, r.dir).name}/{f}`" for f in r.files)
+            sources.append(_source_row(name, r.task, files, runs[name], mismatch[name]))
+        lineage = {
+            "Mô hình": f"`{self.model}`",
+            "data_version": f"`{self.data_version}`",
+            "feature_set_version": f"`{self.feature_set_version}`",
+            "Run ứng viên": f"`{run['run_id']}`" if run else "không tìm thấy",
+            "git_commit": f"`{run['git_commit']}`" if run else "–",
+            **self.extra_lineage(),
+        }
+        info = {"candidate": run, "reports": runs, "tables_mismatch": {"candidate": own, **mismatch}}
+        info |= {"har_spec": self.har_model, **self.extra_info()}
+        return Evidence(gate, self.sections(), lineage, sources, info)

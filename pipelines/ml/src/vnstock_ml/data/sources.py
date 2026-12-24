@@ -127,7 +127,7 @@ class DeltaSource:
         return delta_version(GOLD_BARS_TABLE, self.version)
 
 
-def source_from_config(cfg, settings: dict | None = None) -> BarSource:
+def source_from_config(cfg) -> BarSource:
     """Chọn adapter theo ``ml.data.source``. Nguồn ``delta`` lấy đường dẫn lake từ contract ``gold.bars_1d``."""
     kind = cfg.data.source
     if kind == "parquet":
@@ -137,7 +137,7 @@ def source_from_config(cfg, settings: dict | None = None) -> BarSource:
     from vnstock_common.contracts import load_registry
     from vnstock_common.settings import load_settings
 
-    settings = load_settings() if settings is None else settings
+    settings = load_settings()
     dataset = load_registry().dataset(GOLD_BARS_TABLE)
     uri = settings["lake"]["uri"].rstrip("/") + "/" + dataset.spec["storage"]["location"].lstrip("/")
     return DeltaSource(uri, settings["lake"].get("storage_options") or None)

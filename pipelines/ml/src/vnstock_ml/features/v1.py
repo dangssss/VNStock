@@ -20,7 +20,7 @@ import json
 import numpy as np
 import pandas as pd
 
-from vnstock_ml.data.quality import band_limits
+from vnstock_ml.data.price_limits import band_limits
 from vnstock_ml.features.grid import roll
 
 #: Tên feature theo thứ tự cột đưa vào mô hình.

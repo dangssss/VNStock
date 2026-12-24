@@ -51,10 +51,39 @@ class Metric:
             raise ValueError(f"layer {self.layer!r} không thuộc {LAYERS}")
         if self.status not in (OK, WATCH, ALERT, UNKNOWN):
             raise ValueError(f"status {self.status!r}")
-        if not finite(self.value):
-            self.value = None
-        else:
-            self.value = float(self.value)
+        self.value = float(self.value) if finite(self.value) else None
+
+    @classmethod
+    def graded(
+        cls,
+        layer: str,
+        metric: str,
+        subject: str,
+        value: float | None,
+        *,
+        watch: float | None = None,
+        alert: float | None = None,
+        lower_is_worse: bool = False,
+        **fields: Any,
+    ) -> Metric:
+        """Chỉ số có trạng thái suy từ hai ngưỡng (:func:`grade`)."""
+        status = grade(value, watch, alert, lower_is_worse=lower_is_worse)
+        return cls(layer, metric, subject, value, status, watch, alert, **fields)
+
+    @classmethod
+    def unknown(
+        cls,
+        layer: str,
+        metric: str,
+        subject: str,
+        reason: str,
+        *,
+        watch: float | None = None,
+        alert: float | None = None,
+        **fields: Any,
+    ) -> Metric:
+        """Chỉ số chưa tính được, kèm lý do."""
+        return cls(layer, metric, subject, None, UNKNOWN, watch, alert, details={"reason": reason}, **fields)
 
 
 def to_records(

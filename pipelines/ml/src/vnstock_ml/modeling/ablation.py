@@ -15,8 +15,6 @@ feature thêm nối vào sau, nên bộ ``v1`` trùng tuyệt đối với mô h
 
 from __future__ import annotations
 
-import logging
-import time
 from collections.abc import Sequence
 from dataclasses import dataclass
 
@@ -26,11 +24,9 @@ import pandas as pd
 from vnstock_ml.config import LgbmConfig
 from vnstock_ml.features.candidates import CAND_PARAMS, CANDIDATES, EVENTS, MARKET
 from vnstock_ml.features.v1 import FEATURES_V1, PARAMS, feature_set_version
-from vnstock_ml.modeling.lgbm import lgbm_forecast
+from vnstock_ml.modeling.lgbm import Variant, VariantRun, run_variants
 from vnstock_ml.modeling.metrics import compare
 from vnstock_ml.modeling.split import Fold
-
-log = logging.getLogger(__name__)
 
 #: Nhóm của 19 feature v1 (log T062 mục 1).
 GROUPS_V1: dict[str, tuple[str, ...]] = {
@@ -40,8 +36,6 @@ GROUPS_V1: dict[str, tuple[str, ...]] = {
     "chieu_gia": ("r1", "ret5", "ret20", "dist_ma20", "abs_pctb"),
     "tran_san": ("hit_up", "hit_dn"),
 }
-#: Nhóm ứng viên thêm nguyên nhóm.
-GROUPS_NEW: dict[str, tuple[str, ...]] = {"thi_truong": MARKET, "su_kien": EVENTS}
 REF = "v1"
 ALPHA = 0.05
 RULE = (
@@ -136,11 +130,17 @@ def decide(s: pd.DataFrame, changes: Sequence[str], horizon: int, alpha: float =
     return t.reset_index()
 
 
-@dataclass
-class AblationRun:
-    preds: pd.DataFrame  # cột = tên bộ, index = dòng panel thuộc cửa sổ chấm của các fold đã chạy
-    folds: pd.DataFrame  # feature_set, fold, best_iter, es_qlike, n_train, seconds
-    seconds: dict[str, float]
+def choose(rule: pd.DataFrame, combined: dict | None) -> str:
+    """Bộ được chọn theo :data:`RULE`.
+
+    Không thay đổi nào được nhận → v1; bộ gộp nếu được nhận; không thì thay đổi đơn có QLIKE validation nhỏ nhất.
+    """
+    ok = rule[rule["accepted"]]
+    if ok.empty:
+        return REF
+    if combined is not None and combined["accepted"]:
+        return "combined"
+    return str(ok.sort_values(["qlike", "feature_set"]).iloc[0]["feature_set"])
 
 
 def run_sets(
@@ -151,29 +151,16 @@ def run_sets(
     seed: int,
     horizon: int,
     floor: float,
-) -> AblationRun:
+) -> VariantRun:
     """LightGBM trên từng bộ, cùng cấu hình/seed/fold. ``folds`` chỉ gồm fold của một vai (val hoặc test)."""
     roles = {fo.role for fo in folds}
     if len(roles) != 1:
         raise ValueError(f"run_sets chạy từng vai một, nhận {sorted(roles)}")
-    sess = panel["sess"].to_numpy()
-    rows = np.zeros(len(panel), bool)
-    for fo in folds:
-        rows |= (sess >= fo.test_start) & (sess <= fo.test_end)
-    idx = np.flatnonzero(rows)
-    preds: dict[str, np.ndarray] = {}
-    infos: list[pd.DataFrame] = []
-    secs: dict[str, float] = {}
     for fs in sets:
         missing = [f for f in fs.features if f not in panel.columns]
         if missing:
             raise KeyError(f"panel thiếu cột {missing} cho bộ {fs.name}: build_panel(candidates=True)")
-        t0 = time.time()
-        res = lgbm_forecast(panel, folds, fs.features, base, seed, horizon, floor)
-        secs[fs.name] = time.time() - t0
-        preds[fs.name] = res.pred[idx]
-        infos.append(res.fold_table().assign(feature_set=fs.name))
-        log.info("%-20s %2d feature: %.0fs", fs.name, len(fs.features), secs[fs.name])
-    fold_tab = pd.concat(infos, ignore_index=True)
-    fold_tab = fold_tab[["feature_set", *[c for c in fold_tab.columns if c != "feature_set"]]]
-    return AblationRun(pd.DataFrame(preds, index=panel.index[idx]), fold_tab, secs)
+    variants = {s.name: Variant(s.features, base) for s in sets}
+    run = run_variants(panel, folds, variants, "feature_set", seed, horizon, floor)
+    first = ["feature_set", *[c for c in run.folds.columns if c != "feature_set"]]
+    return VariantRun(run.preds, run.folds[first], run.seconds)

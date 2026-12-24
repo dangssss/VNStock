@@ -18,15 +18,16 @@ import pytest
 
 from vnstock_common.settings import load_settings
 from vnstock_ml.config import UniverseConfig, load_config
-from vnstock_ml.data import CheckedBars, Snapshot
+from vnstock_ml.data import CheckedBars
 from vnstock_ml.data.quality import clean_bars
-from vnstock_ml.features import FEATURES_V1, add_universe, build_features, build_grid, feature_set_version, job
+from vnstock_ml.features import FEATURES_V1, add_universe, build_features, build_grid, feature_set_version
 from vnstock_ml.features.grid import positions, roll
+from vnstock_ml.features.parity import compare, verdict
+from vnstock_ml.features.selfcheck import synthetic_checked
 from vnstock_ml.features.store import (
     TABLE_COLUMNS,
     FeatureTableError,
     _read_rows,
-    compare,
     frame_from_table,
     from_bars,
     read_table,
@@ -47,10 +48,7 @@ def checked(synth) -> CheckedBars:
     raw = synth.make_raw(1)
     raw = raw[~((raw["symbol"] == "CCC") & (raw["trade_date"] > synth.SESS[-4]))]  # CCC nghỉ 3 phiên cuối
     res = clean_bars(raw, **synth.KW)
-    assert res.report.passed
-    b = res.bars
-    snap = Snapshot.now(DV, "test", len(b), 5, f"{b['trade_date'].min():%Y-%m-%d}", f"{b['trade_date'].max():%Y-%m-%d}")
-    return CheckedBars(b, res.calendar, res.report, snap)
+    return CheckedBars.of(res, DV, "test")
 
 
 def table_rows(checked: CheckedBars, cfg) -> pd.DataFrame:
@@ -251,14 +249,14 @@ def test_compare_bat_nan_lech_cho_va_tap_dong_khac(checked, cfg):
     got.loc[got.index[60], "pk5"] += 1e-8
     res = compare(ref, got, ["cc5", "pk5", "cc20"])
     assert res["cc5"]["nan_mismatch"] == 1 and res["cc20"]["cells_different"] == 0
-    assert job.verdict(res) == ["cc5", "pk5"]
+    assert verdict(res) == ["cc5", "pk5"]
     with pytest.raises(AssertionError, match="tập dòng khác nhau"):
         compare(ref, got.iloc[1:], ["cc5"])
 
 
 def test_nen_gia_cua_self_check_qua_gate_va_du_ca_bien(cfg):
-    """Dữ liệu của ``job self-check`` phải có đủ ca biên thì phép so Spark mới có ý nghĩa."""
-    ck = job.synthetic_checked()
+    """Dữ liệu của ``features.job self-check`` phải có đủ ca biên thì phép so Spark mới có ý nghĩa."""
+    ck = synthetic_checked()
     c = replace(cfg, universe=UniverseConfig(min_value_vnd=1e9, min_traded_ratio=0.9, min_history=60))
     f = from_bars(ck, c, extend=True).frame
     s = f.set_index("symbol")

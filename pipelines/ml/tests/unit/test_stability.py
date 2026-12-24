@@ -7,7 +7,7 @@ import pandas as pd
 import pytest
 
 from vnstock_ml.modeling.metrics import qlike
-from vnstock_ml.modeling.stability import group_table, liquidity_tercile, plot_forest, stress_window, vol_regime
+from vnstock_ml.modeling.stability import group_table, liquidity_tercile, stress_window, vol_regime
 
 pytest.importorskip("arch")
 
@@ -81,7 +81,7 @@ def test_cua_so_stress_chon_khoi_cao_nhat_trong_mien_cho_phep():
 
 
 def test_luat_h8_va_dieu_kien_vung():
-    from vnstock_ml import train
+    from vnstock_ml.evaluation import stability
 
     def tab(skills_kpi, skills_har):
         rows = []
@@ -98,47 +98,26 @@ def test_luat_h8_va_dieu_kien_vung():
     )
     stress_neg = stress_pos.assign(skill=-0.01)
     gate = {"gate_worst_fold_skill_vs_naive": 0.1}
-    h, d = train._h8(tab(good, har_good), stress_pos, gate)
+    h, d = stability._h8(tab(good, har_good), stress_pos, gate)
     assert h.loc[0, "accepted"] and h.loc[0, "solid"] and h.loc[0, "worst_skill_vs_kpi_fold_exchange"] == 0.05
     assert h.loc[0, "worst_group_vs_har"] == "exchange=HNX"
-    assert not train._h8(tab(good, har_good), stress_neg, gate)[0].loc[0, "solid"]  # stress âm → không vững
+    assert not stability._h8(tab(good, har_good), stress_neg, gate)[0].loc[0, "solid"]  # stress âm → không vững
     har_bad = {**har_good, "exchange": {"HOSE": 0.05, "HNX": -0.01}}
-    h2 = train._h8(tab(good, har_bad), stress_pos, gate)[0]
+    h2 = stability._h8(tab(good, har_bad), stress_pos, gate)[0]
     assert h2.loc[0, "accepted"] and not h2.loc[0, "solid"]
     kpi_bad = {**good, "exchange": {"HOSE": 0.2, "HNX": -0.001, "UPCoM": 0.05}}
-    assert not train._h8(tab(kpi_bad, har_good), stress_pos, gate)[0].loc[0, "accepted"]
+    assert not stability._h8(tab(kpi_bad, har_good), stress_pos, gate)[0].loc[0, "accepted"]
     row = d[(d.frame == "test") & (d.ref == "naive_cal") & (d.by == "exchange")].iloc[0]
     assert row["n_groups"] == 3 and row["n_positive"] == 3 and row["worst_group"] == "UPCoM"
 
 
-def test_hinh_forest_ghi_file(tmp_path):
-    rows = pd.DataFrame(
-        [
-            {"ref": r, "section": s, "label": lab, "kind": k, "skill": v, "ci_lo": v - 0.03, "ci_hi": v + 0.03}
-            for r in ("naive_cal", "har")
-            for s, lab, k, v in (
-                ("all", "Cả", "test", 0.2),
-                ("fold", "F1", "test", 0.1),
-                ("stress", "S", "stress", 0.05),
-            )
-        ]
-    )
-    path = tmp_path / "f5.png"
-    plot_forest(rows, path, titles={"naive_cal": "a", "har": "b"}, legend={"test": "t", "stress": "s"})
-    assert path.stat().st_size > 10_000 and path.read_bytes()[:4] == b"\x89PNG"
-    bad = rows.copy()
-    bad.loc[bad.index[-1], "label"] = "khác"
-    with pytest.raises(ValueError, match="cùng danh sách"):
-        plot_forest(bad, tmp_path / "x.png", titles={"naive_cal": "a", "har": "b"}, legend={"test": "t", "stress": "s"})
-
-
 def test_o_khong_ro_san_vao_nhom_chua_ro_khong_bi_bo():
-    from vnstock_ml import train
+    from vnstock_ml.evaluation import stability
 
     f = _cells(n_sess=30).rename(columns={"m": "lgbm"})
     f["ex_code"] = np.where(f["symbol"] < "S10", 0.0, np.where(f["symbol"] < "S20", 1.0, 2.0))
     f.loc[(f["symbol"] == "S25") & (f["sess"] < 5), "ex_code"] = np.nan
     f["fold"] = np.where(f["sess"] < 15, "test0", "test1")
-    g = train._stability_groups(f)
+    g = stability._with_groups(f)
     assert (g["exchange"] == "chưa rõ").sum() == 5 and g["exchange"].notna().all()
     assert set(g["exchange"].unique()) == {"HOSE", "HNX", "UPCoM", "chưa rõ"}

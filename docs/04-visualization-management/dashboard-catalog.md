@@ -16,7 +16,7 @@
 | Danh mục đầu tư | Lãi/lỗ danh mục | `serving_rt` + `app.portfolios` | `/portfolios/*` | 30 s | DA | planned |
 | Sự kiện | Lịch ĐHCĐ, cổ tức, GDKHQ | corp events | `/corp-events` | 1 ngày | DA | planned |
 | Cảnh báo | Cảnh báo đã nhận, luật của tôi | `alerts.fired.v1` | `/alerts`, `/alert-rules` | 10 s | DA | planned |
-| Dự báo *(mới)* | Mã/ngành nào có thể biến động mạnh? | `gold.price_predictions` | `/predictions` | 1 ngày | DA + DS | planned |
+| Dự báo *(mới)* | Mã/ngành nào có thể biến động mạnh? | `gold.price_predictions`, `gold.sector_predictions` | `/predictions` | 1 ngày | DA + DS | planned |
 
 ## Kibana — admin portal (nội bộ)
 

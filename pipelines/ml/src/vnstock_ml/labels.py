@@ -19,8 +19,13 @@ Nhãn **không** nằm trong bảng feature: tính riêng, nối theo (mã, phi�
 
 from __future__ import annotations
 
+import math
+
 import numpy as np
 import pandas as pd
+
+#: σ ngày → %/năm, cùng hệ số với metric ``volatility_20d`` (contracts/metrics/risk.yaml).
+ANNUAL = math.sqrt(252) * 100
 
 
 def forward_sum(grid: pd.DataFrame, col: str | pd.Series, h: int) -> pd.Series:
@@ -38,19 +43,10 @@ def forward_sum(grid: pd.DataFrame, col: str | pd.Series, h: int) -> pd.Series:
 
 
 def make_labels(grid: pd.DataFrame, horizon: int, floor: float) -> pd.DataFrame:
-    """Bảng nhãn (``symbol, sess, trade_date, y, n_traded_fwd``) từ lưới phiên đã sắp theo (symbol, sess)."""
+    """Bảng nhãn (``symbol, sess, trade_date, y``) từ lưới phiên đã sắp theo (symbol, sess)."""
     excluded = (grid["bad_return"] | grid["is_jump"]).astype("float64")
     ss = forward_sum(grid, "r2", horizon)
     bad = forward_sum(grid, excluded, horizon)
-    n_tr = forward_sum(grid, grid["is_traded"].astype("float64"), horizon)
     y = np.sqrt(ss / horizon).clip(lower=floor)
     y = y.where(bad == 0)
-    return pd.DataFrame(
-        {
-            "symbol": grid["symbol"],
-            "sess": grid["sess"],
-            "trade_date": grid["trade_date"],
-            "y": y,
-            "n_traded_fwd": n_tr,
-        }
-    )
+    return pd.DataFrame({"symbol": grid["symbol"], "sess": grid["sess"], "trade_date": grid["trade_date"], "y": y})

@@ -18,18 +18,19 @@ import pytest
 
 from vnstock_common.settings import load_settings
 from vnstock_ml.config import load_config
+from vnstock_ml.data.snapshot import sha256_version
+from vnstock_ml.experiments.spark_gbt import MODELS, run_spark_compare
 from vnstock_ml.features import feature_set_version
 from vnstock_ml.modeling import bench
+from vnstock_ml.modeling.lgbm import to_sigma
 from vnstock_ml.modeling.metrics import qlike
 from vnstock_ml.modeling.spark_gbt import (
     gbt_params,
     importance_by_feature,
     qlike_var,
-    sigma,
     slot_names,
     smear_factor,
 )
-from vnstock_ml.train import SPARK_MODELS, _file_sha256, run_spark_compare
 
 DV = "sha256:" + "b" * 64
 
@@ -63,7 +64,7 @@ def test_smearing_tu_choi_dau_vao_sai():
 def test_qlike_phuong_sai_trung_qlike_cua_metrics_va_chan_duoi():
     y, h = np.array([0.01, 0.02, 0.03]), np.array([0.015, 0.02, 0.025])
     assert np.allclose(qlike_var(y**2, h**2), qlike(y, h), rtol=0, atol=1e-15)
-    assert sigma(np.array([0.0, 1e-8, 4e-4]), 0.001) == pytest.approx([0.001, 0.001, 0.02])
+    assert to_sigma(np.array([0.0, 1e-8, 4e-4]), 0.001) == pytest.approx([0.001, 0.001, 0.02])
 
 
 def test_tham_so_spark_dich_tu_cau_hinh(cfg):
@@ -156,7 +157,7 @@ def _dirs(tmp_path, *, bench_scale: float = 1.0, drop_pred: str | None = None, h
     pd.concat([train_rows, ev[["symbol", "sess", "y"]]]).to_parquet(spark / "panel.parquet", index=False)
     job = {
         "panel": "panel.parquet",
-        "panel_sha256": _file_sha256(spark / "panel.parquet"),
+        "panel_sha256": sha256_version(spark / "panel.parquet"),
         "data_version": DV,
         "feature_set_version": feature_set_version(),
         "folds": FOLDS,
@@ -166,7 +167,7 @@ def _dirs(tmp_path, *, bench_scale: float = 1.0, drop_pred: str | None = None, h
         "label_floor": 0.001,
         "seed": 1,
         "keep_model": "test0",
-        "lgbm": {"max_rounds": 3000, "es_sessions": 5},
+        "lgbm": {"max_rounds": 3000, "es_sessions": 5, "early_stopping_rounds": 100},
         "spark_gbt": {},
     }
     (spark / "job.json").write_text(json.dumps(job), encoding="utf-8")
@@ -202,7 +203,7 @@ def test_so_sanh_cham_cung_o_va_bang_tai_nguyen(cfg, tmp_path):
     base, lgbm, spark = _dirs(tmp_path)
     res = run_spark_compare(cfg, spark, base, lgbm, log_mlflow=False, cells=CELLS)
     tab = res["tables"]["test"][0].set_index("model")
-    assert list(tab.index) == SPARK_MODELS
+    assert list(tab.index) == MODELS
     assert {"skill_qlike_vs_lgbm", "dm_p_vs_lgbm", "skill_qlike_vs_har", "dm_p_vs_har"} <= set(tab.columns)
     assert res["reproduce"]["max_rel_diff"] == 0 and res["reproduce"]["rows"] == 160
     assert res["reproduce"]["qlike_test_bench"] == pytest.approx(res["reproduce"]["qlike_test_t060"])

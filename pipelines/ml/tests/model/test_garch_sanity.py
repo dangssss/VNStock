@@ -12,7 +12,7 @@ import pandas as pd
 import pytest
 
 from vnstock_ml.modeling import baselines as bl
-from vnstock_ml.modeling.garch import fit_forecast, fit_full
+from vnstock_ml.modeling.garch import fit_forecast, garch_model
 from vnstock_ml.modeling.metrics import qlike
 from vnstock_ml.modeling.split import Fold
 
@@ -41,7 +41,7 @@ def simulate_garch(n: int, omega: float, alpha: float, beta: float, gamma: float
 )
 def test_C10_garch_phuc_hoi_tham_so(kind, true):
     r = simulate_garch(4000, true["omega"], true["alpha[1]"], true["beta[1]"], true.get("gamma[1]", 0.0), seed=11)
-    res = fit_full(pd.Series(r), kind)
+    res = garch_model(pd.Series(r) * 100.0, kind).fit(disp="off", show_warning=False)
     for name, value in true.items():
         lo = res.params[name] - 1.96 * res.std_err[name]
         hi = res.params[name] + 1.96 * res.std_err[name]

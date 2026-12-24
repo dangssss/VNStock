@@ -20,6 +20,8 @@ from dataclasses import asdict, dataclass
 from datetime import UTC, datetime
 from pathlib import Path
 
+import pandas as pd
+
 _CHUNK = 1 << 20
 
 
@@ -50,10 +52,11 @@ class Snapshot:
     checked_at: str
 
     @classmethod
-    def now(cls, data_version: str, source: str, rows: int, symbols: int, first_date: str, last_date: str) -> Snapshot:
-        return cls(
-            data_version, source, rows, symbols, first_date, last_date, datetime.now(UTC).isoformat(timespec="seconds")
-        )
+    def of(cls, bars: pd.DataFrame, data_version: str, source: str) -> Snapshot:
+        """Snapshot của một bản nến (cột ``symbol``, ``trade_date``), đóng dấu giờ hiện tại."""
+        first, last = (f"{d:%Y-%m-%d}" for d in (bars["trade_date"].min(), bars["trade_date"].max()))
+        now = datetime.now(UTC).isoformat(timespec="seconds")
+        return cls(data_version, source, len(bars), int(bars["symbol"].nunique()), first, last, now)
 
 
 def save_last_good(path: Path, snap: Snapshot) -> None:

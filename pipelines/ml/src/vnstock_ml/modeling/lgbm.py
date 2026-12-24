@@ -19,7 +19,9 @@
 
 from __future__ import annotations
 
+import logging
 import time
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 
 import numpy as np
@@ -27,7 +29,9 @@ import pandas as pd
 
 from vnstock_ml.config import LgbmConfig
 from vnstock_ml.features.v1 import CATEGORICAL
-from vnstock_ml.modeling.split import Fold
+from vnstock_ml.modeling.split import Fold, in_folds
+
+log = logging.getLogger(__name__)
 
 
 @dataclass(frozen=True)
@@ -76,6 +80,11 @@ def lgbm_params(lc: LgbmConfig, seed: int) -> dict:
     }
 
 
+def params_text(lc: LgbmConfig, seed: int) -> dict[str, str]:
+    """:func:`lgbm_params` dạng chuỗi: ghi vào meta, params của MLflow, và so với lần chạy trước."""
+    return {k: str(v) for k, v in lgbm_params(lc, seed).items()}
+
+
 def inner_split(fold: Fold, es_sessions: int, horizon: int) -> tuple[int, int]:
     """(phiên cuối phần fit, phiên đầu đoạn early stopping) trong cửa sổ train của ``fold``.
 
@@ -95,7 +104,8 @@ def _dataset(lgb, frame: pd.DataFrame, idx: np.ndarray, features: tuple[str, ...
     return lgb.Dataset(x, label=y2, categorical_feature=cat, reference=reference, free_raw_data=True)
 
 
-def _sigma(var: np.ndarray, floor: float) -> np.ndarray:
+def to_sigma(var: np.ndarray, floor: float) -> np.ndarray:
+    """σ̂ từ phương sai dự báo, chặn dưới ở ``floor`` như nhãn."""
     return np.sqrt(np.clip(var, floor**2, None))
 
 
@@ -148,7 +158,7 @@ def lgbm_forecast(
             n_train = len(all_idx)
         test_idx = np.flatnonzero((sess >= fold.test_start) & (sess <= fold.test_end))
         var = booster.predict(panel.iloc[test_idx][list(features)], num_iteration=best)
-        out[test_idx] = _sigma(var, floor)
+        out[test_idx] = to_sigma(var, floor)
         if fold.name in keep_boosters:
             boosters[fold.name] = booster
         infos.append(
@@ -167,3 +177,50 @@ def lgbm_forecast(
             )
         )
     return LgbmResult(out, infos, tuple(features), boosters)
+
+
+@dataclass(frozen=True)
+class Variant:
+    """Một phương án LightGBM: bộ feature + cấu hình cây."""
+
+    features: tuple[str, ...]
+    config: LgbmConfig
+
+
+@dataclass
+class VariantRun:
+    preds: pd.DataFrame  # cột = tên phương án, index = dòng panel thuộc cửa sổ chấm của các fold đã chạy
+    folds: pd.DataFrame  # một dòng mỗi (phương án, fold): số cây, QLIKE đoạn early stopping, số dòng, thời gian
+    seconds: dict[str, float]  # thời gian fit + dự báo của mỗi phương án
+
+    def join(self, other: VariantRun) -> VariantRun:
+        return VariantRun(
+            self.preds.join(other.preds),
+            pd.concat([self.folds, other.folds], ignore_index=True),
+            self.seconds | other.seconds,
+        )
+
+
+def run_variants(
+    panel: pd.DataFrame,
+    folds: Sequence[Fold],
+    variants: Mapping[str, Variant],
+    key: str,
+    seed: int,
+    horizon: int,
+    floor: float,
+) -> VariantRun:
+    """:func:`lgbm_forecast` cho từng phương án, cùng fold, seed và ô chấm.
+
+    ``key``: tên cột ghi tên phương án trong ``VariantRun.folds``.
+    """
+    idx = np.flatnonzero(in_folds(panel["sess"], folds))
+    preds, infos, seconds = {}, [], {}
+    for name, v in variants.items():
+        t0 = time.time()
+        r = lgbm_forecast(panel, list(folds), v.features, v.config, seed, horizon, floor)
+        preds[name], seconds[name] = r.pred[idx], time.time() - t0
+        infos.append(r.fold_table().assign(**{key: name}))
+        trees = [x.best_iter for x in r.folds]
+        log.info("%s: %d feature, %.0fs, số cây %s", name, len(v.features), seconds[name], trees)
+    return VariantRun(pd.DataFrame(preds, index=panel.index[idx]), pd.concat(infos, ignore_index=True), seconds)

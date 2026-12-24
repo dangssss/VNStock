@@ -65,7 +65,7 @@ def make_raw(seed: int, cut: int | None = None, tail_seed: int | None = None) ->
 
 def make_grid(raw: pd.DataFrame) -> pd.DataFrame:
     res = clean_bars(raw, **KW)
-    assert res.report.passed, res.report.to_frame()
+    assert res.report.passed, res.report.failed()
     return add_universe(build_grid(res.bars, res.calendar), **UNIVERSE)
 
 

@@ -7,13 +7,10 @@ Hai việc cần lịch:
 2. **Độ tươi**: so phiên cuối của dữ liệu với phiên *đáng lẽ phải có* theo lịch, không so với ngày lớn nhất trong dữ
    liệu (code cũ so với ngày lớn nhất, nên khi job batch 15:30 lỗi thì vẫn chấm trên dữ liệu cũ mà ghi là hôm nay).
 
-Nguồn lịch, theo thứ tự ưu tiên:
-
-- :meth:`TradingCalendar.from_market_calendar` — ngày làm việc của DNSE (``/market/working-dates``) qua
-  :mod:`vnstock_common.market_calendar`, dùng khi chạy trong stack;
-- :meth:`TradingCalendar.from_bars` — suy từ chính dữ liệu (máy DS, không gọi DNSE): một ngày là phiên nếu số mã có nến
-  ≥ ``min_coverage`` × trung vị 21 ngày quanh nó. EDA notebook 01 dùng đúng luật này với ngưỡng 0,5: loại ngày đầu của
-  bộ dữ liệu (chỉ vài mã) mà không loại ngày thật nào.
+Lịch suy từ chính dữ liệu (:meth:`TradingCalendar.from_bars`), không gọi API ngày làm việc của DNSE: một ngày là phiên
+nếu số mã có nến ≥ ``min_coverage`` × trung vị 21 ngày quanh nó. EDA notebook 01 dùng đúng luật này với ngưỡng 0,5: loại
+ngày đầu của bộ dữ liệu (chỉ vài mã) mà không loại ngày thật nào. Khung đọc từ ``gold.ml_features`` lấy lịch là các ngày
+có trong bảng.
 
 Ngoài khoảng ngày của lịch, phiên được đoán là thứ Hai–thứ Sáu — giống
 :func:`vnstock_common.market_calendar.is_trading_day`.
@@ -83,17 +80,6 @@ class TradingCalendar:
             n += self.is_session(d)
             d += timedelta(days=1)
         return n
-
-    @classmethod
-    def from_market_calendar(cls) -> TradingCalendar:
-        """Ngày làm việc của DNSE (cần đã ``set_fetcher``).
-
-        Không lấy được thì báo lỗi, không lặng lẽ dùng thứ Hai–Sáu.
-        """
-        dates = market_calendar.working_dates()
-        if not dates:
-            raise RuntimeError("không lấy được ngày làm việc DNSE (chưa set_fetcher hoặc API lỗi)")
-        return cls(sorted(dates), source="dnse_working_dates")
 
     @classmethod
     def from_bars(cls, bars: pd.DataFrame, min_coverage: float) -> tuple[TradingCalendar, pd.Series]:

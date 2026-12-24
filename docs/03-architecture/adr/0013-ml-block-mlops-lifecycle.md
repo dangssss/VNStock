@@ -149,6 +149,9 @@ trước) → ghi `gold.price_predictions`. **Fallback:** không nạp được 
 `sigma_1d` (σ ngày dự báo, cho cảnh báo), `baseline_score` (`vol_20` hiện tại, để người xem so) và `score_rank`
 (percentile trong ngày, cho trang Dự báo).
 
+Bổ sung 24/12/2026: cùng lần chạy ghi thêm `gold.sector_predictions` 1.0.0 cho câu Q3 về ngành. `score` của ngành là trung
+bình đều bản phát hành của các mã, chỉ cho ngành có từ 5 mã. Lý do và số đo: log 2026-12-24-ml-sector-forecast.
+
 **8. Prediction log & lineage.** `gold.price_predictions` thêm (MINOR) `feature_date`, `feature_set_version`,
 `run_id`, `model_alias`. Chuỗi truy vết: dự báo → model version → MLflow run → `data_version` + `feature_set_version` →
 git commit → PR duyệt. API mặc định chỉ trả bản `champion`.
@@ -180,6 +183,10 @@ cần online feature store: Mongo đóng vai kho phục vụ, contract đóng va
 `governance/` (policy, model_card) · `tracking/` (MLflow, registry) · `serving/` (scoring, records, sinks, fallback) ·
 `monitoring/` (psi, live_eval). Entrypoint giữ `vnstock_ml.train`, `vnstock_ml.predict`; thêm `vnstock_ml.features`,
 `vnstock_ml.monitor`. Test: `tests/unit`, `tests/data_quality`, `tests/model` — chạy trong CI hiện có.
+
+Bổ sung 23/12/2026: `train` chỉ còn bảng các bước. Code từng bước nằm ở `training/` (luồng chạy thật), `evaluation/` (kiểm
+định, báo cáo mà cổng duyệt đọc lại) và `experiments/` (thí nghiệm chạy một lần để ra quyết định). Luật phụ thuộc giữa
+các gói có test. Bản đồ gói: `pipelines/ml/README.md`; lý do và phép so cũ–mới: log 2026-12-23-ml-code-cleanup.
 
 ## Phương án đã cân nhắc
 

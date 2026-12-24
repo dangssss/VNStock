@@ -22,17 +22,6 @@ from vnstock_ml.tracking.conventions import ALL_FOLDS, validate_tags
 
 PASS, FAIL, NA = "đạt", "trượt", "không áp dụng"
 
-#: Báo cáo kiểm định bắt buộc (G2): tên → task tạo ra nó. Notebook §19 đòi kiểm thống kê, hiệu chuẩn, độ ổn định qua
-#: thời gian và giải thích mô hình; T066 là câu hỏi nghiệp vụ Q3.
-REQUIRED_REPORTS: dict[str, str] = {
-    "inference_val": "T063",
-    "inference_test": "T063",
-    "stability": "T064",
-    "calibration": "T065",
-    "ranking": "T066",
-    "importance": "T067",
-}
-
 
 @dataclass(frozen=True)
 class RegistryState:
@@ -64,6 +53,8 @@ class GateInput:
     owner: str
     data_version: str
     feature_set_version: str
+    #: Báo cáo bắt buộc của G2 (tên → task tạo ra nó), khai ở lớp gom bằng chứng của từng mô hình.
+    required_reports: Mapping[str, str]
     reports: Mapping[str, ReportRef | None]
     run_id: str | None
     git_commit: str | None
@@ -77,8 +68,6 @@ class GateInput:
     first_champion: bool = False
     #: ``data_version`` của snapshot đang qua DQ gate; khác lineage của ứng viên = dữ liệu đã đổi sau khi train.
     snapshot_data_version: str | None = None
-    #: Báo cáo bắt buộc của G2 (tên → task); mặc định của LightGBM, HAR-log có bộ riêng (log T072 mục 1.4).
-    required_reports: Mapping[str, str] = field(default_factory=lambda: dict(REQUIRED_REPORTS))
 
 
 @dataclass(frozen=True)
@@ -152,6 +141,20 @@ def _tasks(tasks: list[str]) -> str:
     return ", ".join(f"T{n:03d}" for n in nums)
 
 
+def _report_problem(inp: GateInput, name: str) -> str | None:
+    """Vì sao báo cáo ``name`` chưa dùng làm bằng chứng được; ``None`` = đạt."""
+    r = inp.reports.get(name)
+    if r is None or not r.files_ok:
+        return "thiếu file"
+    if not r.run_id:
+        return "không thấy run MLflow"
+    if (r.data_version, r.feature_set_version) != (inp.data_version, inp.feature_set_version):
+        return f"lineage khác ({r.data_version}, {r.feature_set_version})"
+    if r.mismatched:
+        return f"file khác bảng của run {r.run_id}: " + ", ".join(r.mismatched)
+    return None
+
+
 def _g2(inp: GateInput) -> Check:
     req = inp.required_reports
     rule = f"Đủ báo cáo kiểm định {_tasks(list(req.values()))}, cùng data_version và feature_set_version, file khớp run"
@@ -161,27 +164,10 @@ def _g2(inp: GateInput) -> Check:
         problems.append(f"snapshot hiện tại {snap} khác data_version của ứng viên")
     if not req:
         problems.append("không khai báo báo cáo bắt buộc nào")
-    for name, task in req.items():
-        r = inp.reports.get(name)
-        if r is None or not r.files_ok:
-            problems.append(f"{name} ({task}): thiếu file")
-        elif not r.run_id:
-            problems.append(f"{name} ({task}): không thấy run MLflow")
-        elif (r.data_version, r.feature_set_version) != (inp.data_version, inp.feature_set_version):
-            problems.append(f"{name} ({task}): lineage khác ({r.data_version}, {r.feature_set_version})")
-        elif r.mismatched:
-            problems.append(f"{name} ({task}): file khác bảng của run {r.run_id}: " + ", ".join(r.mismatched))
-    n_ok = sum(
-        1
-        for name in req
-        if (r := inp.reports.get(name)) is not None
-        and r.files_ok
-        and r.run_id
-        and (r.data_version, r.feature_set_version) == (inp.data_version, inp.feature_set_version)
-        and not r.mismatched
-    )
+    bad = {name: problem for name in req if (problem := _report_problem(inp, name))}
+    problems += [f"{name} ({req[name]}): {problem}" for name, problem in bad.items()]
     detail = "; ".join(problems) or "đủ, cùng lineage"
-    return Check("G2", rule, _status(not problems), f"{n_ok}/{len(req)}", "đủ cả", detail)
+    return Check("G2", rule, _status(not problems), f"{len(req) - len(bad)}/{len(req)}", "đủ cả", detail)
 
 
 def _g3(inp: GateInput) -> Check:

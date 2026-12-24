@@ -15,8 +15,9 @@ LIN = Lineage("sha256:" + "a" * 64, "v1-01f8bd04", "b" * 40)
 
 
 @pytest.fixture
-def mlflow_tmp(tmp_path):
+def mlflow_tmp(tmp_path, monkeypatch):
     mlflow = pytest.importorskip("mlflow")
+    monkeypatch.chdir(tmp_path)  # experiment do code tự tạo để artifact ở ./mlruns của thư mục hiện hành
     mlflow.set_tracking_uri(f"sqlite:///{(tmp_path / 'mlflow.db').as_posix()}")
     mlflow.create_experiment("t054", artifact_location=(tmp_path / "art").as_uri())
     yield mlflow

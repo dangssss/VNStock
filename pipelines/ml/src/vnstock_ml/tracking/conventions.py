@@ -22,8 +22,6 @@ import subprocess
 from collections.abc import Mapping
 from pathlib import Path
 
-from vnstock_common.settings import load_settings
-
 #: Tag phải có trên MỌI run (cha và con).
 REQUIRED_TAGS: tuple[str, ...] = ("data_version", "feature_set_version", "git_commit", "fold")
 #: Giá trị ``fold`` của run cha (gộp mọi fold).
@@ -38,18 +36,6 @@ _FEATURE_SET = re.compile(r"^v\d+(-[0-9a-f]{8})?$")
 # git_commit: SHA đầy đủ; thêm "-dirty" khi cây làm việc có thay đổi chưa commit (run đó không tái lập được).
 _GIT_COMMIT = re.compile(r"^[0-9a-f]{40}(-dirty)?$")
 _MODEL = re.compile(r"^[a-z][a-z0-9_]*$")
-
-
-def experiment_name(settings: Mapping | None = None) -> str:
-    """Tên experiment, lấy từ ``ml.experiment`` trong configs/env (mặc định ``vnstock-volatility``)."""
-    settings = load_settings() if settings is None else settings
-    return str(settings["ml"]["experiment"])
-
-
-def registered_model_name(settings: Mapping | None = None) -> str:
-    """Tên model trong Model Registry, lấy từ ``ml.registry.volatility_model``."""
-    settings = load_settings() if settings is None else settings
-    return str(settings["ml"]["registry"]["volatility_model"])
 
 
 def run_name(model: str, feature_set_version: str, fold: int | str = ALL_FOLDS) -> str:
@@ -76,7 +62,7 @@ def validate_tags(tags: Mapping[str, str], folds: int) -> None:
         raise ValueError("Run MLflow không hợp lệ: " + "; ".join(problems))
 
 
-def git_commit(repo: Path | None = None) -> str:
+def git_commit() -> str:
     """SHA của code đang chạy.
 
     Trong container không có git: lấy biến ``GIT_COMMIT`` ghi sẵn trong image lúc build (Makefile tính rồi truyền qua
@@ -91,7 +77,7 @@ def git_commit(repo: Path | None = None) -> str:
             "không có git và không có biến GIT_COMMIT: không ghi được git_commit. "
             "Trong container: build lại image qua Makefile (make build S=ml-train) để image mang GIT_COMMIT"
         )
-    cwd = repo or Path(__file__).resolve().parent
+    cwd = Path(__file__).resolve().parent
 
     def run(*args: str) -> subprocess.CompletedProcess[str]:
         return subprocess.run([exe, *args], cwd=cwd, capture_output=True, text=True, check=False)  # noqa: S603

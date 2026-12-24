@@ -37,6 +37,10 @@ import pandas as pd
 
 from vnstock_ml.modeling.split import rolling_window
 
+#: Cột dự báo của các mốc, theo thứ tự trong mọi bảng kết quả (``har_lvl``: HAR mức, chỉ để so).
+BASES: tuple[str, ...] = ("naive", "naive_cal", "ewma", "ewma_cal", "har", "har_lvl")
+#: Mốc của KPI (skill QLIKE ≥ 10 %): naive hiệu chỉnh, cùng cách EDA chấm khi đặt ngưỡng (log 11/12/2026).
+KPI_BASE = "naive_cal"
 HAR_REGRESSORS: tuple[str, ...] = ("cc5", "cc20", "cc60")
 _K = len(HAR_REGRESSORS) + 1  # + hệ số chặn
 _IU = np.triu_indices(_K)
@@ -194,7 +198,8 @@ def fit_har(
     return beta, c, ok
 
 
-def _predict(x: np.ndarray, beta: np.ndarray, c: np.ndarray, form: str, floor: float) -> np.ndarray:
+def har_predict(x: np.ndarray, beta: np.ndarray, c: np.ndarray, form: str, floor: float) -> np.ndarray:
+    """σ̂ từ ma trận ``x`` (:func:`har_design`), hệ số và hằng số smearing của từng dòng."""
     lin = np.einsum("nk,nk->n", _with_const(x), beta)
     if form == "log":
         return np.sqrt(c) * np.exp(lin)
@@ -251,13 +256,13 @@ def har_forecast(
             continue
         coef_rows.append({"sess": t, "n": b - a, "c": cp[0], **{f"b{i}": bp[0, i] for i in range(_K)}})
         xt = x_all[rows_t]
-        pred = _predict(xt, np.repeat(bp, len(rows_t), 0), np.repeat(cp, len(rows_t)), spec.form, floor)
+        pred = har_predict(xt, np.repeat(bp, len(rows_t), 0), np.repeat(cp, len(rows_t)), spec.form, floor)
         if not spec.pooled:
             bs, cs, oks = fit_har(xw, zw, codes_all[w_idx], n_sym, wls=spec.wls, form=spec.form, min_obs=min_obs)
             ct = codes_all[rows_t]
             has = oks[ct]
             if has.any():
-                pred[has] = _predict(xt[has], bs[ct[has]], cs[ct[has]], spec.form, floor)
+                pred[has] = har_predict(xt[has], bs[ct[has]], cs[ct[has]], spec.form, floor)
             n_fallback += int((~has).sum())
         n_eval += len(rows_t)
         out[rows_t] = pred

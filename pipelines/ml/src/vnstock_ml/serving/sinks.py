@@ -7,7 +7,10 @@ nên API sẽ trả cả fallback lẫn champion cho cùng ngày. Thay theo ngà
 - **Delta** (lake): ``write_deltalake(mode="overwrite", predicate=...)`` của delta-rs, một commit. Đường dẫn, schema
   Arrow và cách đổi kiểu lấy từ ``vnstock_batch`` (cùng cách ``hdfs_sink`` ghi bronze).
 - **Mongo** (serving): ``vnstock_batch.serving.mongo_upsert`` rồi mới xoá dòng cũ cùng ngày → không có lúc ngày rỗng.
-- **Parquet** (dev): một file mỗi ngày, cùng schema Arrow với bảng Delta; ghi file tạm rồi đổi tên.
+- **Parquet** (dev): một file mỗi bảng mỗi ngày, cùng schema Arrow với bảng Delta; ghi file tạm rồi đổi tên.
+
+Danh sách bản ghi rỗng thì ngày đó cũng thành rỗng: bảng theo ngành dùng cách này khi không gộp được, để không còn dòng
+của lần chạy trước.
 """
 
 from __future__ import annotations
@@ -33,12 +36,12 @@ def to_table(dataset: Contract, records: Sequence[Mapping[str, Any]]) -> pa.Tabl
     return pa.Table.from_pydict(to_columns(dataset, records, extra=False), schema=arrow_schema(dataset, extra=False))
 
 
-def parquet_path(root: Path, prediction_date: str) -> Path:
-    return root / f"prediction_date={prediction_date}" / "predictions.parquet"
+def parquet_path(root: Path, prediction_date: str, name: str = "predictions") -> Path:
+    return root / f"prediction_date={prediction_date}" / f"{name}.parquet"
 
 
-def write_parquet(dataset: Contract, records: Sequence[Mapping[str, Any]], root: Path, prediction_date: str) -> Path:
-    return write_parquet_file(dataset, records, parquet_path(root, prediction_date))
+def manifest_path(root: Path, prediction_date: str) -> Path:
+    return parquet_path(root, prediction_date).with_name("manifest.json")
 
 
 def write_parquet_file(dataset: Contract, records: Sequence[Mapping[str, Any]], path: Path) -> Path:

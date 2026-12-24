@@ -104,7 +104,7 @@ def test_pyfunc_cham_lai_dung_so(panel):
 
 def test_stage_lgbm_chan_du_bao_moc_lech_du_lieu(tmp_path):
     from vnstock_ml.features import feature_set_version
-    from vnstock_ml.train import load_baseline_predictions
+    from vnstock_ml.training.predictions import load_baseline_predictions
 
     pd.DataFrame({"symbol": ["A"], "sess": [1]}).to_parquet(tmp_path / "predictions.parquet")
     meta = {"data_version": "sha256:" + "a" * 64, "feature_set_version": feature_set_version(), "har_spec": "x"}

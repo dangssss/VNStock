@@ -75,8 +75,3 @@ def psi(reference: pd.Series | np.ndarray, current: pd.Series | np.ndarray, bins
         {"bin": b, "ref": round(float(x), 6), "cur": round(float(y), 6)} for b, x, y in zip(labels, e, a, strict=True)
     ]
     return PsiResult(_psi(e, a), kind, n_ref, n_cur, out)
-
-
-def expected_noise(n_ref: int, n_cur: int, bins: int = BINS) -> float:
-    """PSI kỳ vọng khi hai mẫu cùng phân phối: ≈ (k − 1)(1/n_ref + 1/n_cur) (xấp xỉ χ², vì PSI ≈ χ²/n khi lệch nhỏ)."""
-    return (bins - 1) * (1 / n_ref + 1 / n_cur)

@@ -1,0 +1,30 @@
+apiVersion: vnstock/v1
+kind: QualityRuleSet
+metadata:
+  name: gold_sector_predictions
+  version: 1.0.0
+  owner: data-science
+  consumers: [data-engineering, data-analysis]
+  status: draft
+  description: >-
+    Kiểm dự báo theo ngành trước khi ghi. Số mã tối thiểu có bằng chứng ở log 2026-12-24-ml-sector-forecast mục 1.3; code
+    đọc ngưỡng từ đây.
+spec:
+  dataset: gold.sector_predictions
+  run_on: write
+  on_failure: block
+  checks:
+    - {name: pk_unique, type: unique, columns: [sector, prediction_date], severity: error}
+    - {name: keys_present, type: not_null,
+       columns: [sector, prediction_date, horizon_days, target, score, n_symbols, model_name, model_version, model_alias,
+                 feature_date, created_at], severity: error}
+    - {name: score_domain, type: range, columns: [score], params: {min: 1.58, max: 400}, severity: error,
+       description: "Như score của gold.price_predictions: trung bình không ra khỏi miền của từng mã"}
+    - {name: enough_members, type: range, columns: [n_symbols], params: {min: 5}, severity: error,
+       description: "QLIKE của dự báo ngành giảm khoảng một phần ba khi từ 3–4 mã lên 5–9 mã"}
+    - {name: alias_known, type: accepted_values, columns: [model_alias], params: {values: [champion, fallback]}, severity: error}
+    - name: point_in_time
+      type: expression
+      columns: [feature_date, prediction_date]
+      params: {expr: "feature_date <= prediction_date"}
+      severity: error

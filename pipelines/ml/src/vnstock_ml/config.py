@@ -8,26 +8,26 @@ không đọc YAML trực tiếp, nên:
 - sai cấu hình (vd. ``folds: 0``) bị chặn ngay lúc khởi động, không đợi tới giữa lần train;
 - ``MLConfig.as_params()`` đưa nguyên cấu hình vào MLflow, nên run nào cũng biết mình chạy với tham số gì.
 
-Seed tập trung ở ``ml.seed``: mọi chỗ cần ngẫu nhiên gọi :func:`rng` thay vì tự đặt seed.
+Seed tập trung ở ``ml.seed``: LightGBM, xáo nhãn, bootstrap và hoán vị đều lấy seed từ đó.
 """
 
 from __future__ import annotations
 
 import math
+import types
 from collections.abc import Mapping
 from dataclasses import asdict, dataclass, fields, is_dataclass
 from pathlib import Path
-from typing import Any
-
-import numpy as np
+from typing import Any, get_args, get_origin, get_type_hints
 
 from vnstock_common.settings import load_settings, repo_root
-from vnstock_ml.modeling.split import SESSIONS_PER_YEAR
 
 SOURCES = ("delta", "parquet", "dnse_crawl")
 FEATURE_SOURCES = ("table", "compute")
 SINKS = ("delta", "mongo", "parquet")
 MONITOR_SINKS = ("delta", "parquet")
+#: Số phiên một năm (đo trên lịch 2013–2025: 247–252, trung bình 249,6).
+SESSIONS_PER_YEAR = 250
 
 
 @dataclass(frozen=True)
@@ -70,6 +70,11 @@ class TrainingConfig:
     val_folds: int
     fold_days: int
     har_windows: tuple[int, ...]
+
+    @property
+    def train_sessions(self) -> int:
+        """Độ dài cửa sổ train tính theo phiên."""
+        return self.years * SESSIONS_PER_YEAR
 
 
 @dataclass(frozen=True)
@@ -152,6 +157,7 @@ class PredictionConfig:
     ref_sessions: int
     max_median_shift: float
     min_coverage: float
+    sector_map: Path | None  # None = silver.sector_map trên lake; dev: bản export Parquet
     out_dir: Path
     sinks: tuple[str, ...]
 
@@ -190,11 +196,6 @@ class MLConfig:
     #: Số ngày tối thiểu một ``@challenger`` được chấm bóng trước khi train tuần thay nó (T083).
     challenger_hold_days: int
 
-    @property
-    def gap_days(self) -> int:
-        """Khoảng trống giữa train và test của walk-forward = horizon (nhãn nhìn trước ``H`` phiên, ADR-0013 mục 4)."""
-        return self.horizon_days
-
     def as_params(self) -> dict[str, str]:
         """Cấu hình phẳng ``training.folds`` → ``"6"`` để log vào MLflow (params chỉ nhận chuỗi)."""
         out: dict[str, str] = {}
@@ -212,17 +213,59 @@ class MLConfig:
         return out
 
 
-def _resolve(path: str, root: Path) -> Path:
-    p = Path(path)
-    return p if p.is_absolute() else root / p
+# --- đọc: kiểu khai trong dataclass quyết định cách đổi giá trị ------------------------------------------------------
 
 
-def _fraction(text: str) -> bool:
-    """``True`` nếu ``text`` là số trong (0; 1] — dạng tỉ lệ của ``featureSubsetStrategy`` trong Spark."""
-    try:
-        return 0 < float(text) <= 1
-    except ValueError:
-        return False
+def _bool(v: Any) -> bool:
+    """YAML cho bool thật; biến môi trường cho chuỗi ("true"/"false") — không dùng bool("false") = True."""
+    s = str(v).strip().lower()
+    if s not in {"true", "false", "1", "0"}:
+        raise ValueError(f"Cấu hình ml không hợp lệ: cần true/false, đang là {v!r}")
+    return s in {"true", "1"}
+
+
+def _path(v: Any) -> Path:
+    """Đường dẫn tương đối tính từ gốc repo."""
+    p = Path(v)
+    return p if p.is_absolute() else repo_root() / p
+
+
+_CONVERT = {bool: _bool, Path: _path, str: lambda v: str(v).strip()}
+
+
+def _convert(value: Any, kind: Any) -> Any:
+    if is_dataclass(kind):
+        return _section(kind, value)
+    if get_origin(kind) is types.UnionType:  # X | None: khoá để trống trong YAML
+        return _convert(value, get_args(kind)[0]) if value else None
+    if get_origin(kind) is tuple:  # tuple[X, ...]
+        return tuple(_convert(v, get_args(kind)[0]) for v in value)
+    return _CONVERT.get(kind, kind)(value)
+
+
+def _section(cls: type, raw: Mapping[str, Any]) -> Any:
+    """Một mục YAML → dataclass ``cls`` cùng tên khoá."""
+    return cls(**{name: _convert(raw[name], kind) for name, kind in get_type_hints(cls).items()})
+
+
+def load_config(settings: Mapping | None = None) -> MLConfig:
+    """Đọc và kiểm mục ``ml:``. ``settings`` mặc định là :func:`load_settings` của môi trường hiện tại."""
+    ml = (load_settings() if settings is None else settings)["ml"]
+    registry = ml["registry"]
+    renamed = {  # khoá YAML khác tên trường của MLConfig
+        "registered_model": registry["volatility_model"],
+        "strict_promote": registry["strict_promote"],
+        "challenger_hold_days": registry["challenger_hold_days"],
+        "horizon_days": ml["prediction"]["horizon_days"],
+        "label_floor": ml["label"]["floor"],
+    }
+    cfg = _section(MLConfig, {**ml, **renamed})
+    for check in _CHECKS:
+        check(cfg)
+    return cfg
+
+
+# --- kiểm giá trị, mỗi mục một hàm -----------------------------------------------------------------------------------
 
 
 def _check(cond: bool, msg: str) -> None:
@@ -230,146 +273,35 @@ def _check(cond: bool, msg: str) -> None:
         raise ValueError(f"Cấu hình ml không hợp lệ: {msg}")
 
 
-def load_config(settings: Mapping | None = None, root: Path | None = None) -> MLConfig:
-    """Đọc và kiểm mục ``ml:``. ``settings`` mặc định là :func:`load_settings` của môi trường hiện tại."""
-    settings = load_settings() if settings is None else settings
-    root = repo_root() if root is None else root
-    ml = settings["ml"]
-    d, q, u, t, g, gt = ml["data"], ml["dq"], ml["universe"], ml["training"], ml["lgbm"], ml["lgbm_tuning"]
-    gv = ml["governance"]
-    mo = gv["monitoring"]
-    sg = ml["spark_gbt"]
-    pr = ml["prediction"]
-    mn = ml["monitor"]
-    fe = ml["features"]
-    cfg = MLConfig(
-        tracking_uri=str(ml["tracking_uri"]),
-        experiment=str(ml["experiment"]),
-        registered_model=str(ml["registry"]["volatility_model"]),
-        seed=int(ml["seed"]),
-        horizon_days=int(ml["prediction"]["horizon_days"]),
-        label_floor=float(ml["label"]["floor"]),
-        data=DataConfig(
-            source=str(d["source"]),
-            path=_resolve(d["path"], root),
-            exchange_history=_resolve(d["exchange_history"], root),
-            last_good=_resolve(d["last_good"], root),
-        ),
-        features=FeaturesConfig(
-            source=str(fe["source"]),
-            path=_resolve(fe["path"], root) if fe.get("path") else None,
-            master=str(fe["master"]),
-            driver_memory=str(fe["driver_memory"]),
-        ),
-        dq=DQConfig(
-            price_tol=float(q["price_tol"]),
-            tick_vnd=int(q["tick_vnd"]),
-            min_coverage=float(q["min_coverage"]),
-            max_stale_sessions=int(q["max_stale_sessions"]),
-        ),
-        universe=UniverseConfig(
-            min_value_vnd=int(u["min_value_vnd"]),
-            min_traded_ratio=float(u["min_traded_ratio"]),
-            min_history=int(u["min_history"]),
-        ),
-        training=TrainingConfig(
-            years=int(t["years"]),
-            folds=int(t["folds"]),
-            val_folds=int(t["val_folds"]),
-            fold_days=int(t["fold_days"]),
-            har_windows=tuple(int(w) for w in t["har_windows"]),
-        ),
-        lgbm=LgbmConfig(
-            learning_rate=float(g["learning_rate"]),
-            num_leaves=int(g["num_leaves"]),
-            min_data_in_leaf=int(g["min_data_in_leaf"]),
-            feature_fraction=float(g["feature_fraction"]),
-            bagging_fraction=float(g["bagging_fraction"]),
-            bagging_freq=int(g["bagging_freq"]),
-            lambda_l2=float(g["lambda_l2"]),
-            max_rounds=int(g["max_rounds"]),
-            early_stopping_rounds=int(g["early_stopping_rounds"]),
-            es_sessions=int(g["es_sessions"]),
-            refit_full=_bool(g["refit_full"]),
-            num_threads=int(g["num_threads"]),
-        ),
-        lgbm_tuning=LgbmTuningConfig(
-            n_configs=int(gt["n_configs"]),
-            num_leaves=tuple(int(v) for v in gt["num_leaves"]),
-            min_data_in_leaf=tuple(int(v) for v in gt["min_data_in_leaf"]),
-            learning_rate=tuple(float(v) for v in gt["learning_rate"]),
-            feature_fraction=tuple(float(v) for v in gt["feature_fraction"]),
-        ),
-        spark_gbt=SparkGbtConfig(
-            max_depth=int(sg["max_depth"]),
-            step_size=float(sg["step_size"]),
-            max_iter=int(sg["max_iter"]),
-            validation_tol=float(sg["validation_tol"]),
-            subsampling_rate=float(sg["subsampling_rate"]),
-            feature_subset=str(sg["feature_subset"]),
-            min_instances_per_node=int(sg["min_instances_per_node"]),
-            max_bins=int(sg["max_bins"]),
-            master=str(sg["master"]),
-            driver_memory=str(sg["driver_memory"]),
-        ),
-        governance=GovernanceConfig(
-            owner=str(gv["owner"]).strip(),
-            min_skill_kpi=float(gv["min_skill_kpi"]),
-            alpha=float(gv["alpha"]),
-            min_worst_fold_skill=float(gv["min_worst_fold_skill"]),
-            monitoring=MonitoringConfig(
-                psi_watch=float(mo["psi_watch"]),
-                psi_alert=float(mo["psi_alert"]),
-                live_window_sessions=int(mo["live_window_sessions"]),
-            ),
-        ),
-        prediction=PredictionConfig(
-            lookback_days=int(pr["lookback_days"]),
-            ref_sessions=int(pr["ref_sessions"]),
-            max_median_shift=float(pr["max_median_shift"]),
-            min_coverage=float(pr["min_coverage"]),
-            out_dir=_resolve(pr["out_dir"], root),
-            sinks=tuple(str(x) for x in pr["sinks"]),
-        ),
-        monitor=MonitorConfig(
-            reference_sessions=int(mn["reference_sessions"]),
-            out_dir=_resolve(mn["out_dir"], root),
-            sinks=tuple(str(x) for x in mn["sinks"]),
-            notify=bool(mn["notify"]),
-        ),
-        strict_promote=ml["registry"]["strict_promote"],
-        challenger_hold_days=int(ml["registry"]["challenger_hold_days"]),
-    )
-    _check(isinstance(cfg.strict_promote, bool), "ml.registry.strict_promote phải là true/false")
-    _check(cfg.challenger_hold_days >= 14, "ml.registry.challenger_hold_days ≥ 14 (ADR-0013 mục 11: ≥ 2 tuần)")
-    _check(cfg.data.source in SOURCES, f"ml.data.source phải thuộc {SOURCES}, đang là {cfg.data.source!r}")
+def _check_common(c: MLConfig) -> None:
+    _check(c.challenger_hold_days >= 14, "ml.registry.challenger_hold_days ≥ 14 (ADR-0013 mục 11: ≥ 2 tuần)")
+    _check(c.horizon_days >= 1, "ml.prediction.horizon_days ≥ 1")
+    _check(c.label_floor > 0, "ml.label.floor > 0 (nhãn đi qua log và QLIKE)")
+
+
+def _check_data(c: MLConfig) -> None:
+    source, features, dq, u = c.data.source, c.features.source, c.dq, c.universe
+    _check(source in SOURCES, f"ml.data.source phải thuộc {SOURCES}, đang là {source!r}")
+    _check(features in FEATURE_SOURCES, f"ml.features.source phải thuộc {FEATURE_SOURCES}, đang là {features!r}")
+    _check(0 < dq.price_tol < 0.05, "ml.dq.price_tol trong (0; 0,05)")
+    _check(dq.tick_vnd > 0, "ml.dq.tick_vnd > 0")
+    _check(0 < dq.min_coverage < 1, "ml.dq.min_coverage trong (0; 1)")
+    _check(dq.max_stale_sessions >= 0, "ml.dq.max_stale_sessions ≥ 0")
+    _check(0 < u.min_traded_ratio <= 1, "ml.universe.min_traded_ratio trong (0; 1]")
+    _check(u.min_history >= 1 and u.min_value_vnd >= 0, "ml.universe: min_history ≥ 1, min_value_vnd ≥ 0")
+
+
+def _check_training(c: MLConfig) -> None:
+    t = c.training
+    _check(min(t.years, t.folds, t.val_folds, t.fold_days) >= 1, "ml.training: years, folds, val_folds, fold_days ≥ 1")
     _check(
-        cfg.features.source in FEATURE_SOURCES,
-        f"ml.features.source phải thuộc {FEATURE_SOURCES}, đang là {cfg.features.source!r}",
-    )
-    _check(cfg.horizon_days >= 1, "ml.prediction.horizon_days ≥ 1")
-    _check(cfg.label_floor > 0, "ml.label.floor > 0 (nhãn đi qua log và QLIKE)")
-    _check(0 < cfg.dq.price_tol < 0.05, "ml.dq.price_tol trong (0; 0,05)")
-    _check(cfg.dq.tick_vnd > 0, "ml.dq.tick_vnd > 0")
-    _check(0 < cfg.dq.min_coverage < 1, "ml.dq.min_coverage trong (0; 1)")
-    _check(cfg.dq.max_stale_sessions >= 0, "ml.dq.max_stale_sessions ≥ 0")
-    _check(0 < cfg.universe.min_traded_ratio <= 1, "ml.universe.min_traded_ratio trong (0; 1]")
-    _check(
-        cfg.universe.min_history >= 1 and cfg.universe.min_value_vnd >= 0,
-        "ml.universe: min_history ≥ 1, min_value_vnd ≥ 0",
-    )
-    _check(
-        cfg.training.years >= 1
-        and cfg.training.folds >= 1
-        and cfg.training.val_folds >= 1
-        and cfg.training.fold_days >= 1,
-        "ml.training: years, folds, val_folds, fold_days ≥ 1",
-    )
-    _check(
-        len(cfg.training.har_windows) > 0 and all(w > 22 for w in cfg.training.har_windows),
+        len(t.har_windows) > 0 and all(w > 22 for w in t.har_windows),
         "ml.training.har_windows: ít nhất một cửa sổ, mỗi cửa sổ > 22 phiên (HAR cần lag tháng)",
     )
-    lg = cfg.lgbm
+
+
+def _check_lgbm(c: MLConfig) -> None:
+    lg = c.lgbm
     _check(
         0 < lg.learning_rate <= 1 and lg.num_leaves >= 2 and lg.min_data_in_leaf >= 1,
         "ml.lgbm: 0 < learning_rate ≤ 1, num_leaves ≥ 2, min_data_in_leaf ≥ 1",
@@ -383,24 +315,37 @@ def load_config(settings: Mapping | None = None, root: Path | None = None) -> ML
         "ml.lgbm: max_rounds, early_stopping_rounds, num_threads ≥ 1",
     )
     _check(
-        cfg.lgbm.es_sessions >= cfg.training.fold_days
-        and cfg.lgbm.es_sessions + cfg.horizon_days < cfg.training.years * SESSIONS_PER_YEAR // 2,
+        lg.es_sessions >= c.training.fold_days and lg.es_sessions + c.horizon_days < c.training.train_sessions // 2,
         "ml.lgbm.es_sessions: ≥ fold_days và đoạn early stopping (+ gap) < nửa cửa sổ train",
     )
-    tu = cfg.lgbm_tuning
+
+
+def _check_tuning(c: MLConfig) -> None:
+    tu, space = c.lgbm_tuning, c.lgbm_tuning.space()
     _check(
-        all(len(v) >= 1 and len(set(v)) == len(v) for v in tu.space().values())
+        all(len(v) >= 1 and len(set(v)) == len(v) for v in space.values())
         and all(v >= 2 for v in tu.num_leaves)
         and all(v >= 1 for v in tu.min_data_in_leaf)
         and all(0 < v <= 1 for v in (*tu.learning_rate, *tu.feature_fraction)),
         "ml.lgbm_tuning: mỗi tham số có ít nhất một giá trị, không trùng, cùng miền hợp lệ như ml.lgbm",
     )
-    n_grid = math.prod(len(v) for v in tu.space().values())
+    n_grid = math.prod(len(v) for v in space.values())
     _check(
         2 <= tu.n_configs <= min(30, n_grid + 1),
         f"ml.lgbm_tuning.n_configs trong [2; 30] (kế hoạch T061) và ≤ số điểm lưới + 1 = {n_grid + 1}",
     )
-    sp = cfg.spark_gbt
+
+
+def _fraction(text: str) -> bool:
+    """``True`` nếu ``text`` là số trong (0; 1] — dạng tỉ lệ của ``featureSubsetStrategy`` trong Spark."""
+    try:
+        return 0 < float(text) <= 1
+    except ValueError:
+        return False
+
+
+def _check_spark_gbt(c: MLConfig) -> None:
+    sp = c.spark_gbt
     _check(
         1 <= sp.max_depth <= 30 and 0 < sp.step_size <= 1 and sp.max_iter >= 1 and sp.validation_tol >= 0,
         "ml.spark_gbt: max_depth trong [1; 30] (giới hạn Spark), 0 < step_size ≤ 1, max_iter ≥ 1, validation_tol ≥ 0",
@@ -417,64 +362,63 @@ def load_config(settings: Mapping | None = None, root: Path | None = None) -> ML
         sp.master.startswith("local[") and bool(sp.driver_memory),
         "ml.spark_gbt: master là local[n] (local mode, ADR-0013) và driver_memory không rỗng",
     )
-    gov = cfg.governance
+
+
+def _check_governance(c: MLConfig) -> None:
+    gov, mon = c.governance, c.governance.monitoring
     _check(bool(gov.owner), "ml.governance.owner không được rỗng (notebook MLOps §61: thiếu chủ model → từ chối)")
     _check(
         0 <= gov.min_skill_kpi < 1 and 0 < gov.alpha < 1 and -1 < gov.min_worst_fold_skill < 1,
         "ml.governance: min_skill_kpi trong [0; 1), alpha trong (0; 1), min_worst_fold_skill trong (−1; 1)",
     )
     _check(
-        0 < gov.monitoring.psi_watch < gov.monitoring.psi_alert and gov.monitoring.live_window_sessions >= 1,
+        0 < mon.psi_watch < mon.psi_alert and mon.live_window_sessions >= 1,
         "ml.governance.monitoring: 0 < psi_watch < psi_alert, live_window_sessions ≥ 1",
     )
-    pc = cfg.prediction
+
+
+def _sinks_ok(sinks: tuple[str, ...], allowed: tuple[str, ...]) -> bool:
+    return len(sinks) >= 1 and len(set(sinks)) == len(sinks) and set(sinks) <= set(allowed)
+
+
+def _check_serving(c: MLConfig) -> None:
+    pc, mc = c.prediction, c.monitor
     _check(
         pc.ref_sessions >= 1 and pc.max_median_shift > 1 and 0 < pc.min_coverage <= 1,
         "ml.prediction: ref_sessions ≥ 1, max_median_shift > 1, min_coverage trong (0; 1]",
     )
+    _check(_sinks_ok(pc.sinks, SINKS), f"ml.prediction.sinks: ít nhất một sink, không trùng, thuộc {SINKS}")
+    have = pc.lookback_days * 5 // 7
+    need = min(c.training.har_windows) + c.horizon_days + 1 + 60 + pc.ref_sessions
     _check(
-        len(pc.sinks) >= 1 and len(set(pc.sinks)) == len(pc.sinks) and set(pc.sinks) <= set(SINKS),
-        f"ml.prediction.sinks: ít nhất một sink, không trùng, thuộc {SINKS}",
+        have >= need,
+        f"ml.prediction.lookback_days quá ngắn: ~{have} phiên < {need} phiên cần (cửa sổ HAR nhỏ nhất + H + 1 + 60"
+        " phiên cho cc60 + ref_sessions). Champion HAR cửa sổ lớn hơn thì predict tự đọc dài hơn",
     )
-    need = min(cfg.training.har_windows) + cfg.horizon_days + 1 + 60 + pc.ref_sessions
     _check(
-        pc.lookback_days * 5 // 7 >= need,
-        f"ml.prediction.lookback_days quá ngắn: ~{pc.lookback_days * 5 // 7} phiên < {need} phiên cần"
-        " (cửa sổ HAR nhỏ nhất + H + 1 + 60 phiên cho cc60 + ref_sessions). Champion HAR cửa sổ lớn hơn thì predict tự"
-        " đọc dài hơn",
-    )
-    mc = cfg.monitor
-    _check(
-        mc.reference_sessions >= 60
-        and len(mc.sinks) >= 1
-        and len(set(mc.sinks)) == len(mc.sinks)
-        and set(mc.sinks) <= set(MONITOR_SINKS),
+        mc.reference_sessions >= 60 and _sinks_ok(mc.sinks, MONITOR_SINKS),
         f"ml.monitor: reference_sessions ≥ 60 (cửa sổ dài nhất của feature), sinks thuộc {MONITOR_SINKS}, không trùng",
     )
-    return cfg
 
 
-def _bool(v: Any) -> bool:
-    """YAML cho bool thật; biến môi trường cho chuỗi ("true"/"false") — không dùng bool("false") = True."""
-    if isinstance(v, bool):
-        return v
-    s = str(v).strip().lower()
-    if s not in {"true", "false", "1", "0"}:
-        raise ValueError(f"Cấu hình ml không hợp lệ: cần true/false, đang là {v!r}")
-    return s in {"true", "1"}
-
-
-def rng(cfg: MLConfig, stream: int = 0) -> np.random.Generator:
-    """Bộ sinh số ngẫu nhiên từ ``ml.seed``; ``stream`` tách luồng độc lập (vd. mỗi seed lặp của LightGBM)."""
-    return np.random.default_rng([cfg.seed, stream])
+_CHECKS = (
+    _check_common,
+    _check_data,
+    _check_training,
+    _check_lgbm,
+    _check_tuning,
+    _check_spark_gbt,
+    _check_governance,
+    _check_serving,
+)
 
 
 def to_dict(cfg: MLConfig) -> dict[str, Any]:
-    """Dạng dict (đường dẫn thành chuỗi) — cho model card và log."""
-    d = asdict(cfg)
-    for k in ("path", "exchange_history", "last_good"):
-        d["data"][k] = str(d["data"][k])
-    d["features"]["path"] = None if d["features"]["path"] is None else str(d["features"]["path"])
-    d["prediction"]["out_dir"] = str(d["prediction"]["out_dir"])
-    d["monitor"]["out_dir"] = str(d["monitor"]["out_dir"])
-    return d
+    """Dạng dict (đường dẫn thành chuỗi) — cho manifest và log."""
+
+    def plain(v: Any) -> Any:
+        if isinstance(v, dict):
+            return {k: plain(x) for k, x in v.items()}
+        return str(v) if isinstance(v, Path) else v
+
+    return plain(asdict(cfg))

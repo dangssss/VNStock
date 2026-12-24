@@ -22,30 +22,28 @@ import numpy as np
 import pandas as pd
 
 from vnstock_ml.data.calendar import TradingCalendar
+from vnstock_ml.data.schema import PRICE_COLUMNS
 
 UNIVERSE_WINDOW = 20
 
-#: Cột lấy từ kết quả DQ gate sang lưới.
-_BAR_COLS = [
+#: Cột lấy từ kết quả DQ gate sang lưới, dùng chung với bản Spark (:mod:`vnstock_ml.features.spark`).
+BAR_COLS = [
     "symbol",
     "sess",
     "exchange",
     "ex_at",
-    "open_vnd",
-    "high_vnd",
-    "low_vnd",
-    "close_vnd",
-    "volume_shares",
+    *PRICE_COLUMNS,
     "value_vnd",
     "is_traded",
     "is_repaired",
     "r",
     "gap",
-    "breach",
     "is_bad_bar",
     "bad_return",
     "is_jump",
 ]
+#: Cờ của gate: phiên mã không có nến thì là ``False``.
+FLAGS = ("is_traded", "is_repaired", "is_bad_bar", "bad_return", "is_jump")
 
 
 def positions(symbol: pd.Series) -> np.ndarray:
@@ -117,7 +115,7 @@ def build_grid(
     tới ``extend_to``. Lúc train, phiên mã không khớp nằm giữa hai nến nên có dòng (``is_traded = False``). Ở phiên cuối
     của dữ liệu thì chưa có nến sau, nên không kéo thì mã nghỉ đúng phiên đó bị bỏ khỏi lần chấm dù vẫn thuộc universe.
     """
-    b = bars[bars["sess"] >= 0][_BAR_COLS]
+    b = bars[bars["sess"] >= 0][BAR_COLS]
     span = b.groupby("symbol")["sess"].agg(["min", "max"])
     if extend_to is not None:
         near = span["max"].between(extend_to - extend_within, extend_to - 1)
@@ -132,7 +130,7 @@ def build_grid(
     grid = grid.merge(b, on=["symbol", "sess"], how="left").sort_values(["symbol", "sess"], kind="mergesort")
     grid = grid.reset_index(drop=True)
     grid["trade_date"] = calendar.sessions[grid["sess"].to_numpy()]
-    for col in ("is_traded", "is_repaired", "breach", "is_bad_bar", "bad_return", "is_jump"):
+    for col in FLAGS:
         grid[col] = grid[col].fillna(False).astype(bool)
     g = grid.groupby("symbol", sort=False)
     # sàn hiện tại / sàn tại ngày: dòng trống (phiên mã không có nến) lấy theo nến gần nhất trước đó của cùng mã —
@@ -142,7 +140,7 @@ def build_grid(
     traded = grid["is_traded"]
     # giá: dòng không có nến để trống (không ffill); nến volume 0 giữ giá tham chiếu DNSE trả về (EDA cũng vậy);
     # nến bị gate đánh dấu sai (is_bad_bar) để trống để không kéo lệch MA/Bollinger/biên độ
-    for col in ("open_vnd", "high_vnd", "low_vnd", "close_vnd"):
+    for col in PRICE_COLUMNS:
         grid[col] = grid[col].where(~grid["is_bad_bar"]).astype("float64")
     grid["value_vnd"] = grid["value_vnd"].where(traded, 0).astype("float64")
     grid["r_use"] = grid["r"].where(~grid["bad_return"], 0.0).where(traded)

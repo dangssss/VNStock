@@ -18,19 +18,15 @@ của fold validation cuối không được đọc (``test_khong_doc_fold_cham`
 
 from __future__ import annotations
 
-import logging
-import time
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass, replace
+from dataclasses import replace
 
 import numpy as np
 import pandas as pd
 
 from vnstock_ml.config import TUNED_PARAMS, LgbmConfig
-from vnstock_ml.modeling.lgbm import lgbm_forecast
+from vnstock_ml.modeling.lgbm import Variant, VariantRun, run_variants
 from vnstock_ml.modeling.split import Fold
-
-log = logging.getLogger(__name__)
 
 #: Số lần rút lại cả bộ tối đa khi có cấu hình trùng. Với lưới 480 điểm và 29 cấu hình, đo trên 20.000 lần rút: 43 %
 #: số lần có trùng; seed của cấu hình (20261210) được bộ không trùng ở lần rút thứ 6.
@@ -61,13 +57,6 @@ def lhs_configs(space: Mapping[str, Sequence], n: int, seed: int, incumbent: Map
     raise ValueError(f"sau {MAX_DRAWS} lần rút vẫn trùng cấu hình: lưới quá nhỏ so với số cấu hình")
 
 
-@dataclass
-class TuneResult:
-    preds: pd.DataFrame  # index = index dòng của panel thuộc phần chấm của fold validation; mỗi cột một cấu hình
-    folds: pd.DataFrame  # một dòng mỗi (cấu hình, fold): số cây, QLIKE đoạn early stopping, số dòng, thời gian
-    seconds: dict[str, float]  # thời gian fit + dự báo của mỗi cấu hình (6 fold)
-
-
 def tune_lgbm(
     panel: pd.DataFrame,
     folds: list[Fold],
@@ -77,8 +66,8 @@ def tune_lgbm(
     seed: int,
     horizon: int,
     floor: float,
-) -> TuneResult:
-    """Chạy :func:`~vnstock_ml.modeling.lgbm.lgbm_forecast` cho từng cấu hình trên các fold validation của ``folds``.
+) -> VariantRun:
+    """LightGBM với từng cấu hình trên các fold validation của ``folds``.
 
     ``base`` giữ các tham số không tinh chỉnh (bagging, lambda_l2, early stopping, refit_full); mỗi cấu hình chỉ thay
     các khoá trong :data:`~vnstock_ml.config.TUNED_PARAMS`.
@@ -90,24 +79,8 @@ def tune_lgbm(
         extra = set(c) - set(TUNED_PARAMS)
         if extra:
             raise ValueError(f"cấu hình có khoá ngoài TUNED_PARAMS: {sorted(extra)}")
-    sess = panel["sess"].to_numpy()
-    rows = np.zeros(len(panel), bool)
-    for fo in val:
-        rows |= (sess >= fo.test_start) & (sess <= fo.test_end)
-    idx = np.flatnonzero(rows)
-    preds: dict[str, np.ndarray] = {}
-    infos: list[pd.DataFrame] = []
-    seconds: dict[str, float] = {}
-    for i, c in enumerate(configs):
-        name, t0 = config_name(i), time.time()
-        r = lgbm_forecast(panel, val, features, replace(base, **c), seed, horizon, floor)
-        preds[name] = r.pred[idx]
-        seconds[name] = time.time() - t0
-        infos.append(r.fold_table().assign(config=name))
-        trees = [fi.best_iter for fi in r.folds]
-        log.info("%s %s: %.0fs, số cây %s", name, c, seconds[name], trees)
-    info = pd.concat(infos, ignore_index=True)
-    return TuneResult(pd.DataFrame(preds, index=panel.index[idx]), info, seconds)
+    variants = {config_name(i): Variant(features, replace(base, **c)) for i, c in enumerate(configs)}
+    return run_variants(panel, val, variants, "config", seed, horizon, floor)
 
 
 def select_config(table: pd.DataFrame, names: Sequence[str]) -> str:

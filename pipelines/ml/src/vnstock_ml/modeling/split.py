@@ -19,20 +19,16 @@ vì nhãn tại s nhìn H phiên tới (s+1 … s+H, xem :mod:`vnstock_ml.labels
 
 Fold validation dùng để chọn (biến thể HAR, ablation feature, tham số); fold chấm chỉ để báo kết quả (ADR-0013 mục 4).
 Số liệu lịch (bản kéo DNSE 10/12/2026): 3.677 phiên 20/03/2012 → 10/12/2026; 2013–2025 trung bình 249,6 phiên/năm, nên
-một năm = :data:`SESSIONS_PER_YEAR` = 250 phiên (cùng quy ước với ``ml.training.har_windows`` 250/500/750/1.000).
+một năm = 250 phiên (``config.SESSIONS_PER_YEAR``) (cùng quy ước với ``ml.training.har_windows`` 250/500/750/1.000).
 """
 
 from __future__ import annotations
 
-from collections.abc import Iterator
+from collections.abc import Sequence
 from dataclasses import dataclass
 
 import numpy as np
 import pandas as pd
-
-#: Số phiên một năm (đo trên lịch 2013–2025: 247–252, trung bình 249,6).
-SESSIONS_PER_YEAR = 250
-ROLES = ("val", "test")
 
 
 @dataclass(frozen=True)
@@ -109,16 +105,16 @@ def assign_folds(sess: pd.Series, folds: list[Fold]) -> pd.Series:
     return out
 
 
+def in_folds(sess: pd.Series | np.ndarray, folds: Sequence[Fold]) -> np.ndarray:
+    """Mặt nạ các dòng có phiên thuộc cửa sổ chấm của một trong các ``folds``."""
+    out = np.zeros(len(sess), dtype=bool)
+    for f in folds:
+        out |= f.test_mask(sess)
+    return out
+
+
 def rolling_window(t: int, window: int | None, horizon: int) -> tuple[int, int]:
     """Khoảng phiên train ``(lo, hi)`` (bao gồm) cho dự báo tại phiên ``t``: ``hi = t − H − 1``."""
     hi = t - horizon - 1
     lo = 0 if window is None else max(0, hi - window + 1)
     return lo, hi
-
-
-def iter_rolling(sessions: np.ndarray, window: int | None, horizon: int) -> Iterator[tuple[int, int, int]]:
-    """``(t, lo, hi)`` cho từng phiên dự báo ``t``."""
-    for t in np.asarray(sessions, dtype=int):
-        lo, hi = rolling_window(int(t), window, horizon)
-        if hi >= lo:
-            yield int(t), lo, hi

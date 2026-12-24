@@ -36,9 +36,6 @@ def daily_ranks(
     frame: pd.DataFrame,
     preds: Sequence[str],
     *,
-    y: str = "y",
-    sess: str = "sess",
-    symbol: str = "symbol",
     by: str | None = None,
     top: float = 0.10,
     min_n: int = 10,
@@ -47,17 +44,17 @@ def daily_ranks(
 
     Nhóm có dưới ``min_n`` ô bị bỏ.
     """
-    keys = [sess] if by is None else [sess, by]
-    d = frame[[*keys, symbol, y, *preds]].sort_values([*keys, symbol], kind="mergesort").reset_index(drop=True)
-    n = d.groupby(keys, sort=False)[y].transform("size")
+    keys = ["sess"] if by is None else ["sess", by]
+    d = frame[[*keys, "symbol", "y", *preds]].sort_values([*keys, "symbol"], kind="mergesort").reset_index(drop=True)
+    n = d.groupby(keys, sort=False)["y"].transform("size")
     d = d[n >= min_n].reset_index(drop=True)
     gid = d.groupby(keys, sort=True).ngroup().to_numpy()
     g = d.groupby(gid, sort=True)
-    size = g[y].size()
+    size = g["y"].size()
     k = np.ceil(top * size).clip(lower=1)
     kk = pd.Series(k.to_numpy()[gid], index=d.index)
-    ry = g[y].rank(method="average")
-    in_y = g[y].rank(method="first", ascending=False) <= kk
+    ry = g["y"].rank(method="average")
+    in_y = g["y"].rank(method="first", ascending=False) <= kk
     head = d.groupby(gid, sort=True)[keys].first().reset_index(drop=True)
     out = []
     for m in preds:

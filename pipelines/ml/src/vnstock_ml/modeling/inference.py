@@ -24,14 +24,14 @@ from vnstock_ml.modeling.metrics import diebold_mariano, qlike
 ALPHA = 0.05
 
 
-def daily_sums(frame: pd.DataFrame, models: Sequence[str], sess: str = "sess") -> pd.DataFrame:
+def daily_sums(frame: pd.DataFrame, models: Sequence[str]) -> pd.DataFrame:
     """Tổng QLIKE theo phiên của từng mô hình + số ô (cột ``n``); index = phiên, tăng dần.
 
     Dùng tổng (không dùng trung bình) để skill tính lại từ các phiên bốc ngẫu nhiên vẫn đúng là skill gộp trên ô.
     """
     lo = pd.DataFrame({m: qlike(frame["y"], frame[m]) for m in models}, index=frame.index)
     lo["n"] = 1.0
-    return lo.groupby(frame[sess].to_numpy()).sum().sort_index()
+    return lo.groupby(frame["sess"].to_numpy()).sum().sort_index()
 
 
 def block_length(diff: pd.Series | np.ndarray, minimum: int) -> int:

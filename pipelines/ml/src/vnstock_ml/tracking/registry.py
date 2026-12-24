@@ -26,13 +26,12 @@ from collections.abc import Mapping
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
+from typing import Any
 from zoneinfo import ZoneInfo
 
 from vnstock_ml.tracking.conventions import ALIASES, ALL_FOLDS, validate_tags
 
 CHALLENGER, CHAMPION, PREVIOUS = ALIASES
-#: Tag ``status`` (ADR-0013 mục 6). ``validating`` chưa dùng: cổng là một lần gọi hàm (log T072 mục 1.2).
-STATUSES: tuple[str, ...] = ("candidate", "validating", "approved", "retired")
 #: Tag chép từ run nguồn sang version, để đọc registry không cần mở run.
 COPIED_TAGS: tuple[str, ...] = ("model", "run_kind", "role", "data_version", "feature_set_version", "git_commit")
 #: ``strict``: approval phải là URL của một PR GitHub (ADR-0008, ADR-0013 mục 6).
@@ -108,6 +107,13 @@ def view(client, name: str) -> RegistryView:
         for mv in client.search_model_versions(f"name = '{name}'")
     ]
     return RegistryView(name, True, tuple(sorted(out, key=lambda v: int(v.version))))
+
+
+def load_model(ref: str) -> Any:
+    """Đối tượng model (``HarModel``, ``LgbmModel``) của ``<tên>/<version>`` hoặc của id một model đã log."""
+    import mlflow
+
+    return mlflow.pyfunc.load_model(f"models:/{ref}").unwrap_python_model()
 
 
 # --- đăng ký ----------------------------------------------------------------------------------------------------------
