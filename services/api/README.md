@@ -35,8 +35,8 @@ curl -H 'X-API-Key: dev' localhost:8000/api/v1/rankings/gainers?window=24h
   → `503` (timeout 5 s, không retry), dashboard hiện cảnh báo thay vì lỗi.
 - `serving.elasticsearch.enabled: false` (staging, không bật profile `search`): API không gọi ES — `health` vẫn `ok`
   với `layers.news = null`, `news` trả `503` ngay, `rankings/trending` tính không có số tin.
-- `predictions` (OpenAPI 1.2.0, `gold.price_predictions` 1.1.0): contract có tham số `model_alias` (champion,
-  challenger, fallback) và các field `sigma_1d`, `baseline_score`, `score_rank`, `feature_date`… Code hiện **chưa lọc
-  theo `model_alias`**, trả mọi bản của ngày mới nhất — cần sửa khi predict (T081) ghi bản challenger.
+- `predictions` (OpenAPI 1.2.0, `gold.price_predictions` 1.1.0): không truyền `model_alias` thì trả bản phát hành
+  (champion, hoặc fallback khi champion lỗi) của ngày phát hành mới nhất, mỗi mã một dòng; `model_alias=challenger` trả
+  bản chấm bóng. Field: `score` (%/năm), `sigma_1d`, `baseline_score`, `score_rank`, `feature_date`…
 - Ngưỡng watchlist dùng tên/loại luật của `contracts/rules/alerts/default.yaml` (engine đọc trực tiếp).
 - `uv run pytest services/api` — mongomock + ES giả; test bắt buộc mọi path có trong OpenAPI.

@@ -459,8 +459,13 @@ def minute_bars(ticks: object) -> list[dict]:
 
 
 @router.get("/api/v1/predictions", tags=["ml"], operation_id="listPredictions")
-def predictions(symbol: str | None = None, target: Literal["volatility", "direction"] | None = None) -> dict:
-    q: dict = {}
+def predictions(
+    symbol: str | None = None,
+    target: Literal["volatility", "direction"] | None = None,
+    model_alias: Literal["champion", "challenger", "fallback"] | None = None,
+) -> dict:
+    # each day holds the published run (champion, or fallback when it failed) and the challenger's shadow run
+    q: dict = {"model_alias": model_alias or {"$in": ["champion", "fallback"]}}
     if symbol:
         q["symbol"] = symbol.upper()
     if target:

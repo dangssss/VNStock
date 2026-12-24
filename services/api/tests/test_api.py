@@ -191,6 +191,33 @@ def test_news_events_results_tracked_predictions(client):
     assert top["top_volume"]["symbols"][0] == "FPT"
 
 
+def test_predictions_default_is_the_published_run(client):
+    """No model_alias: champion (or fallback) of the latest published day, one row per symbol; shadow run only on request."""
+    coll = deps.db("batch")["predictions"]
+
+    def add(day: str, alias: str) -> None:
+        coll.insert_many([{"_id": f"{s}|{day}|{alias}", "symbol": s, "prediction_date": day, "target": "volatility",
+                           "score": 30.0, "horizon_days": 5, "model_version": alias, "model_alias": alias} for s in ("FPT", "HPG")])  # fmt: skip
+
+    def got(query: str = "") -> set[tuple]:
+        r = client.get(f"/api/v1/predictions{query}", headers=KEY).json()
+        assert r["meta"]["count"] == len(r["data"])
+        return {(d["symbol"], d["prediction_date"][-2:], d["model_alias"]) for d in r["data"]}
+
+    for day in ("2026-12-21", "2026-12-22"):
+        add(day, "champion")
+        add(day, "challenger")
+    assert got() == {("FPT", "22", "champion"), ("HPG", "22", "champion")}
+    assert got("?symbol=fpt&target=volatility") == {("FPT", "22", "champion")}
+    assert got("?symbol=FPT&model_alias=challenger") == {("FPT", "22", "challenger")}
+    assert got("?model_alias=fallback") == set()
+    add("2026-12-23", "fallback")  # champion failed that day
+    add("2026-12-24", "challenger")  # nothing published that day: the shadow run must not take its place
+    assert got() == {("FPT", "23", "fallback"), ("HPG", "23", "fallback")}
+    assert got("?symbol=FPT&model_alias=champion") == {("FPT", "22", "champion")}
+    assert client.get("/api/v1/predictions?model_alias=previous", headers=KEY).status_code == 422
+
+
 def test_watchlist_crud_and_board(client):
     r = client.post("/api/v1/watchlists", headers=KEY, json={"name": "Của tôi", "symbols": ["fpt", "hpg"],
                                                               "alert_defaults": {"pct_change": 3, "news_mention": False}})  # fmt: skip
