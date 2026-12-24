@@ -313,6 +313,16 @@ class LgbmEvidence(ModelEvidence):
             " (mean(y²)/mean(σ̂²)). Cổng không xét cửa sổ này (ghi trước ở T064)."
         )
 
+    def _rank_limit(self) -> str:
+        """Bao nhiêu feature đầu bảng nằm trong top ở mọi fold (T067 mục 1.6); từ hạng kế tiếp thì không vững."""
+        s = self.rank_stability.loc["feature"]
+        in_top = self.src.csv("importance", "importance_feature.csv")["n_folds_top"] == int(s["kendall_m"])
+        steady = int(in_top.cummin().sum())
+        return (
+            f"- **Giải thích:** {steady} feature đứng đầu nằm trong top {int(s['top'])} ở mọi fold; thứ hạng từ hạng"
+            f" {steady + 1} trở xuống không ổn định (Spearman cặp nhỏ nhất {num(s['spearman_pairs_min'], 2)})."
+        )
+
     def _limits(self) -> str:
         c = self.calibration
         out = [self._shock_limit()]
@@ -328,8 +338,7 @@ class LgbmEvidence(ModelEvidence):
             out.append(f"- **Xếp hạng so với EWMA:** hơn chưa có ý nghĩa (Spearman, p một phía {pval(p_ewma)}; T066).")
         stocks = row(self.src.csv("inference", "inference_test_stocks_summary.csv"), model=MODEL, ref=HAR)
         out += [
-            "- **Giải thích:** thứ hạng feature từ hạng 4 trở xuống không ổn định giữa fold (Spearman cặp nhỏ nhất"
-            f" {num(self.rank_stability['spearman_pairs_min']['feature'], 2)}).",
+            self._rank_limit(),
             f"- **Từng mã:** {pct(stocks['share_loss_sig'], 1, sign=False)} số mã thua HAR-log có ý nghĩa, ngang mức"
             f" nền {pct(stocks['alpha'], 0, sign=False)} của kiểm định.",
             sample_size_limit(self.test["n_sessions"]),

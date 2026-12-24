@@ -16,6 +16,7 @@ from mlflow.protos.databricks_pb2 import INTERNAL_ERROR, RESOURCE_DOES_NOT_EXIST
 
 from vnstock_ml.governance import RegistryState
 from vnstock_ml.governance.evidence import find_run, registry_state, tables_mismatch
+from vnstock_ml.governance.evidence_lgbm import LgbmEvidence
 
 DV, FSV = "sha256:" + "a" * 64, "v1-01f8bd04"
 
@@ -230,3 +231,20 @@ def test_skill_theo_fold_va_kiem_cheo_fold_te_nhat():
     assert worst_fold(BY_FOLD, worst) == "test1"
     with pytest.raises(ValueError, match="không nhất quán"):  # bảng tổng và bảng theo fold lệch nhau
         worst_fold(BY_FOLD, worst + 1e-9)
+
+
+@pytest.mark.parametrize(
+    ("n_folds_top", "steady"),
+    [
+        ([6, 6, 6, 2, 1], 3),  # lần chạy 17/12: ba feature đầu nằm trong top 5 ở cả 6 fold
+        ([6, 6, 5, 1, 6], 2),  # lần chạy 24/12: feature thứ ba trượt một fold; feature sau có đủ 6 cũng không tính
+        ([5, 6, 6, 6, 6], 0),
+    ],
+)
+def test_card_ghi_dung_hang_bat_dau_khong_on_dinh(n_folds_top, steady):
+    ev = LgbmEvidence.__new__(LgbmEvidence)  # chỉ thử một câu của card, không cần đủ bảng T060-T067
+    ev.src = Ns(csv=lambda *_: pd.DataFrame({"n_folds_top": n_folds_top}))
+    ev.rank_stability = pd.DataFrame({"kendall_m": [6], "top": [5], "spearman_pairs_min": [0.3053]}, index=["feature"])
+    text = ev._rank_limit()
+    assert f"{steady} feature đứng đầu nằm trong top 5 ở mọi fold" in text
+    assert f"từ hạng {steady + 1} trở xuống" in text and "0,31" in text
