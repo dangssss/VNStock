@@ -19,7 +19,7 @@ Gate làm hai việc:
 
 2. **Chấm 6 chiều chất lượng** và chặn pipeline khi có lỗi mức ``error`` (:class:`DQGateError`):
 
-   - *đủ* (completeness): phiên cuối không thiếu cả thị trường;
+   - *đủ* (completeness): phiên cuối không thiếu cả thị trường, thiếu hẳn một sàn thì cảnh báo;
    - *đúng miền* (validity): đủ cột, không thiếu giá, không giá ≤ 0;
    - *duy nhất* (uniqueness): một nến mỗi (mã, ngày) sau khử trùng;
    - *nhất quán* (consistency): tỉ lệ nến phải sửa OHLC;
@@ -174,6 +174,15 @@ def _check_last_session(bars: pd.DataFrame, min_coverage: float, rep: GateReport
     share = float(last / before.median()) if len(before) else 1.0
     detail = f"phiên cuối {per_day.index[-1]:%d/%m/%Y}: {last:,} mã = {share:.0%} trung vị 20 phiên trước"
     rep.add("last_session_coverage", "completeness", "error", share >= min_coverage, share, min_coverage, detail)
+
+    # vắng hẳn một sàn thì tổng số mã vẫn trên ngưỡng (24/12/2026 HNX nghỉ: còn 76 %), nên xét riêng từng sàn
+    recent = bars[bars["trade_date"] >= per_day.index[-21:][0]]
+    per_exchange = recent.groupby(["trade_date", "exchange"])["symbol"].nunique().unstack(fill_value=0)
+    left = per_exchange.iloc[-1] / per_exchange.iloc[:-1].median()
+    left = left[left < min_coverage]
+    gone = ", ".join(f"{ex} còn {v:.0%} số mã" for ex, v in left.items()) or "không có"
+    detail = f"sàn thiếu nến ở phiên cuối {per_day.index[-1]:%d/%m/%Y}: {gone}"
+    rep.add("last_session_exchanges", "completeness", "warn", left.empty, len(left), 0, detail)
 
 
 def _check_freshness(

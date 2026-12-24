@@ -27,6 +27,10 @@ BARS_COLUMNS: dict[str, str] = {
 REQUIRED = ("symbol", "trade_date", "open_vnd", "high_vnd", "low_vnd", "close_vnd", "volume_shares")
 PRICE_COLUMNS = ("open_vnd", "high_vnd", "low_vnd", "close_vnd")
 EXCHANGES = ("HOSE", "HNX", "UPCoM")
+#: Lake ghi ``UPCOM``; biên độ, lịch sử sàn và ``ex_code`` của khối ML đều so theo nhãn trong :data:`EXCHANGES`.
+EXCHANGE_ALIASES = {"UPCOM": "UPCoM"}
+#: Chưa biết sàn (mã vừa lên sàn, bảng ngành chưa có): cùng nhãn "nhiều sàn" mà bảng lịch sử sàn dùng.
+UNKNOWN_EXCHANGE = "|".join(EXCHANGES)
 
 
 class SchemaError(ValueError):
@@ -34,7 +38,10 @@ class SchemaError(ValueError):
 
 
 def conform(df: pd.DataFrame) -> pd.DataFrame:
-    """Ép kiểu về :data:`BARS_COLUMNS` (cột tuỳ chọn thiếu thì thêm rỗng). Thiếu cột bắt buộc → :class:`SchemaError`."""
+    """Ép kiểu về :data:`BARS_COLUMNS` (cột tuỳ chọn thiếu thì thêm rỗng), tên sàn về :data:`EXCHANGES`.
+
+    Thiếu cột bắt buộc hoặc gặp tên sàn lạ → :class:`SchemaError`.
+    """
     missing = [c for c in REQUIRED if c not in df.columns]
     if missing:
         raise SchemaError(f"thiếu cột bắt buộc: {missing}")
@@ -53,6 +60,9 @@ def conform(df: pd.DataFrame) -> pd.DataFrame:
                 out[col] = pd.to_numeric(s).round().astype("int64")
         else:
             out[col] = s.astype("string")
+    out["exchange"] = out["exchange"].replace(EXCHANGE_ALIASES)
+    if unknown := set(out["exchange"].dropna().unique()) - set(EXCHANGES):
+        raise SchemaError(f"tên sàn lạ: {sorted(unknown)}")
     if "value_vnd" not in df.columns or out["value_vnd"].isna().all():
         out["value_vnd"] = out["close_vnd"].astype("int64") * out["volume_shares"].astype("int64")
     return out.reset_index(drop=True)

@@ -10,11 +10,12 @@ Nguồn                     Dùng khi                                           
 :class:`DnseCrawlSource`  máy DS: bản kéo một lượt từ DNSE                        ``sha256:…``
 ========================  ======================================================  ==========================
 
-Vì sao cần :class:`DnseCrawlSource`: lake hiện nối lịch sử giá chưa điều chỉnh với 14 ngày đã điều chỉnh sau GDKHQ
-(ADR-0013 Bối cảnh), nên EDA và train giai đoạn này dùng bản kéo một lượt. Bản kéo giữ **giá theo nghìn đồng** của DNSE
-(trung vị giá đóng cửa 8,11 = 8.110 đồng), adapter nhân 1.000 rồi làm tròn về đồng như gold. 8,6 % giá trong bản kéo
-không tròn đồng sau khi nhân (giá đã điều chỉnh có phần lẻ, lẻ nhiều nhất 0,5 đồng); làm tròn lệch tối đa 0,5 đồng,
-tức 0,09 % ở giá thấp nhất 1 % (540 đồng) — nhỏ hơn nhiều so với bước giá 100 đồng.
+Vì sao cần :class:`DnseCrawlSource`: lúc làm EDA và train, lake còn nối giá chưa điều chỉnh với 14 ngày đã điều chỉnh
+sau GDKHQ (ADR-0013 Bối cảnh; sửa ở ``rest_ingest``, log 2026-12-24-ingestion-price-scale), nên mọi số của báo cáo lấy
+từ bản kéo một lượt. Bản kéo giữ **giá theo nghìn đồng** của DNSE (trung vị giá đóng cửa 8,11 = 8.110 đồng), adapter
+nhân 1.000 rồi làm tròn về đồng như gold. 8,6 % giá trong bản kéo không tròn đồng sau khi nhân (giá đã điều chỉnh có
+phần lẻ, lẻ nhiều nhất 0,5 đồng); làm tròn lệch tối đa 0,5 đồng, tức 0,09 % ở giá thấp nhất 1 % (540 đồng) — nhỏ hơn
+nhiều so với bước giá 100 đồng.
 """
 
 from __future__ import annotations

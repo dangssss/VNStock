@@ -60,10 +60,21 @@ out.bars, out.calendar, out.report, out.snapshot.data_version
 | `data/calendar.py` | lịch phiên suy từ dữ liệu, `check_freshness` |
 | `data/snapshot.py` | `data_version` (`sha256:…` hoặc `delta:gold.bars_1d@v<n>`), snapshot tốt gần nhất |
 
-Môi trường `dev` (máy DS) mặc định đọc bản kéo (`ml.data.source: dnse_crawl` trong `configs/env/dev.yaml`). Lý do: lake
-còn nối giá chưa điều chỉnh với giá đã điều chỉnh (ADR-0013 Bối cảnh). `staging`/`prod` giữ `delta` của `base.yaml`. Đổi
-nguồn tạm thời bằng biến `VNSTOCK__ML__DATA__SOURCE`. Số đo khi chạy gate trên bản kéo 10/12/2026:
-[log 15/12/2026](../../docs/log/2026-12-15-ml-dq-gate.md).
+Môi trường `dev` (máy DS) mặc định đọc bản kéo (`ml.data.source: dnse_crawl` trong `configs/env/dev.yaml`), vì mọi số của
+báo cáo gắn với bản đó. `staging`/`prod` giữ `delta` của `base.yaml`. Đổi nguồn tạm thời bằng biến
+`VNSTOCK__ML__DATA__SOURCE`. Số đo khi chạy gate trên bản kéo 10/12/2026:
+[log 15/12/2026](../../docs/log/2026-12-15-ml-dq-gate.md); lần đầu chạy cả khối trên lake (HDFS, MongoDB):
+[log 24/12/2026](../../docs/log/2026-12-24-ml-first-lake-run.md).
+
+Tên sàn của nguồn được đưa về `HOSE`, `HNX`, `UPCoM` ngay khi đọc (`data/schema.py`; lake ghi `UPCOM`). Gặp tên lạ thì dừng.
+Mã chưa có sàn (vừa niêm yết, bảng ngành chưa có) mang nhãn `HOSE|HNX|UPCoM`: lợi suất đạt biên độ của một sàn bất kỳ là đủ.
+
+**Sàn tại từng ngày** lấy từ `configs/ml/ml_exchange_history_approx.csv` (mã, sàn, từ ngày, đến ngày; image nào cũng có). Bảng do
+notebook EDA 06 suy ra từ biên độ, cộng 299 mã HNX chuyển sang HOSE: phiên cuối trên HNX 23/12/2026, nghỉ 24 và 25/12, giao dịch trên
+HOSE từ 28/12. Ngày sau đoạn cuối của bảng thì dùng sàn hiện tại. Có đợt chuyển sàn mới thì thêm dòng vào bảng, nếu không cổng kiểm xét
+lịch sử của mã theo biên độ sai: [log](../../docs/log/2026-12-24-ml-hnx-to-hose.md).
+
+Cảnh báo của cổng kiểm (không chặn) hiện trong log của job, ví dụ `last_session_exchanges` khi cả một sàn không có nến ở phiên cuối.
 
 ## Lưới phiên, nhãn, feature (M2: T040–T043, ADR-0013 mục 3)
 
@@ -124,10 +135,9 @@ make build S=ml-train      # mỗi lần đổi code: image mang GIT_COMMIT củ
 make job J=ml-train        # baselines --garch-top 50 --sanity; đọc/ghi ./data qua volume
 ```
 
-- Job cần `data/interim` có bản kéo nến, bảng sàn gần đúng và snapshot của DQ gate. Bản kéo nến: `make data-pull`, hoặc
+- Job cần `data/interim` có bản kéo nến và snapshot của DQ gate. Bản kéo nến: `make data-pull`, hoặc
   kéo lại từ DNSE bằng `make ml-crawl` (crawler REST + `python -m vnstock_ml.data.crawl_export`, ~15 phút); kéo lại
-  thì giá đã điều chỉnh và `data_version` đổi, nên `dvc add` + `make data-push` ngay sau đó. Bảng sàn gần đúng chưa nằm
-  trong DVC, sinh lại bằng notebook ([mục dựng lại số](#dựng-lại-số-của-báo-cáo-từ-bản-clone-sạch-m6-t093), bước 2).
+  thì giá đã điều chỉnh và `data_version` đổi, nên `dvc add` + `make data-push` ngay sau đó.
 - Đo ngày 15/12/2026: chạy 266 s, RAM đỉnh 3,06 GiB (anon), nên trần của job là 4g.
 - Kết quả trùng bản chạy từ venv: bảng HAR và naive lệch ≤ 1e-13; tham số GARCH lệch ≤ 5e-5, nên bảng top 50 trùng ở
   4 chữ số.
@@ -604,23 +614,21 @@ Test: `pipelines/orchestration/tests/test_ml_dags.py`, `test_registry.py`. Thi�
 
 ```bash
 uv sync --all-packages --frozen
-# 1. nến và danh mục mã của bản kéo 10/12/2026 (data_version sha256:f1b50df1…):
-#    data/interim/dnse_bars_1d_{stock,index}.parquet, data/raw/dnse/instruments.csv
-# 2. bảng sàn theo ngày → data/interim/ml_exchange_history_approx.parquet
-uv run jupyter execute notebooks/ds/20261211-dang-eda-01-data-quality.ipynb notebooks/ds/20261211-dang-eda-02-volatility.ipynb \
-  notebooks/ds/20261211-dang-eda-05-followups.ipynb notebooks/ds/20261212-dang-eda-06-exchange-history.ipynb
-# 3. bảng feature bằng Spark → data/processed/ml_features
+# 1. nến của bản kéo 10/12/2026 (data_version sha256:f1b50df1…) → data/interim/dnse_bars_1d_stock.parquet
+# 2. bảng feature bằng Spark → data/processed/ml_features
 make build S=ml-features && make job J=ml-features
-# 4. mốc, HAR-log, LightGBM; MLflow ghi vào file SQLite riêng
+# 3. mốc, HAR-log, LightGBM; MLflow ghi vào file SQLite riêng
 VNSTOCK__ML__TRACKING_URI=sqlite:///mlruns/tai_lap.db uv run python -m vnstock_ml.train challenger --work data/processed/tai_lap
 ```
 
-- Đúng số khi bước 4 ra QLIKE test 0,629524 (`har`) và 0,583339 (`lgbm`) trong `data/processed/tai_lap/lgbm/lgbm_test.csv`.
+- Đúng số khi bước 3 ra QLIKE test 0,629524 (`har`) và 0,583339 (`lgbm`) trong `data/processed/tai_lap/lgbm/lgbm_test.csv`.
   Lần dựng lại ngày 24/12/2026 trùng tuyệt đối ở mọi ô: [log](../../docs/log/2026-12-24-ml-reproduce-t093.md).
 - Train trong image `vnstock/ml` (Linux) ra cùng bảng điểm tới 6 chữ số; dự báo lệch tương đối tối đa 1,3e-13. Thử với file SQLite thay cho
   server MLflow thì phải gắn một thư mục ghi được vào `/opt/vnstock/mlruns`, vì user của image không có quyền ghi ở đó.
+- Bảng sàn theo ngày có sẵn trong `configs/ml/`. Trên bản nến này nó cho kết quả cổng kiểm trùng tuyệt đối với bảng do notebook
+  EDA 06 sinh ra, là bảng dùng trong lần dựng lại nói trên ([log](../../docs/log/2026-12-24-ml-hnx-to-hose.md) mục 4).
 - Bảng GARCH/GJR (50 mã) và phép xáo nhãn: thêm `train baselines --garch-top 50 --sanity --out <thư mục>`, cũng trùng tuyệt đối.
-- Không bỏ bước 3. Tính feature bằng pandas (`VNSTOCK__ML__FEATURES__SOURCE=compute`) thì HAR-log vẫn trùng tới 3e-14, còn
+- Không bỏ bước 2. Tính feature bằng pandas (`VNSTOCK__ML__FEATURES__SOURCE=compute`) thì HAR-log vẫn trùng tới 3e-14, còn
   LightGBM chênh 4e-4 QLIKE, vì cây nhạy với sai khác ở bit cuối của đầu vào.
 - DVC đang giữ bản kéo 23/12/2026 (`make data-pull`), không phải bản của báo cáo. Train trên bản đó thì khoảng test dời 9 phiên
   và ra khoảng 0,6258 / 0,5772; thứ tự mô hình không đổi. Bản 10/12 hỏi chủ khối ML, kiểm bằng `data_version` ở trên.

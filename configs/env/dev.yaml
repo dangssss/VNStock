@@ -10,10 +10,9 @@ logging:
   format: console
 ml:
   data:
-    # Máy DS: nến lấy từ bản kéo một lượt (data/interim/dnse_bars_1d_stock.parquet), không lấy gold.bars_1d trên lake.
-    # Lake nối lịch sử giá chưa điều chỉnh với 14 ngày đã điều chỉnh sau GDKHQ (ADR-0013 Bối cảnh), nên tới khi DE kéo
-    # lại lịch sử cho mã vừa qua GDKHQ (ADR-0013 mục Ingestion), train dev và job ml-train dùng cùng nguồn với lần chạy
-    # chính thức của M3. staging/prod giữ source: delta của base.yaml.
+    # Máy DS: nến lấy từ bản kéo một lượt (data/interim/dnse_bars_1d_stock.parquet), vì mọi số của báo cáo gắn với bản này.
+    # gold.bars_1d trên lake dùng được từ khi rest_ingest kéo lại lịch sử mã vừa qua GDKHQ (log
+    # 2026-12-24-ingestion-price-scale). Đọc lake: VNSTOCK__ML__DATA__SOURCE=delta. staging/prod giữ delta của base.yaml.
     source: dnse_crawl
   features:
     # Máy DS không có lake: job Spark (image vnstock/spark) ghi Delta vào thư mục này, train trên host đọc bằng delta-rs.

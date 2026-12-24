@@ -33,15 +33,15 @@ class CheckedBars:
 
 
 def load_exchange_history(cfg: MLConfig) -> pd.DataFrame | None:
-    """Bảng sàn tại từng ngày (gần đúng, EDA 06). Không có file thì trả ``None`` — gate sẽ báo dùng sàn hiện tại."""
+    """Bảng sàn tại từng ngày (gần đúng, EDA 06; gồm lần cả sàn HNX chuyển sang HOSE ngày 28/12/2026).
+
+    Không có file thì trả ``None`` — gate sẽ báo dùng sàn hiện tại.
+    """
     path = cfg.data.exchange_history
     if not path.exists():
         log.warning("không có %s — so biên độ theo sàn hiện tại", path)
         return None
-    h = pd.read_parquet(path, columns=["symbol", "exchange", "valid_from", "valid_to"])
-    for c in ("valid_from", "valid_to"):
-        h[c] = pd.to_datetime(h[c]).astype("datetime64[ns]")
-    return h
+    return pd.read_csv(path, keep_default_na=False, parse_dates=["valid_from", "valid_to"])
 
 
 def load_checked_bars(
@@ -68,6 +68,8 @@ def load_checked_bars(
         last_good = load_last_good(cfg.data.last_good)
         hint = f"; snapshot tốt gần nhất: {last_good.data_version} ({last_good.last_date})" if last_good else ""
         log.error("DQ gate fail trên %s%s", version, hint)
+    for c in res.report.failed("warn"):
+        log.warning("DQ gate: %s — %s", c.name, c.detail)
     checked = CheckedBars.of(res, version, source.name)
     save_last_good(cfg.data.last_good, checked.snapshot)
     return checked

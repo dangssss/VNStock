@@ -11,7 +11,7 @@ import pytest
 
 from vnstock_common.settings import load_settings
 from vnstock_ml.config import load_config
-from vnstock_ml.data import DQGateError, load_checked_bars
+from vnstock_ml.data import DQGateError, load_checked_bars, load_exchange_history
 from vnstock_ml.data.calendar import StaleDataError, TradingCalendar, check_freshness
 from vnstock_ml.data.price_limits import band_limits
 from vnstock_ml.data.quality import clean_bars
@@ -187,6 +187,75 @@ def test_upcom_so_voi_high_low_phien_truoc_va_nhan_nhieu_san():
     assert not row(clean_bars(df, exchange_history=hist, **KW), "BBB", 10).breach
 
 
+def test_nhan_upcom_cua_lake_nhu_nhan_cua_ban_keo():
+    """Gold ghi ``UPCOM``, lịch sử sàn ghi ``UPCoM``. Sau ngày cuối của bảng lịch sử, sàn lấy từ nến: hai cách viết phải
+    ra cùng cờ, nếu không mọi phiên tăng giảm của mã UPCoM thành vượt biên độ."""
+    history = pd.DataFrame({"symbol": ["AAA"], "exchange": ["UPCoM"], "valid_from": [SESS[0]], "valid_to": [SESS[9]]})
+    flags = []
+    for label in ("UPCoM", "UPCOM"):
+        df = make_bars(exchange=label)
+        for i in range(12, len(SESS)):
+            set_close(df, "AAA", i, 11_200)  # +12 % rồi giữ giá: trong biên độ UPCoM 15 %
+        res = clean_bars(df, exchange_history=history, **KW)
+        assert set(res.bars["exchange"]) == {"UPCoM"} and not row(res, "AAA", 12).breach
+        flags.append(res.bars[["breach", "bad_return", "is_jump", "ex_at"]])
+    pd.testing.assert_frame_equal(*flags)
+
+
+def test_ca_san_hnx_chuyen_sang_hose():
+    """23/12/2026 là phiên cuối trên HNX, 28/12 là phiên đầu trên HOSE. Nhãn hiện tại đổi cho cả lịch sử, còn bảng ngành
+    chỉ làm lại thứ hai hằng tuần nên nhãn cũ sống thêm vài phiên: hai chiều đều phải ra đúng sàn của ngày đó."""
+    history = load_exchange_history(load_config(load_settings("dev", environ={})))
+    sess = pd.DatetimeIndex([*pd.bdate_range("2026-11-16", "2026-12-23"), *pd.bdate_range("2026-12-28", "2026-12-31")])
+    for label in ("HOSE", "HNX"):
+        df = make_bars(sess, ("PVS", "FPT"), exchange=label)
+        df.loc[df.symbol == "FPT", "exchange"] = "HOSE"
+        for i in range(26, len(sess)):
+            set_close(df, "PVS", i, 10_900, d=sess)  # +9 % ngày 22/12: hợp lệ ở HNX
+        for i in range(30, len(sess)):
+            set_close(df, "PVS", i, 11_900, d=sess)  # +9 % ngày 30/12: vượt biên độ HOSE
+        res = clean_bars(df, exchange_history=history, **KW)
+        ex = res.bars.pivot(index="trade_date", columns="symbol", values="ex_at")
+        assert set(ex.loc[:"2026-12-23", "PVS"]) == {"HNX"} and set(ex.loc["2026-12-28":, "PVS"]) == {"HOSE"}
+        assert set(ex["FPT"]) == {"HOSE"}
+        assert not row(res, "PVS", 26, sess).breach and row(res, "PVS", 30, sess).breach
+
+
+def test_het_bang_san_chi_bao_ma_da_doi_san():
+    """Bảng sàn dừng ở một ngày, nến thì thêm mỗi phiên: chỉ báo "phải đoán" ở mã có sàn hiện tại khác đoạn cuối."""
+    df = make_bars()
+    end = {"valid_from": [SESS[0]] * 2, "valid_to": [SESS[9]] * 2}
+    history = pd.DataFrame({"symbol": ["AAA", "BBB"], "exchange": ["HOSE", "HNX"], **end})
+    res = clean_bars(df[df.symbol.isin(["AAA", "BBB"])], exchange_history=history, **KW)
+    assert res.report.counts["no_exchange_history"] == len(SESS) - 10  # BBB sau phiên thứ 10
+    assert set(res.bars.loc[res.bars.symbol == "BBB", "ex_at"].iloc[10:]) == {"HOSE"}
+
+
+def test_bang_san_di_cung_repo():
+    """Staging, prod không có thư mục ``data`` của máy DS: bảng sàn phải nằm trong image, qua ``configs/``."""
+    h = load_exchange_history(load_config(load_settings("prod", environ={})))
+    h = h.sort_values(["symbol", "valid_from"])
+    assert h.notna().all(axis=None) and (h["valid_from"] <= h["valid_to"]).all()
+    assert not (h["valid_from"] <= h.groupby("symbol")["valid_to"].shift(1)).any()  # các đoạn không chồng nhau
+    assert {s for x in h["exchange"] for s in x.split("|")} == {"HOSE", "HNX", "UPCoM"}
+    moved = h[h["valid_from"] == "2026-12-28"]
+    assert len(moved) == 299 and set(moved["exchange"]) == {"HOSE"}
+    assert h.loc[h["exchange"] == "HNX", "valid_to"].max() == pd.Timestamp("2026-12-25")
+
+
+def test_ma_moi_chua_co_san_khong_lam_hong_gate():
+    """Mã vừa lên sàn, bảng ngành chưa có nên ``exchange`` trống: chưa biết biên độ nào thì đạt một sàn là đủ."""
+    df = make_bars()
+    df.loc[df.symbol == "AAA", "exchange"] = None
+    for i in range(12, len(SESS)):
+        set_close(df, "AAA", i, 11_200)  # +12 %: trong biên độ UPCoM
+    for i in range(20, len(SESS)):
+        set_close(df, "AAA", i, 14_000)  # +25 %: ngoài mọi biên độ
+    res = clean_bars(df, **KW)
+    assert not row(res, "AAA", 12).breach and row(res, "AAA", 20).is_jump
+    assert set(res.bars.loc[res.bars.symbol == "AAA", "ex_at"]) == {"HOSE|HNX|UPCoM"}
+
+
 def test_hose_truoc_2013_bien_do_5_phan_tram():
     d = pd.bdate_range("2012-06-04", periods=30)
     df = make_bars(sessions=d)
@@ -236,6 +305,17 @@ def test_phien_cuoi_thieu_ca_thi_truong():
     assert not res2.report.passed
 
 
+def test_phien_cuoi_thieu_han_mot_san():
+    """24/12/2026: cả sàn HNX nghỉ, tổng số mã còn 76 % nên luật chung vẫn qua. Phải thấy cảnh báo, không chặn."""
+    df = make_bars()
+    df.loc[df.symbol == "EEE", "exchange"] = "HNX"
+    assert check(clean_bars(df, **KW), "last_session_exchanges").passed
+    res = clean_bars(df[~((df.trade_date == SESS[-1]) & (df.symbol == "EEE"))], **KW)
+    c = check(res, "last_session_exchanges")
+    assert not c.passed and "HNX" in c.detail and "HOSE" not in c.detail
+    assert check(res, "last_session_coverage").passed and res.report.passed
+
+
 # ── điểm vào load_checked_bars ────────────────────────────────────────────────────────────────────────────────────
 
 
@@ -245,7 +325,7 @@ def cfg(tmp_path):
     return dataclasses.replace(
         base,
         data=dataclasses.replace(
-            base.data, last_good=tmp_path / "last_good.json", exchange_history=tmp_path / "khong_co.parquet"
+            base.data, last_good=tmp_path / "last_good.json", exchange_history=tmp_path / "khong_co.csv"
         ),
     )
 
@@ -257,6 +337,15 @@ def test_qua_gate_thi_ghi_last_good(tmp_path, cfg):
     assert out.snapshot.data_version.startswith("sha256:")
     assert load_last_good(cfg.data.last_good) == out.snapshot
     assert out.snapshot.last_date == f"{SESS[-1]:%Y-%m-%d}"
+
+
+def test_canh_bao_cua_gate_hien_trong_log(tmp_path, cfg, caplog):
+    p = tmp_path / "bars.parquet"
+    df = make_bars()
+    df.loc[df.symbol == "EEE", "exchange"] = "HNX"
+    df[~((df.trade_date == SESS[-1]) & (df.symbol == "EEE"))].to_parquet(p, index=False)
+    load_checked_bars(cfg, source=ParquetSource(p))
+    assert any("last_session_exchanges" in r.getMessage() and r.levelname == "WARNING" for r in caplog.records)
 
 
 def test_khong_qua_gate_thi_raise_va_giu_last_good(tmp_path, cfg):

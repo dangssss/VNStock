@@ -174,7 +174,7 @@ ml:                               # khối ML — ADR-0013; đọc qua vnstock_m
   data:                           # nguồn nến ngày (T031)
     source: delta                 # delta = gold.bars_1d trên lake | parquet = file export gold | dnse_crawl = bản kéo trên máy DS
     path: data/interim/dnse_bars_1d_stock.parquet          # cho parquet / dnse_crawl; tương đối với gốc repo
-    exchange_history: data/interim/ml_exchange_history_approx.parquet  # sàn tại từng ngày, gần đúng (EDA 06) — chờ bảng của DE
+    exchange_history: configs/ml/ml_exchange_history_approx.csv  # sàn tại từng ngày, gần đúng (EDA 06) — chờ bảng của DE
     last_good: data/interim/ml_last_good.json              # snapshot qua DQ gate gần nhất (T033)
   features:                       # T080: gold.ml_features do job Spark ghi (ADR-0013 mục 3); log 2026-12-22-ml-features-spark-t080
     source: table                 # table = train/predict/monitor đọc bảng | compute = tính bằng pandas (parity, ablation, test)

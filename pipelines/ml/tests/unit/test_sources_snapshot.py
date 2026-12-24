@@ -67,6 +67,13 @@ def test_schema_thieu_cot_bat_buoc():
         )
 
 
+def test_ten_san_cua_lake_ve_nhan_chuan():
+    gold = to_vnd(crawl_frame()).drop(columns="bar_time")
+    assert conform(gold.assign(exchange=["UPCOM", None]))["exchange"].tolist() == ["UPCoM", pd.NA]
+    with pytest.raises(SchemaError, match="STO"):  # nguồn đổi cách ghi: dừng, không chấm sai biên độ trong im lặng
+        conform(gold.assign(exchange="STO"))
+
+
 def test_doc_file_va_loc_ngay(tmp_path):
     p = tmp_path / "crawl.parquet"
     crawl_frame().to_parquet(p, index=False)

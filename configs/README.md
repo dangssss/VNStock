@@ -10,6 +10,7 @@ configs/
 │   ├── dev.yaml      # laptop thành viên (make up-<role>, .env)
 │   ├── staging.yaml  # bản demo (nhánh staging, make stg-*, .env.staging)
 │   └── prod.yaml     # máy chủ chung của team (make up-all)
+├── ml/ml_exchange_history_approx.csv   # sàn của từng mã theo ngày, cho cổng kiểm của khối ML
 ├── spark/spark-defaults.conf   # mount vào Spark master/worker/submit
 └── logging.yaml
 ```
