@@ -10,6 +10,9 @@ Quy tắc:
 
 | Ngày | Loại | Mục |
 |---|---|---|
+| 2026-12-24 | Quyết định | [HNX chuyển sang HOSE từ 28/12/2026: thiếu bảng sàn theo ngày thì khối ML bỏ nhầm thêm 12.269 lợi suất thật mà cổng kiểm vẫn qua; đưa bảng sàn vào `configs/ml/`, thêm cảnh báo khi cả một sàn không có nến; σ̂ của mã HNX thấp đi vì hai phiên nghỉ](2026-12-24-ml-hnx-to-hose.md) |
+| 2026-12-24 | Số đo | [Khối ML chạy lần đầu trên lake (HDFS, Kafka, MongoDB, API): 6.474 dự báo trùng bản kéo riêng; train lại, LightGBM thấp hơn HAR-log 7,77 % QLIKE test; hai lỗi về tên sàn; bắt đầu chấm bóng 24/12](2026-12-24-ml-first-lake-run.md) |
+| 2026-12-24 | Sự cố | [Nến ngày trong lake: lịch sử nối hai thang giá (38 mã trong 9 phiên), ba ngày có hai nến (552 nến sai), `history` làm đầy RAM, MongoDB thiếu index; sau khi sửa khớp bản kéo một lượt ở 3.527.080 nến](2026-12-24-ingestion-price-scale.md) |
 | 2026-12-24 | Số đo | [Chạy lại ablation và permutation importance trên bộ feature hiện tại: vẫn giữ v1, một lần fit dịch QLIKE trung vị 0,05 % và tới 0,7 % khi đầu vào đổi rất ít, `pk5` không còn ổn định ở mức từng feature; LightGBM lần đầu qua đủ 8 luật của cổng, chưa promote (M4: T062, T067, T071)](2026-12-24-ml-ablation-rerun.md) |
 | 2026-12-24 | Số đo | [Chấm thử 14 phiên sau bản kéo 10/12: 9 phiên đủ nhãn có sai số nằm giữa khoảng lịch sử, HAR-log lúc phục vụ trùng từng bit với backtest, LightGBM hơn 2,7 % (chưa đủ phiên để promote); nguồn điều chỉnh giá mà không điều chỉnh khối lượng nên có mã bị loại oan](2026-12-24-ml-new-sessions.md) |
 | 2026-12-24 | Số đo | [Dựng lại số của báo cáo từ bản clone sạch (C17 đạt): đi qua bảng feature của Spark thì trùng tuyệt đối mọi ô; tính feature bằng pandas thì LightGBM chênh 4e-4 QLIKE; train trong container Linux lệch dưới 1e-12; số khi thiếu bảng sàn và khi dùng bản nến 23/12 trên DVC (M6: T093)](2026-12-24-ml-reproduce-t093.md) |
