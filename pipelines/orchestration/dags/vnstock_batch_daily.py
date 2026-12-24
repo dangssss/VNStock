@@ -1,8 +1,9 @@
 """After the close: closing REST snapshot → silver corp events/results → daily bars → market snapshot + volatility.
 
-Non-trading days stop at the gate (DNSE working dates). The closing snapshot replaces rest-ingest's 15:05 loop step;
-bars waits for hdfs_sink to flush it to bronze. corp_events runs before market because the market job needs ex-date
-reference prices from it. ``history`` (1D/1H/1m of tracked symbols, off-hours) runs alongside, it feeds tomorrow.
+Non-trading days stop at the gate (DNSE working dates). The closing snapshot replaces rest-ingest's 15:05 loop step and
+pulls the full history of stocks DNSE rescaled after an ex-date; bars waits for hdfs_sink to flush it to bronze.
+corp_events runs before market because the market job needs ex-date reference prices from it. ``history`` (1D of stocks
+without a recorded history, off-hours) runs alongside, it feeds tomorrow.
 The gold writes are Airflow assets: vnstock_quality_daily starts when market_snapshot and sector_volatility land,
 vnstock_ml_daily when bars_1d lands.
 Writes to gold are checked by the dataset's run_on:write quality rules inside the job (a failing error check fails

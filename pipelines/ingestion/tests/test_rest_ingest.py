@@ -3,17 +3,19 @@
 from __future__ import annotations
 
 import threading
+import time
 from dataclasses import dataclass
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 
+import mongomock
 import pytest
 
 from vnstock_common import market_calendar as cal
 from vnstock_common.contracts import load_registry, record_errors
 from vnstock_common.settings import load_settings
 from vnstock_ingestion.rest_ingest.bars import bar_records
-from vnstock_ingestion.rest_ingest.jobs import RestIngest, RestIngestConfig
-from vnstock_ingestion.rest_ingest.state import MemoryState
+from vnstock_ingestion.rest_ingest.jobs import RecordingProducer, RestIngest, RestIngestConfig
+from vnstock_ingestion.rest_ingest.state import MemoryState, MongoState
 
 REG = load_registry()
 DAY = 86_400
@@ -116,6 +118,53 @@ def test_quota_guard_blocks_over_budget():
     assert s.use_quota(80, guard=100) and not s.use_quota(30, guard=100) and s.use_quota(20, guard=100)
 
 
+def test_mongo_state_keeps_the_recorded_closes_next_to_the_history():
+    state = MongoState(mongomock.MongoClient()["ops"])
+    state.mark_have("FPT", "1D", 5000)
+    state.mark_have("HPG", "1D", 4000)
+    state.mark_have("FPT", "1m", 900)
+    assert state.closes() == {}  # history from before closes were recorded: pulled again once
+    state.save_closes({"FPT": {"2026-12-22": 95.5, "2026-12-23": 96.0}, "NEW": {}})
+    assert state.closes() == {"FPT": {"2026-12-22": 95.5, "2026-12-23": 96.0}, "NEW": {}}
+    assert state.have("1D") == {"FPT", "HPG", "NEW"} and state.have("1m") == {"FPT"}
+    assert state.db["ingest_state"].find_one({"_id": "FPT|1D"})["bars"] == 5000
+
+
+# ── Kafka delivery ───────────────────────────────────────────────────
+def test_send_waits_for_acks_and_refuses_after_a_loss():
+    class PendingFuture:
+        def add_callback(self, fn):
+            self.ok = fn
+
+        def add_errback(self, fn):
+            self.fail = fn
+
+    class SlowKafka:
+        def __init__(self):
+            self.futures = []
+
+        def send(self, topic, key=None, value=None):
+            self.futures.append(PendingFuture())
+            return self.futures[-1]
+
+    kafka = SlowKafka()
+    out = RecordingProducer(kafka, max_pending=2)
+    sender = threading.Thread(target=lambda: [out.send("t", value=i) for i in range(3)], daemon=True)
+    sender.start()
+    deadline = time.monotonic() + 5
+    while len(kafka.futures) < 2 and time.monotonic() < deadline:
+        time.sleep(0.01)
+    sender.join(0.1)
+    assert sender.is_alive() and len(kafka.futures) == 2  # the third one waits for an ack
+    kafka.futures[0].ok(Meta("t", 0, 7))
+    sender.join(5)
+    assert not sender.is_alive() and len(kafka.futures) == 3 and out.offsets == {"t": {"0": 7}}
+    kafka.futures[1].fail(TimeoutError("Expiring 50 record(s)"))
+    with pytest.raises(RuntimeError, match="Expiring 50"):
+        out.send("t", value=3)
+    assert len(kafka.futures) == 3 and out.failed == 1
+
+
 # ── jobs ─────────────────────────────────────────────────────────────
 def test_snapshot_covers_stocks_and_indexes(cfg):
     ingest, kafka, state = make(cfg)
@@ -145,9 +194,11 @@ def test_snapshot_respects_quota(cfg):
 def test_history_only_fetches_missing_and_marks_done(cfg):
     ingest, kafka, state = make(cfg)
     state.mark_have("FPT", "1D", 5000)
+    state.save_closes({"FPT": {"2026-11-26": 46.9}})
     doc = ingest.history()
     assert {b["symbol"] for b in kafka.on("dnse.bars.v1")} == {"HPG"}
     assert doc["symbols"] == 1 and state.have("1D") == {"FPT", "HPG"}
+    assert state.closes()["HPG"] == {"2026-11-24": 46.9, "2026-11-25": 46.9, "2026-11-26": 46.9}
     assert ingest.history() == {}  # nothing left
 
 
@@ -159,11 +210,13 @@ def test_history_with_undelivered_messages_marks_nothing(cfg, monkeypatch):
 
     alerts = []
     monkeypatch.setattr("vnstock_ingestion.rest_ingest.jobs.ops_alert", lambda msg, **kw: alerts.append(msg))
-    state = MemoryState()
-    ingest = RestIngest(cfg, FakeRest(), LossyKafka(), state)
+    state, rest = MemoryState(), FakeRest()
+    cfg.workers = 1
+    ingest = RestIngest(cfg, rest, LossyKafka(), state)
     with pytest.raises(RuntimeError, match="not delivered"):
         ingest.history()
-    assert state.have("1D") == set()  # retried on the next run
+    assert state.have("1D") == set() and state.closes() == {}  # retried on the next run
+    assert [c[0] for c in rest.calls] == ["FPT"]  # no quota spent on HPG once a message is lost
     assert state.runs[-1]["status"] == "lost" and state.runs[-1]["lost"] > 0 and alerts
 
 
@@ -197,6 +250,101 @@ def test_invalid_bar_is_dead_lettered(cfg):
     doc = ingest.snapshot()
     assert doc["rejected"] == 3 and doc["records"] == 0 and doc["status"] == "empty"
     assert len(kafka.on("ops.deadletter.v1")) == 3
+
+
+# ── one price scale per symbol (DNSE rescales the whole history after an ex-date) ──
+class MarketRest(FakeRest):
+    """FakeRest that honours start/end; ``closes[symbol] = {days ago: close}``."""
+
+    def __init__(self, **closes: dict[int, float]) -> None:
+        super().__init__()
+        self.closes = closes
+
+    def instruments(self):
+        return [{"symbol": s, "marketId": "STO", "securityGroupId": "ST"} for s in self.closes]
+
+    def ohlc(self, symbol, resolution, start, end, kind="STOCK"):
+        super().ohlc(symbol, resolution, start, end, kind)  # records the call
+        midnight = cal.now_vn().replace(hour=0, minute=0, second=0, microsecond=0)
+        bars = sorted((int((midnight - timedelta(days=n)).timestamp()), c) for n, c in self.closes[symbol].items())
+        return [{"t": t, "o": c, "h": c, "l": c, "c": c, "v": 100} for t, c in bars if start <= t <= end]
+
+
+def ago(n: int) -> str:
+    return (cal.now_vn().date() - timedelta(days=n)).isoformat()
+
+
+def closes_sent(kafka, kind):
+    return [(b["symbol"], b["close"]) for b in kafka.on("dnse.bars.v1") if b["kind"] == kind]
+
+
+def test_rescaled_history_is_pulled_again_in_the_same_snapshot(cfg):
+    cfg.indexes = []
+    rest = MarketRest(FPT={400: 80.0, 3: 100.0, 2: 101.0, 0: 102.0}, HPG={400: 20.0, 2: 25.0, 0: 26.0})
+    ingest, kafka, state = make(cfg, rest)
+    ingest.history()
+    assert state.closes()["FPT"] == {ago(400): 80.0, ago(3): 100.0, ago(2): 101.0}  # not today's: it still moves
+    kafka.messages.clear()
+    assert ingest.snapshot()["rescaled"] == [] and closes_sent(kafka, "history") == []
+
+    rest.closes["FPT"] = {400: 40.0, 3: 50.0, 2: 50.5, 0: 51.0}  # 2:1 split
+    kafka.messages.clear()
+    assert ingest.snapshot()["rescaled"] == ["FPT"]
+    assert closes_sent(kafka, "history") == [("FPT", c) for c in (40.0, 50.0, 50.5, 51.0)]
+    bars = kafka.on("dnse.bars.v1")  # batch keeps the latest ingest of a bar → the new history must be the latest
+    times = {
+        k: {b["ingest_time"] for b in bars if b["symbol"] == "FPT" and b["kind"] == k} for k in ("snapshot", "history")
+    }
+    assert max(times["snapshot"]) < min(times["history"])
+    kafka.messages.clear()
+    assert ingest.snapshot()["rescaled"] == [] and closes_sent(kafka, "history") == []  # recorded on the new scale
+
+
+def test_failed_repull_is_tried_again_by_the_next_snapshot(cfg):
+    cfg.indexes = []
+    rest = MarketRest(FPT={400: 80.0, 2: 100.0})
+    ingest, kafka, _ = make(cfg, rest)
+    ingest.history()
+    rest.closes["FPT"] = {400: 40.0, 2: 50.0}
+    cfg.ohlc_quota_guard = 2  # 1 used by history, 1 by this snapshot: nothing left for the full pull
+    kafka.messages.clear()
+    assert ingest.snapshot()["rescaled"] == ["FPT"] and closes_sent(kafka, "history") == []
+    cfg.ohlc_quota_guard = 100
+    assert ingest.snapshot()["rescaled"] == ["FPT"]
+    assert closes_sent(kafka, "history") == [("FPT", 40.0), ("FPT", 50.0)]
+
+
+def test_snapshot_reads_from_the_last_recorded_session(cfg):
+    """Illiquid stock, or a lake that was off for weeks: no gap, and always a close to compare with."""
+    cfg.indexes = []
+    rest = MarketRest(FPT={60: 10.0, 40: 11.0})
+    ingest, kafka, state = make(cfg, rest)
+    ingest.history()
+    rest.closes["FPT"] |= {30: 11.5, 1: 12.0}
+    kafka.messages.clear()
+    assert ingest.snapshot()["rescaled"] == []
+    assert closes_sent(kafka, "snapshot") == [("FPT", 11.0), ("FPT", 11.5), ("FPT", 12.0)]
+    assert state.closes()["FPT"] == {ago(40): 11.0, ago(30): 11.5, ago(1): 12.0}
+
+
+def test_snapshot_does_not_vouch_for_a_history_nobody_recorded(cfg):
+    cfg.indexes = []
+    ingest, kafka, state = make(cfg, MarketRest(FPT={400: 80.0, 2: 100.0}))
+    state.mark_have("FPT", "1D", 2)  # pulled before closes were recorded, maybe on an old scale
+    assert ingest.snapshot()["rescaled"] == [] and state.closes() == {}
+    assert ingest.history()["symbols"] == 1 and set(state.closes()) == {"FPT"}
+
+
+def test_empty_answer_keeps_the_recorded_closes(cfg):
+    cfg.indexes = []
+    rest = MarketRest(FPT={400: 80.0, 2: 100.0}, NEW={})
+    ingest, _, state = make(cfg, rest)
+    ingest.history()
+    before = state.closes()
+    assert before["NEW"] == {} and ingest.history() == {}  # never traded: recorded as such, not asked again
+    rest.closes["FPT"] = {}
+    assert ingest.snapshot()["rescaled"] == []
+    assert ingest.history(["FPT"])["errors"] == 1 and state.closes() == before
 
 
 # ── reference data: instruments + refs ───────────────────────────────

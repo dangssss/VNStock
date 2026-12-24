@@ -2,7 +2,9 @@
 
 - snapshot  every ``snapshot_every_minutes`` during trading hours + once at ``close_snapshot_at``:
             last ``snapshot_lookback_days`` of 1D bars for every listed stock + every index (1 request/symbol).
-- history   once a day outside trading hours: stocks without 1D history → full 1D history (from 2000).
+            Past closes that differ from the recorded ones mean DNSE rescaled that symbol after an ex-date: its full
+            history is pulled again in the same run, so bronze never joins two price scales (1D only).
+- history   once a day outside trading hours: stocks without recorded closes → full 1D history (from 2000).
 - backfill  every ``backfill_every_minutes``: tracked symbols without history → 1D / 1H / 1m at full depth.
 - instruments  once a day: full symbol list (every security group) → bronze.dnse_instruments.
 - refs      trading days from ``refs_start_at``, in a background thread throttled to the secdef quota
@@ -32,7 +34,7 @@ from vnstock_common import market_calendar as cal
 from vnstock_common.kafka_io import ContractRouter
 from vnstock_common.slack import ops_alert
 from vnstock_ingestion.dnse_client import RestClient, pick_secdef
-from vnstock_ingestion.rest_ingest.bars import API_RESOLUTION, bar_records
+from vnstock_ingestion.rest_ingest.bars import API_RESOLUTION, bar_records, finished_closes
 from vnstock_ingestion.rest_ingest.reference import instrument_record, ref_record
 from vnstock_ingestion.rest_ingest.state import State
 
@@ -40,6 +42,8 @@ log = logging.getLogger(__name__)
 BARS, REFS, INSTRUMENTS = "bronze.dnse_bars", "bronze.dnse_refs", "bronze.dnse_instruments"
 PRODUCER_NAME = "pipelines/ingestion/rest_ingest"
 _DAYS = re.compile(r"^P(\d+)D$")
+MAX_PENDING = 5_000  # messages without a broker ack before send() waits
+CHECK_SESSIONS = 10  # finished sessions whose closes are recorded per symbol
 
 
 @dataclass
@@ -71,20 +75,36 @@ class RestIngestConfig:
 class RecordingProducer:
     """Wraps a Kafka producer: last offset per (topic, partition) and failed deliveries, via send callbacks.
 
-    No future is kept (a full 1D history is ~1M bars), and a message the client gives up on (expired batch,
+    No future is kept (a full 1D history is ~3.5M bars), and a message the client gives up on (expired batch,
     broker unreachable) is counted — kafka-python's ``flush()`` does not raise for those.
+    ``send`` waits while ``max_pending`` messages have no ack: kafka-python 3 has no ``buffer_memory``, so the worker
+    threads would queue faster than its sender thread ships, until the container is out of memory.
     """
 
-    def __init__(self, producer: Any) -> None:
+    def __init__(self, producer: Any, max_pending: int = MAX_PENDING) -> None:
         self.producer = producer
         self.offsets: dict[str, dict[str, int]] = {}
         self.failed = 0
         self.last_error = ""
         self._lock = threading.Lock()
+        self._slots = threading.BoundedSemaphore(max_pending)
+
+    def check(self) -> None:
+        """Raise once a message was lost: the run has to be redone (``Run.finish``), so nothing more is spent on it."""
+        if self.failed:
+            raise RuntimeError(f"run already lost messages: {self.last_error}")
 
     def send(self, topic: str, key: Any = None, value: Any = None) -> Any:
-        future = self.producer.send(topic, key=key, value=value)
-        if future is not None:
+        self.check()
+        self._slots.acquire()
+        try:
+            future = self.producer.send(topic, key=key, value=value)
+        except Exception:
+            self._slots.release()
+            raise
+        if future is None:
+            self._slots.release()
+        else:
             future.add_callback(self._delivered)
             future.add_errback(self._failed)
         return future
@@ -93,11 +113,13 @@ class RecordingProducer:
         with self._lock:
             part = self.offsets.setdefault(md.topic, {})
             part[str(md.partition)] = max(part.get(str(md.partition), -1), md.offset)
+        self._slots.release()
 
     def _failed(self, exc: Exception) -> None:
         with self._lock:
             self.failed += 1
             self.last_error = str(exc)[:120]
+        self._slots.release()
 
     def flush(self) -> None:
         if hasattr(self.producer, "flush"):
@@ -183,18 +205,23 @@ class RestIngest:
     def asset_type(self, symbol: str) -> str:
         return "INDEX" if symbol in self.cfg.indexes else "STOCK"
 
-    def fetch(self, run: Run, symbol: str, resolution: str, start: datetime, kind: str) -> int:
+    def fetch(self, run: Run, symbol: str, resolution: str, start: datetime, kind: str) -> list[dict]:
+        run.out.check()
         now = datetime.now(UTC)
         api_res = API_RESOLUTION[resolution]
         bars = self.rest.ohlc(symbol, api_res, int(start.timestamp()), int(now.timestamp()), self.asset_type(symbol))
         run.send(BARS, bar_records(symbol, api_res, bars, kind, self.asset_type(symbol), run.id, now))
         if kind == "snapshot" and bars and bars[-1].get("v") is not None:
             self.liquidity[symbol] = float(bars[-1]["c"]) * float(bars[-1]["v"])
-        return len(bars)
+        return bars
 
     # ── jobs ──────────────────────────────────────────────────────────
     def snapshot(self) -> dict:
-        """Last N days of 1D bars for all stocks + indexes (feeds 24h/7d views and top-volume in batch)."""
+        """Last N days of 1D bars for all stocks + indexes (feeds 24h/7d views and top-volume in batch).
+
+        A symbol whose last recorded session is older than N days is read from that session on: a lake that was off for
+        weeks gets no gap, and there is always a recorded close to compare with.
+        """
         symbols = self.stock_universe() + sorted(self.cfg.indexes)
         if not self.state.use_quota(len(symbols), self.cfg.ohlc_quota_guard):
             return {}
@@ -202,39 +229,64 @@ class RestIngest:
         midnight = cal.now_vn().replace(hour=0, minute=0, second=0, microsecond=0)
         start = midnight - timedelta(days=self.cfg.snapshot_lookback_days)
         t0 = time.time()
+        recorded = self.state.closes()
+        same_scale: dict[str, dict[str, float]] = {}
+        rescaled: list[str] = []
 
         def one(sym: str) -> None:
+            old, since = recorded.get(sym), start
+            if old:
+                since = min(start, datetime.fromisoformat(max(old)).replace(tzinfo=midnight.tzinfo))
             try:
-                self.fetch(run, sym, "1D", start, "snapshot")
+                new = finished_closes(self.fetch(run, sym, "1D", since, "snapshot"))
             except Exception as e:
                 run.error(sym, e)
+                return
+            if old is None or not new:  # history() has not recorded it yet · DNSE answered nothing: keep the record
+                return
+            first = since.date().isoformat()
+            if any(new.get(day) != close for day, close in old.items() if day >= first):
+                rescaled.append(sym)
+            else:
+                same_scale[sym] = dict(sorted(new.items())[-CHECK_SESSIONS:])
 
         with ThreadPoolExecutor(max_workers=self.cfg.workers) as pool:
             list(pool.map(one, symbols))
         if len(run.errors) > len(symbols) * 0.05:
             ops_alert(f"⚠️ rest_ingest snapshot: {len(run.errors)}/{len(symbols)} symbols failed", sample=run.errors[:3])
-        return run.finish(symbols=len(symbols), seconds=round(time.time() - t0))
+        doc = run.finish(symbols=len(symbols), seconds=round(time.time() - t0), rescaled=sorted(rescaled))
+        self.state.save_closes({s: c for s, c in same_scale.items() if c != recorded[s]})
+        if rescaled:
+            log.info("DNSE rescaled %s: pulling their full history again", ", ".join(sorted(rescaled)))
+            self.history(sorted(rescaled))
+        return doc
 
     def history(self, only: list[str] | None = None) -> dict:
-        """Stocks without 1D history → full 1D history."""
-        symbols = only or [s for s in self.stock_universe() if s not in self.state.have("1D")]
+        """Full 1D history of ``only``, or of every stock without recorded closes: a new symbol, or a history pulled
+        before closes were recorded, whose price scale nobody can vouch for."""
+        recorded = self.state.closes()
+        symbols = only or [s for s in self.stock_universe() if s not in recorded]
         if not symbols or not self.state.use_quota(len(symbols), self.cfg.ohlc_quota_guard):
             return {}
         run = Run("history", self.producer, self.state)
         start = self.cfg.history_start("1D", datetime.now(UTC))
 
-        def one(sym: str) -> tuple[str, int | None]:
+        def one(sym: str) -> tuple[int, dict[str, float]] | None:
             try:
-                return sym, self.fetch(run, sym, "1D", start, "history")
+                bars = self.fetch(run, sym, "1D", start, "history")
+                if not bars and recorded.get(sym):
+                    raise RuntimeError("no bars for a symbol that had some")
+                return len(bars), finished_closes(bars[-CHECK_SESSIONS - 1 :])
             except Exception as e:
                 run.error(sym, e)
-                return sym, None
+                return None
 
         with ThreadPoolExecutor(max_workers=self.cfg.workers) as pool:
-            done = [(s, n) for s, n in pool.map(one, symbols) if n is not None]
+            done = {s: r for s, r in zip(symbols, pool.map(one, symbols), strict=True) if r}
         doc = run.finish(symbols=len(done))
-        for sym, n in done:
+        for sym, (n, _) in done.items():
             self.state.mark_have(sym, "1D", n)
+        self.state.save_closes({sym: closes for sym, (_, closes) in done.items()})
         return doc
 
     def backfill(self, only: list[str] | None = None) -> dict:
@@ -247,15 +299,21 @@ class RestIngest:
         if not targets or not self.state.use_quota(n_requests, self.cfg.ohlc_quota_guard):
             return {}
         run, now, counts = Run("backfill", self.producer, self.state), datetime.now(UTC), {}
+        closes = {}
         for sym in targets:
             for res in self.cfg.history_depth:
                 try:
-                    counts[(sym, res)] = self.fetch(run, sym, res, self.cfg.history_start(res, now), "backfill")
+                    bars = self.fetch(run, sym, res, self.cfg.history_start(res, now), "backfill")
                 except Exception as e:
                     run.error(f"{sym}:{res}", e)
+                    continue
+                counts[(sym, res)] = len(bars)
+                if res == "1D":
+                    closes[sym] = finished_closes(bars[-CHECK_SESSIONS - 1 :])
         doc = run.finish(symbols=len(targets))
         for (sym, res), n in counts.items():
             self.state.mark_have(sym, res, n)
+        self.state.save_closes(closes)
         return doc
 
     def instruments(self) -> dict:

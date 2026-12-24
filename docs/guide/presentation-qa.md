@@ -86,7 +86,7 @@ Giới thiệu tên đề tài và 5 thành viên: DE-1 Khánh, DE-2 Sơn (lead)
 - Ba lần vòng lặp quay lại khâu thu thập:
   - **L1:** nến ngày của hôm nay chưa có trong phiên → thêm bước snapshot chốt phiên lúc 15:10.
   - **L2:** 1.098 nến trùng vì DNSE đổi giờ đóng dấu nến → thêm luật vào DQ gate.
-  - **L3:** lịch sử trong lake chưa được điều chỉnh sau ngày GDKHQ → kéo lại `history(only=…)`.
+  - **L3:** lịch sử trong lake chưa được điều chỉnh sau ngày GDKHQ → `snapshot` nhớ giá đóng cửa 10 phiên, thấy DNSE đổi giá phiên cũ thì kéo lại cả lịch sử mã đó.
 
 **Hỏi đáp**
 - *"Sao không dùng Kappa?"* Kafka chỉ giữ 7 ngày, nên không replay được lịch sử. Phần sửa giá sau GDKHQ phải làm trên toàn bộ lịch sử (ADR-0001). Uber cũng giới hạn retention vì cùng lý do.

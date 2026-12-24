@@ -35,6 +35,12 @@ uv run python -m vnstock_ingestion.rest_ingest refs 20             # giá TC/tr�
 uv run python -m vnstock_ingestion.rest_ingest                     # vòng lặp: lịch 6'/10'/chốt 15:05/history/refs 08:01
 ```
 
+**Một thang giá cho mỗi mã.** Sau ngày GDKHQ, DNSE sửa lại toàn bộ giá quá khứ của mã đó. `history` và `snapshot` ghi giá
+đóng cửa 10 phiên đã xong gần nhất vào Mongo `ops.ingest_state` (trường `closes`). `snapshot` lần sau thấy giá của phiên cũ
+khác giá đã ghi thì kéo lại cả lịch sử mã đó ngay trong lượt chạy, nên lake không nối giá cũ với giá mới. Danh sách mã kéo
+lại nằm ở `ops.ingest_runs.rescaled`. Mã chưa có `closes` (mã mới, hoặc lake nạp từ trước khi có luật này) được `history`
+kéo lại một lần. Nến 1H/1m không áp dụng: chưa có bảng nào đọc chúng.
+
 Có Airflow (prod, `make up-all`) thì từng lệnh trên chạy thành task của DAG (`vnstock_ingestion_daily`,
 `vnstock_batch_intraday`, `vnstock_batch_daily`), **không** bật vòng lặp. Vòng lặp chỉ là service `rest-ingest` ở profile
 `rest-loop` (role `de-ingest`); chạy cả hai thì DNSE bị gọi hai lần.

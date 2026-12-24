@@ -34,6 +34,11 @@ Sau đó bật 9 DAG (Airflow tạo DAG ở trạng thái pause) và chạy tay 
 **Nạp lịch sử nến lần đầu** (`rest_ingest history`, ~3,5 triệu nến): chạy `make load-mode` trước, để ES, Kibana và Spark
 streaming không tranh RAM với Kafka và sink. Xong thì `make up-all` lại.
 
+**Lake đã nạp từ trước 24/12/2026** có thể nối hai thang giá trong cùng một mã. Sau khi cập nhật code, lượt `history` đầu tiên
+tự kéo lại mọi mã chưa ghi giá đóng cửa (đo trên máy DS: 1.515 mã, 3.528.820 nến, 870 giây), nên cũng cần `make load-mode`. Sau
+đó `make spark-job J=bars` tính lại gold và gửi lịch sử mới của các mã đổi giá sang Mongo
+([log](../log/2026-12-24-ingestion-price-scale.md)).
+
 `make up-all` **không** bật `rest-ingest` (profile `rest-loop`): trên prod, Airflow gọi REST DNSE theo DAG. Bật cả hai thì
 DNSE bị gọi hai lần và quota OHLC/secdef cạn gấp đôi.
 

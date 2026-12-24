@@ -8,7 +8,7 @@ from __future__ import annotations
 
 from datetime import UTC, datetime
 
-from vnstock_common.market_calendar import trade_date
+from vnstock_common.market_calendar import now_vn, trade_date
 
 # DNSE API resolution → contract resolution
 RESOLUTIONS = {"1D": "1D", "1H": "1H", "1": "1m"}
@@ -47,3 +47,10 @@ def bar_records(
             }
         )
     return out
+
+
+def finished_closes(bars: list[dict]) -> dict[str, float]:
+    """``trade_date → close`` of the sessions before today (today's bar still moves)."""
+    today = now_vn().date().isoformat()
+    closes = {trade_date(datetime.fromtimestamp(int(b["t"]), UTC).isoformat()): b["c"] for b in bars}
+    return {day: close for day, close in closes.items() if day < today}

@@ -20,6 +20,8 @@ class State(Protocol):
     def use_quota(self, n: int, guard: int) -> bool: ...
     def have(self, resolution: str) -> set[str]: ...
     def mark_have(self, symbol: str, resolution: str, n: int) -> None: ...
+    def closes(self) -> dict[str, dict[str, float]]: ...
+    def save_closes(self, closes: dict[str, dict[str, float]]) -> None: ...
     def record_run(self, doc: dict) -> None: ...
     def last_run(self, kind: str) -> datetime | None: ...
     def done_on(self, task: str, day: str) -> set[str]: ...
@@ -50,6 +52,15 @@ class MongoState:
             {"_id": f"{symbol}|{resolution}"}, {"$set": {"bars": n, "fetched_at": datetime.now(UTC)}}, upsert=True
         )
 
+    def closes(self) -> dict[str, dict[str, float]]:
+        """symbol → ``{trade_date: close}`` of the last finished sessions, on the scale its 1D history is stored in."""
+        rows = self.db["ingest_state"].find({"closes": {"$exists": True}}, {"closes": 1})
+        return {x["_id"].split("|")[0]: x["closes"] for x in rows}
+
+    def save_closes(self, closes: dict[str, dict[str, float]]) -> None:
+        for sym, c in closes.items():
+            self.db["ingest_state"].update_one({"_id": f"{sym}|1D"}, {"$set": {"closes": c}}, upsert=True)
+
     def record_run(self, doc: dict) -> None:
         self.db["ingest_runs"].insert_one(doc)
 
@@ -71,6 +82,7 @@ class MemoryState:
     def __init__(self) -> None:
         self.quota: dict[str, int] = {}
         self.history: dict[str, int] = {}
+        self.recorded: dict[str, dict[str, float]] = {}
         self.runs: list[dict] = []
         self.markers: dict[tuple[str, str], str] = {}
 
@@ -86,6 +98,12 @@ class MemoryState:
 
     def mark_have(self, symbol: str, resolution: str, n: int) -> None:
         self.history[f"{symbol}|{resolution}"] = n
+
+    def closes(self) -> dict[str, dict[str, float]]:
+        return dict(self.recorded)
+
+    def save_closes(self, closes: dict[str, dict[str, float]]) -> None:
+        self.recorded.update(closes)
 
     def record_run(self, doc: dict) -> None:
         self.runs.append(doc)
