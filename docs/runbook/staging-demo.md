@@ -113,12 +113,12 @@ Trong lúc demo **không** chạy job Spark (cần thêm ~2 GB) và không chạ
 | 10–13 | DS | MLflow: experiment `vnstock-volatility` → Models → `@champion`. Nói rõ đây là baseline của code ML cũ (xem ghi chú dưới), rồi trình bày hướng dựng lại: quy ước tên run và 4 tag bắt buộc (`pipelines/ml/README.md`), lộ trình M0–M6 (ADR-0013) | Baseline có version + alias; lineage mới: `data_version`, `feature_set_version`, `git_commit`, `fold` |
 | 13–15 | DE (tuỳ chọn) | `docker kill vnstock-staging-alert-engine-1` → `make stg-ps` | Tự khởi động lại (`restart: unless-stopped`) |
 
-**Ghi chú phần DS.** Khối ML đang dựng lại (#48), `vnstock_ml.train` có lại từ M3 nhưng mới chạy trên máy DS (bản kéo DNSE),
-`.predict` có lại ở M5. MLflow
+**Ghi chú phần DS.** Khối ML dựng lại xong ở `main` (#65, #67: train, predict, monitor, hai DAG), nhưng mọi số đo tới 24/12
+là trên máy DS với bản kéo DNSE. Chừng nào staging chưa build lại image `vnstock/ml`, `vnstock/spark` và chưa train thì MLflow
 staging còn giữ những gì `stg-init` cũ đã tạo trước #48: run `naive-vol20` và `hgb` (metric `mae`, `fold_mae`, tag cũ
 `data_version`, `git_commit`, `model`, `target`) và model `vnstock-volatility@champion`. Đừng `make stg-reset` trước buổi
-demo: volume MLflow mới sẽ trống và không còn gì để cho xem. Trang dự báo trên Streamlit cũng không có số mới vì không
-còn job predict.
+demo: volume MLflow mới sẽ trống và không còn gì để cho xem. Trang dự báo trên Streamlit cũng chỉ có số
+mới sau khi job predict chạy trên staging.
 
 Nếu đường vào từ xa lỗi giữa buổi: demo tại chỗ bằng `localhost:8501` và `localhost:5000` trên máy chủ, hoặc dùng ảnh chụp dự phòng.
 Lỗi khác: [troubleshooting](troubleshooting.md).

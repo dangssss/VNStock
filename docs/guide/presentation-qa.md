@@ -15,7 +15,7 @@ Ai được hỏi về phần nào thì trả lời phần đó (cột *Người
 3. Thừa nhận giới hạn trước khi bị hỏi:
    - Một broker Kafka và một node, nên có điểm lỗi đơn.
    - Luồng realtime chỉ phủ 44–45 mã.
-   - Khối ML đang dựng lại, số M3 nằm trên nhánh chưa merge.
+   - Khối ML chưa có số đo trên staging: mọi số lấy trên máy DS, từ bản kéo DNSE 10/12. Mô hình phục vụ là HAR-log; LightGBM chưa được promote.
    - Chưa đo độ trễ đầu–cuối.
 
 ## Bản đồ nhanh: chủ đề → file
@@ -38,9 +38,10 @@ Ai được hỏi về phần nào thì trả lời phần đó (cột *Người
 | Streamlit | `services/app/src/vnstock_app/views/*.py` | DA |
 | Kibana | `infra/kibana/{kibana_setup.py,vnstock.ndjson}` | DA |
 | Metric dùng chung | `contracts/metrics/{market,risk}.yaml` | DA |
-| ML (main) | `pipelines/ml/README.md`, `pipelines/ml/src/vnstock_ml/tracking/conventions.py` | DS |
-| ML (rebuild M1–M3) | nhánh `feat/ml-rebuild`: `pipelines/ml/src/vnstock_ml/{data,features,labels.py,modeling,train.py}` | DS |
-| ML (M4: LightGBM, tuning, ablation) | chưa push (máy DS); MLflow experiment `vnstock-volatility` | DS |
+| ML: train, predict, monitor | `pipelines/ml/README.md`; `pipelines/ml/src/vnstock_ml/{train,predict,monitor}.py`, `training/`, `serving/`, `monitoring/` | DS |
+| ML: feature, nhãn, chất lượng nến | `pipelines/ml/src/vnstock_ml/{features,data}/`, `labels.py`; job Spark `features/job.py` ghi `gold.ml_features` | DS |
+| ML: cổng duyệt, registry | `pipelines/ml/src/vnstock_ml/{governance,tracking}/`; MLflow experiment `vnstock-volatility` | DS |
+| ML: tuning, ablation, so sánh thuật toán | `docs/log/2026-12-16-ml-{lgbm-tuning-t061,ablation-t062}.md`, `docs/log/2026-12-23-ml-alternatives-t069.md`, `notebooks/ds/` | DS |
 | EDA của ML | `docs/log/2026-12-11-ml-eda.md`, `notebooks/ds/20261211-dang-eda-0{1..5}*.ipynb`, `…20261212-dang-eda-06*` | DS |
 | Compose, RAM, preset | `infra/compose/*.yml`, `Makefile`, `docs/guide/dev-roles.md` | Lead |
 | Load test | `infra/scripts/load/{load_sampler,load_report}.py`, `runs/load-20261127.jsonl` | Lead |
@@ -108,7 +109,7 @@ Giới thiệu tên đề tài và 5 thành viên: DE-1 Khánh, DE-2 Sơn (lead)
 - Use case cạnh tranh nhau: cảnh báo cần độ tươi, xếp hạng cần dữ liệu đã sửa đúng, ML cần lịch sử tái lập được.
 
 **Hỏi đáp**
-- *"Q4 'prescriptive' ở đâu?"* Luật cảnh báo trong `contracts/rules/alerts/default.yaml`, chạy bởi `pipelines/speed/src/vnstock_speed/alerts/engine.py`. Model ML sẽ tham gia qua luật `ml_band_breach` loại `ml_signal` (ADR-0013 mục 10): đã khai trong contract nhưng đang tắt, chờ predict (T081) và alert engine (T085).
+- *"Q4 'prescriptive' ở đâu?"* Luật cảnh báo trong `contracts/rules/alerts/default.yaml`, chạy bởi `pipelines/speed/src/vnstock_speed/alerts/engine.py`. Model ML sẽ tham gia qua luật `ml_band_breach` loại `ml_signal` (ADR-0013 mục 10): đã khai trong contract nhưng đang tắt, chờ alert engine đọc dự báo (T085).
 
 **Tra:** báo cáo §1.2 (Scaling Challenges), `tables/analytical_questions.tex`.
 
@@ -264,7 +265,7 @@ Giới thiệu tên đề tài và 5 thành viên: DE-1 Khánh, DE-2 Sơn (lead)
 
 ## 12–13 · Machine learning 1/2 và 2/2 (DS)
 
-**Ý chính:** dự báo biến động thực hiện 5 phiên cho khoảng 254 mã thanh khoản mỗi ngày, trên cả ba sàn. Các mốc cổ điển (naive, EWMA, HAR-log, GARCH) là thước đo cần vượt; LightGBM là model chính, đang tuning (M4).
+**Ý chính:** dự báo biến động thực hiện 5 phiên cho khoảng 254 mã thanh khoản mỗi ngày, trên cả ba sàn. Các mốc cổ điển (naive, EWMA, HAR-log, GARCH) là thước đo cần vượt; LightGBM có QLIKE thấp hơn mọi mốc trên fold chấm và đang là `@challenger`; mô hình phục vụ là HAR-log (`@champion`).
 
 **Nói gì (slide 12, phạm vi và cách chấm)**
 - Ba sàn, biên độ lấy theo ngày:
@@ -277,28 +278,31 @@ Giới thiệu tên đề tài và 5 thành viên: DE-1 Khánh, DE-2 Sơn (lead)
 
 **Nói gì (slide 13, model và kết quả)**
 - Mốc: HAR-log gộp, cửa sổ 1 năm, QLIKE 0,630, tốt hơn naive hiệu chỉnh 20,2 %, fold tệ nhất +9,5 %.
-- LightGBM: objective gamma trên y², nên ½ deviance = QLIKE. Early stopping trên 126 phiên cuối của cửa sổ train (cách 5 phiên) rồi fit lại toàn cửa sổ.
+- LightGBM: QLIKE 0,583, tốt hơn naive hiệu chỉnh 26,1 % (KPI 10 %) và hơn HAR-log 7,3 % (khoảng tin cậy 95 % 4,0–11,0; DM một phía p = 0,0009). Thắng HAR ở cả 6 fold, fold sát nhất +1,7 %.
+- Cách train LightGBM: objective gamma trên y², nên ½ deviance = QLIKE. Early stopping trên 126 phiên cuối của cửa sổ train (cách 5 phiên) rồi fit lại toàn cửa sổ.
 - Chọn model: Latin hypercube 30 cấu hình + ablation feature, chỉ trên validation. So model bằng Diebold–Mariano, hiệu chỉnh Holm khi so nhiều ứng viên.
-- MLflow: 101 run; mỗi model × role một parent run, mỗi fold một child run; model log dạng pyfunc có signature.
+- MLflow (máy DS): hơn 550 run tính đến 24/12; mỗi model × role một parent run, mỗi fold một child run; model log dạng pyfunc có signature.
 
 **Hỏi đáp**
-- *"Kết quả LightGBM đâu?"* **Chưa công bố.** M4 đang tuning; code `lgbm`, `tuning`, `ablation` chưa push lên GitHub (17/12). Chỉ trình bày phương pháp và cổng promote. DS chốt số trước buổi bảo vệ thì thêm một dòng vào bảng.
+- *"Sao chọn LightGBM mà không phải XGBoost, Random Forest hay LSTM?"* Đã đo cả bốn trên cùng 19 feature, cùng fold, cùng 30 lượt dò tham số: QLIKE 0,5805–0,5836, không cặp nào khác LightGBM có ý nghĩa. Giữ LightGBM vì train nhanh nhất trong bốn (4,2 giây mỗi fold, XGBoost 8,5) và cho kết quả trùng từng bit ở mọi số luồng CPU.
+- *"Cái gì làm nên phần thắng HAR-log?"* Khoảng 70 % đến từ feature: hồi quy tuyến tính với đủ 19 feature đã hơn HAR 5,1 %. Phần thêm của LightGBM so với hồi quy đó là 2,3 %, chưa có ý nghĩa thống kê.
+- *"Tốt hơn mà sao chưa đưa LightGBM vào phục vụ?"* LightGBM qua đủ 8 luật của cổng (24/12), nhưng ADR-0013 còn đòi chấm bóng ít nhất 2 tuần trên dữ liệu thật rồi mới promote qua PR. HAR-log đứng trước để lúc nào cũng có chỗ quay về.
 - *"Sao 254 mà không phải 302?"* 302 là trung bình 4 năm (log M2); 254 là trên 6 fold chấm (31.950 ô / 126 phiên), 297 trên validation (37.431 ô).
 - *"Sao dùng trung vị GTGD?"* Ít bị một phiên thoả thuận lớn kéo lệch hơn trung bình (`features/grid.py`, `roll(..., "median")`).
 - *"Sao gamma objective?"* Với nhãn y² và dự báo h², ½ deviance của phân phối gamma bằng đúng QLIKE, nên model tối ưu đúng thước đo báo cáo (log M3 mục thước đo).
 - *"Tại sao Holm?"* Khi so nhiều ứng viên với HAR-log, p-value DM phải hiệu chỉnh đa kiểm định, nếu không sẽ có ứng viên "thắng" do may.
-- *"Số này đã merge chưa?"* Chưa. Mốc nằm trên nhánh `feat/ml-rebuild` (`ead6f08`, log `8eed07c`); `main` chỉ có quy ước MLflow.
+- *"Số này đã merge chưa?"* Rồi: khối ML vào `main` ở PR 65 (23/12), dự báo theo ngành ở PR 67 (24/12). Số tái lập được: clone sạch, chạy lại, dự báo trùng tuyệt đối (`docs/log/2026-12-24-ml-reproduce-t093.md`).
 - *"Sao chọn HAR-log mà không chọn HAR mức?"* Luật chọn khai trước trên validation; DM giữa hai bản p = 0,73; không đổi lựa chọn sau khi xem fold chấm.
 - *"Naive hiệu chỉnh là gì?"* σ̂² = c·cc20², c tối ưu QLIKE trên cửa sổ train; so với naive thô thì mọi model được tặng ~9 % skill chỉ nhờ chỉnh thang.
 - *"Ảnh MLflow có run cũ `hgb`?"* Slide Demo 3 đã thay bằng ảnh run LightGBM (`lgbm-v1-01f8bd04-*`). Staging có thể vẫn còn run cũ.
 
 **Tra / tái hiện**
 - `docs/03-architecture/adr/0013-ml-block-mlops-lifecycle.md` (§1, §4, §5 cổng promote).
-- Cấu hình: `configs/env/base.yaml` mục `ml.universe`, `ml.training` (nhánh ML).
+- Cấu hình: `configs/env/base.yaml` mục `ml.universe`, `ml.training`.
 - DQ gate: `pipelines/ml/src/vnstock_ml/data/quality.py`; biên độ, sàn theo ngày: `data/price_limits.py` (`band_limits`, `exchange_at`).
-- Log nhánh: `docs/log/2026-12-15-ml-{dq-gate,features-labels,walk-forward-baselines}.md`.
-- Chạy lại mốc: `git switch feat/ml-rebuild`, rồi `python -m vnstock_ml.train baselines --garch-top 50 --sanity` (~5,5 phút) hoặc `make build S=ml-train && make job J=ml-train`.
-- LightGBM / tuning / ablation: hỏi DS (code trên máy Đăng, chưa push).
+- Log: `docs/log/2026-12-15-ml-{dq-gate,features-labels,walk-forward-baselines}.md`; số ↔ run MLflow: `docs/log/2026-12-23-ml-report-ch7.md`, `docs/log/2026-12-24-ml-ablation-rerun.md`.
+- Chạy lại mốc: `python -m vnstock_ml.train baselines --garch-top 50 --sanity` (~5,5 phút) hoặc `make build S=ml-train && make job J=ml-train`.
+- Dựng lại số của báo cáo từ bản clone sạch: `pipelines/ml/README.md`, mục cùng tên. Cần bản nến 10/12, hỏi DS.
 
 ## 14 · Data DevOps (Lead)
 
@@ -350,11 +354,10 @@ Demo trực tiếp làm theo kịch bản 15 phút trong `docs/runbook/staging-d
 
 ## 19 · Future & conclusion (Lead)
 
-**Ý chính:** ba thách thức đều có lời giải. Hạn chế lớn nhất: một broker, một node, ML chưa promote.
+**Ý chính:** ba thách thức đều có lời giải. Hạn chế lớn nhất: một broker, một node, khối ML chưa có số đo trên staging.
 
 **Nói gì:** Definition of Done của việc tiếp theo:
-- M4: model qua cổng validation.
-- M5: chấm điểm hằng ngày, có fallback và monitoring; DAG ML quay lại.
+- ML: hai DAG chạy hằng ngày trên staging, chấm bóng LightGBM ≥ 2 tuần rồi mới promote.
 - Trang Dự báo trên Streamlit.
 - Đo p95 độ trễ đầu–cuối ≤ 3 s tại API.
 - Cụm Kafka nhiều broker.
@@ -368,6 +371,6 @@ Demo trực tiếp làm theo kịch bản 15 phút trong `docs/runbook/staging-d
 | Lambda tốn hai đường code? | Có. Team giảm chi phí bằng transform DataFrame dùng chung cho batch và streaming; reconcile đo độ lệch giữa hai đường mỗi ngày | ADR-0001, `jobs/views.py`, `streaming/transform.py` |
 | Spark có thật sự cần với dữ liệu này? | Batch view tính lại toàn lịch sử (3,5 triệu nến trong 161 s ở local mode); Structured Streaming cho đường speed; đây cũng là yêu cầu của môn học | `docs/log/2026-12-01-ram-presets.md` |
 | Sao Airflow không chạy luôn service dài hạn? | Airflow chạy job có điểm kết thúc. Service chạy liên tục để Compose giữ (`restart: unless-stopped`); Airflow chỉ kiểm sức khoẻ | `pipelines/orchestration/README.md` |
-| Model có rò rỉ tương lai? | Luật `s + 5 < t`; universe và sàn lấy point-in-time tại ngày t; test `test_pit.py`, `test_split.py` (nhánh ML) | log M2, M3 |
+| Model có rò rỉ tương lai? | Luật `s + 5 < t`; universe và sàn lấy point-in-time tại ngày t; test `test_pit.py`, `test_split.py` | log M2, M3 |
 | Dữ liệu có được phép phân phối? | Không. Chỉ dùng nội bộ; tin tức chỉ lưu metadata; Streamlit có mật khẩu | ADR-0009, problem framing §6 |
 | Số liệu load test cũ? | Đo 27/11 trên VM 7,75 GB, trước khi có Airflow, chưa có ATO. Kế hoạch đo lại trên VM 12 GB có trong báo cáo | `infra/scripts/load/` |

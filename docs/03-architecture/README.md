@@ -22,7 +22,7 @@ Quyết định công nghệ và lý do: [ADR](adr/).
 | | HDFS + Delta Lake | `infra/docker/hadoop` | `namenode`, `datanode` | lake | DE |
 | | Spark batch jobs | `pipelines/batch/…/jobs` | `spark-master/worker` | lake | DE + DA |
 | | Airflow (9 DAG, cả 4 lớp) | `pipelines/orchestration/dags` | `airflow` | orchestration | DE |
-| ML | ml-trainer, registry (đang dựng lại, ADR-0013) | `pipelines/ml/…/tracking`; `train` ở M3 | MLflow `mlflow` | ml | DS |
+| ML | ml-trainer, registry (ADR-0013) | `pipelines/ml/…/train`, `…/governance`, `…/tracking` | `ml-train` (job), MLflow `mlflow` | jobs, ml; Airflow `vnstock_ml_training` | DS |
 | | ml-features, ml-prediction, ml-monitor | `pipelines/ml/…/features/job`, `…/predict`, `…/monitor` | `ml-features` (job Spark), `ml-predict`, `ml-monitor` (job) | jobs; Airflow `vnstock_ml_daily` | DS |
 | Serving | Mongo (rt + batch + app) | `contracts/datasets/*` (serving) | `mongo` | (luôn) | DE |
 | | Elasticsearch / Kibana | — | `elasticsearch`, `kibana` | search | DE |
@@ -56,7 +56,7 @@ Quyết định công nghệ và lý do: [ADR](adr/).
 1. **Realtime:** DNSE WS → `producer-dnse` → `dnse.tick.v1` → Spark Streaming → `silver.tick` (Delta) + `serving_rt` (Mongo)
    → API → Streamlit. Song song, alert engine đánh giá luật → `alerts.fired.v1` → notifier → Slack.
 2. **Batch:** Kafka → `hdfs-sink` → bronze (Delta) → Airflow 15:30 → Spark jobs → gold → `serving_batch` + Parquet exports.
-3. **ML** (đang dựng lại theo ADR-0013, chạy lại từ M5): `gold.ml_features` → train walk-forward (MLflow) → `@champion`
+3. **ML** (ADR-0013): `gold.ml_features` → train walk-forward (MLflow) → `@champion`
    → Airflow `vnstock_ml_daily` (Asset `bars_1d`) → `gold.price_predictions`, `gold.sector_predictions` + `ml.predictions.v1`.
 4. **Tin tức:** Senses → `news-crawler` → `news.raw.v1` → `news-processor` → `news.tagged.v1` → ES + Mongo.
 
