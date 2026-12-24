@@ -73,7 +73,7 @@ uv sync --all-packages --extra spark && uv run pytest pipelines/batch/tests/test
 | Job | Đọc | Ghi | Phục vụ |
 |---|---|---|---|
 | `sectors` | `bronze.dnse_sectors` + `bronze.dnse_instruments` (bản chụp mới nhất) | `silver.sector_map` (overwrite) | Mongo `serving_batch.sectors` |
-| `bars` | `bronze.dnse_bars` 1D cổ phiếu + `silver.sector_map` | `gold.bars_1d` (merge `symbol, trade_date`) | Parquet `/lake/exports/gold/bars_1d` |
+| `bars` | `bronze.dnse_bars` 1D cổ phiếu + `silver.sector_map` | `gold.bars_1d` (merge `symbol, trade_date`) | Parquet `/lake/exports/gold/bars_1d`; Mongo `serving_batch.bars_1d` (10 ngày gần nhất + cả lịch sử của mã mới hoặc mã vừa đổi thang giá) |
 | `market` | `gold.bars_1d` + `bronze.dnse_refs` của ngày | `gold.market_snapshot` (thay partition ngày) | Mongo `serving_batch.market_snapshot` |
 | `volatility` | `gold.bars_1d` | `gold.sector_volatility` (overwrite) | Parquet `/lake/exports/gold/sector_volatility` |
 | `compact` | mọi bảng Delta trong contract | OPTIMIZE + VACUUM 7 ngày | — |

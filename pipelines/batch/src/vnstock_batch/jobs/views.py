@@ -36,10 +36,13 @@ VN = ZoneInfo("Asia/Ho_Chi_Minh")
 EXCHANGES = {"STO": "HOSE", "STX": "HNX", "UPX": "UPCOM"}
 PRICE_UNIT = 1_000  # bronze price: thousand VND
 MONGO_BARS_DAYS = 10  # job bars re-sends the last N days of daily bars to Mongo (late corrections included)
+MONGO_BARS_INDEXES = [["symbol", "trade_date"], ["trade_date"]]  # chart of one symbol · 7-day volume of the market
+BAR = ["open_vnd", "high_vnd", "low_vnd", "close_vnd", "volume_shares"]
 
 
-def latest_by(df: DataFrame, keys: list[str], order: str = "ingest_time") -> DataFrame:
-    w = Window.partitionBy(*keys).orderBy(F.col(order).desc_nulls_last())
+def latest_by(df: DataFrame, keys: list[str], order: str = "ingest_time", *ties: str) -> DataFrame:
+    """One row per ``keys``: the highest ``order``, then the highest of each ``ties`` column."""
+    w = Window.partitionBy(*keys).orderBy(*(F.col(c).desc_nulls_last() for c in (order, *ties)))
     return df.withColumn("_rn", F.row_number().over(w)).where("_rn = 1").drop("_rn")
 
 
@@ -81,10 +84,13 @@ def sector_map(sectors: DataFrame, instruments: DataFrame) -> DataFrame:
 
 
 def bars_1d(bars: DataFrame, sectors: DataFrame, since: date | None = None) -> DataFrame:
-    """bronze.dnse_bars → one daily bar per (stock, trade_date) in VND, latest ingest wins, % vs previous close."""
-    b = latest_by(
-        bars.where((F.col("resolution") == "1D") & (F.col("asset_type") == "STOCK")), ["symbol", "trade_date"]
-    )
+    """bronze.dnse_bars → one daily bar per (stock, trade_date) in VND, latest ingest wins, % vs previous close.
+
+    When DNSE moved its daily stamp from 07:00 to 09:00 (27/12/2022, 07/04 and 10/04/2023) it returned both bars in one
+    answer, so with one ``ingest_time``: the larger volume is the full session, 09:00 on a tie.
+    """
+    daily = bars.where((F.col("resolution") == "1D") & (F.col("asset_type") == "STOCK"))
+    b = latest_by(daily, ["symbol", "trade_date"], "ingest_time", "volume", "bar_time")
     w = Window.partitionBy("symbol").orderBy("trade_date")
 
     def vnd(c: str) -> Any:
@@ -194,16 +200,35 @@ def job_sectors(lake: Lake, **_: Any) -> dict:
     return {"symbols": n, "mongo": mongo}
 
 
+def rewritten_symbols(new: DataFrame, old: DataFrame) -> list[str]:
+    """Symbols whose daily bars in ``new`` are not the ones in ``old``: DNSE rescales a whole history after an ex-date
+    (rest_ingest pulls it again), or the symbol is new. One order-free hash per symbol, cheaper than joining all bars.
+    """
+
+    def seal(df: DataFrame, name: str) -> DataFrame:
+        return df.groupBy("symbol").agg(F.bit_xor(F.xxhash64("trade_date", *BAR)).alias(name))
+
+    both = seal(new, "new").join(seal(old, "old"), "symbol", "left")
+    return sorted(r.symbol for r in both.where(~F.col("new").eqNullSafe(F.col("old"))).select("symbol").collect())
+
+
 def job_bars(lake: Lake, since: date | None = None, **_: Any) -> dict:
-    """``since`` limits what is written (Delta + Mongo); without it Delta gets everything and Mongo the last
-    ``MONGO_BARS_DAYS`` days (the first fill of serving_batch.bars_1d: ``bars --since 2000-01-01``)."""
+    """``since`` limits what is written (Delta + Mongo). Without it Delta gets everything and Mongo the last
+    ``MONGO_BARS_DAYS`` days plus the full history of every symbol whose older bars changed: the price chart reads all
+    days from Mongo, a rescaled history left on the old scale would show a jump that never happened."""
     df = bars_1d(lake.read("bronze.dnse_bars"), lake.read("silver.sector_map"), since).cache()
+    older = F.col("trade_date") < F.lit(since or default_since(MONGO_BARS_DAYS))
+    rewritten = []
+    if since is None:  # compared before gold is replaced
+        rewritten = rewritten_symbols(df.where(older), lake.read("gold.bars_1d").where(older))
     lake.write(df, "gold.bars_1d")
-    mongo_since = since or default_since(MONGO_BARS_DAYS)
-    mongo = lake.to_mongo(df.where(F.col("trade_date") >= F.lit(mongo_since)), "gold.bars_1d")
+    mongo = lake.to_mongo(df.where(~older | F.col("symbol").isin(rewritten)), "gold.bars_1d", MONGO_BARS_INDEXES)
     n, last = df.count(), df.agg(F.max("trade_date")).first()[0]
     df.unpersist()
-    return {"rows": n, "last_trade_date": str(last), "mongo": mongo, "exports": lake.export_parquet("gold.bars_1d")}
+    exports = lake.export_parquet("gold.bars_1d")
+    counts = {"rows": n, "last_trade_date": str(last), "mongo": mongo, "rewritten": len(rewritten)}
+    log.info("bars: history rewritten for %d symbols %s", len(rewritten), rewritten[:20])
+    return {**counts, "exports": exports}
 
 
 def job_market(lake: Lake, day: date | None = None, **_: Any) -> dict:

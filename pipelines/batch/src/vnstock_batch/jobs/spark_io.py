@@ -17,7 +17,7 @@ from __future__ import annotations
 
 import logging
 import os
-from collections.abc import Iterable
+from collections.abc import Iterable, Sequence
 from datetime import UTC, datetime
 from typing import Any
 
@@ -162,8 +162,10 @@ class Lake:
             out.append(path)
         return out
 
-    def to_mongo(self, df: DataFrame, name: str) -> int:
-        """Upsert ``df`` (contract columns) into the dataset's mongo serving target(s). Returns documents written."""
+    def to_mongo(self, df: DataFrame, name: str, indexes: Sequence[Sequence[str]] = ()) -> int:
+        """Upsert ``df`` (contract columns) into the dataset's mongo serving target(s). Returns documents written.
+
+        ``indexes``: column lists the API filters on. Built after the first write, then left as they are."""
         targets = self.serving(name, "mongo")
         uri = os.getenv(self.settings["serving"]["mongo"]["uri_env"], "")
         if not targets or not uri:
@@ -178,6 +180,7 @@ class Lake:
         for target in targets:
             db, coll = target.split(".", 1)
             n = _upsert_partitions(rows, uri, db, coll, keys, [c for c, t in types.items() if t == "timestamp"])
+            _ensure_indexes(uri, db, coll, indexes)
         return n
 
 
@@ -189,6 +192,16 @@ def _mongo_ready(name: str, typ: str) -> Column:
     if typ == "date":
         return F.date_format(c, "yyyy-MM-dd").alias(name)
     return c
+
+
+def _ensure_indexes(uri: str, db: str, coll: str, indexes: Sequence[Sequence[str]]) -> None:
+    if not indexes:
+        return
+    from pymongo import MongoClient
+
+    target = MongoClient(uri, serverSelectionTimeoutMS=10_000)[db][coll]
+    for cols in indexes:
+        target.create_index([(c, 1) for c in cols])
 
 
 def _upsert_partitions(df: DataFrame, uri: str, db: str, coll: str, keys: list[str], ts_cols: list[str]) -> int:
