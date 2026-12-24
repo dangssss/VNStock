@@ -10,6 +10,10 @@ Quy tắc:
 
 | Ngày | Loại | Mục |
 |---|---|---|
+| 2026-12-24 | Số đo | [Chạy lại ablation và permutation importance trên bộ feature hiện tại: vẫn giữ v1, một lần fit dịch QLIKE trung vị 0,05 % và tới 0,7 % khi đầu vào đổi rất ít, `pk5` không còn ổn định ở mức từng feature; LightGBM lần đầu qua đủ 8 luật của cổng, chưa promote (M4: T062, T067, T071)](2026-12-24-ml-ablation-rerun.md) |
+| 2026-12-24 | Số đo | [Chấm thử 14 phiên sau bản kéo 10/12: 9 phiên đủ nhãn có sai số nằm giữa khoảng lịch sử, HAR-log lúc phục vụ trùng từng bit với backtest, LightGBM hơn 2,7 % (chưa đủ phiên để promote); nguồn điều chỉnh giá mà không điều chỉnh khối lượng nên có mã bị loại oan](2026-12-24-ml-new-sessions.md) |
+| 2026-12-24 | Số đo | [Dựng lại số của báo cáo từ bản clone sạch (C17 đạt): đi qua bảng feature của Spark thì trùng tuyệt đối mọi ô; tính feature bằng pandas thì LightGBM chênh 4e-4 QLIKE; train trong container Linux lệch dưới 1e-12; số khi thiếu bảng sàn và khi dùng bản nến 23/12 trên DVC (M6: T093)](2026-12-24-ml-reproduce-t093.md) |
+| 2026-12-24 | Số đo | [Ba chỗ nối chưa có test: test đầu–cuối bằng đúng lệnh DAG gọi (5/5 lỗi cố ý bị bắt), CI build image ML và chạy job Spark, API dự báo thêm `model_alias`; phép kiểm C05 của ước lượng biến động](2026-12-24-ml-seams-e2e-ci-api.md) |
 | 2026-12-24 | Số đo | [Chạy lại job feature trên Spark thật sau khi sắp lại code: bảng trùng từng bit với bảng đang dùng (4.171.792 dòng); sửa chỗ Python giữ RAM trong lúc Spark tính, đỉnh 3.280 → 2.552 MiB](2026-12-24-ml-spark-rerun.md) |
 | 2026-12-24 | Quyết định | [Dự báo theo ngành `gold.sector_predictions` 1.0.0: trung bình đều dự báo của các mã, ngành từ 5 mã; vì sao không gộp theo phương sai; xếp hạng ngành ngang với biến động 20 phiên gần nhất, dấu của `score − baseline_score` không báo được tăng/giảm](2026-12-24-ml-sector-forecast.md) |
 | 2026-12-23 | Quyết định | [Rà và sắp lại code khối ML theo SOLID: `train.py` 2.409 → 55 dòng, gói `training/`, `evaluation/`, `experiments/`, bỏ phần không ai gọi, hình vẽ chuyển sang notebook; so cũ–mới: 99 file kết quả, 169 run MLflow, 369.362 ô predict/monitor không đổi (M6)](2026-12-23-ml-code-cleanup.md) |

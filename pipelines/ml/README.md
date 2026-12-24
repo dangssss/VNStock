@@ -126,7 +126,8 @@ make job J=ml-train        # baselines --garch-top 50 --sanity; đọc/ghi ./dat
 
 - Job cần `data/interim` có bản kéo nến, bảng sàn gần đúng và snapshot của DQ gate. Bản kéo nến: `make data-pull`, hoặc
   kéo lại từ DNSE bằng `make ml-crawl` (crawler REST + `python -m vnstock_ml.data.crawl_export`, ~15 phút); kéo lại
-  thì giá đã điều chỉnh và `data_version` đổi, nên `dvc add` + `make data-push` ngay sau đó.
+  thì giá đã điều chỉnh và `data_version` đổi, nên `dvc add` + `make data-push` ngay sau đó. Bảng sàn gần đúng chưa nằm
+  trong DVC, sinh lại bằng notebook ([mục dựng lại số](#dựng-lại-số-của-báo-cáo-từ-bản-clone-sạch-m6-t093), bước 2).
 - Đo ngày 15/12/2026: chạy 266 s, RAM đỉnh 3,06 GiB (anon), nên trần của job là 4g.
 - Kết quả trùng bản chạy từ venv: bảng HAR và naive lệch ≤ 1e-13; tham số GARCH lệch ≤ 5e-5, nên bảng top 50 trùng ở
   4 chữ số.
@@ -228,7 +229,7 @@ Test: `test_tuning.py` (rút cấu hình tái lập và phủ đều, không đ�
 
 Test: `test_candidates.py` (C02, lịch đáo hạn, nhóm thị trường), `test_ablation.py` (định nghĩa bộ, Holm khớp
 statsmodels, luật nhận, chạy từng vai, chặn chấm khi chưa chốt), `test_mlflow_io.py::test_run_ablation`. Số đo:
-[log T062](../../docs/log/2026-12-16-ml-ablation-t062.md).
+[log T062](../../docs/log/2026-12-16-ml-ablation-t062.md); bộ feature hiện tại: [log chạy lại 24/12](../../docs/log/2026-12-24-ml-ablation-rerun.md).
 
 ### Kiểm định thống kê (T063)
 
@@ -340,7 +341,7 @@ Test: `test_ranking.py`. Số đo: [log T066](../../docs/log/2026-12-17-ml-ranki
 |---|---|
 | `modeling/importance.py` | `permutation_importance`, `kendall_w`, `rank_stability` |
 
-Hình importance: [notebook hình của báo cáo](../../notebooks/ds/20261223-dang-m6-01-report-figures.ipynb). Test: `test_importance.py`. Số đo: [log T067](../../docs/log/2026-12-17-ml-importance-t067.md).
+Hình importance: [notebook hình của báo cáo](../../notebooks/ds/20261223-dang-m6-01-report-figures.ipynb). Test: `test_importance.py`. Số đo: [log T067](../../docs/log/2026-12-17-ml-importance-t067.md); bộ feature hiện tại: [log chạy lại 24/12](../../docs/log/2026-12-24-ml-ablation-rerun.md).
 
 ### Spark ML GBT so với LightGBM (T068)
 
@@ -435,7 +436,7 @@ không chép, để chạy lại cổng không đè bản mẫu của task trư�
 | `training/governance.py` | bước `governance`: gom bằng chứng → card → cổng → run MLflow |
 
 Test: `test_governance_policy.py`, `test_model_card.py`, `test_governance_evidence.py`. Kết quả và bản mẫu card:
-[log T071](../../docs/log/2026-12-20-ml-governance-t071.md), [log T072](../../docs/log/2026-12-20-ml-registry-t072.md).
+[log T071](../../docs/log/2026-12-20-ml-governance-t071.md), [log T072](../../docs/log/2026-12-20-ml-registry-t072.md); lần LightGBM qua đủ 8 luật: [log 24/12](../../docs/log/2026-12-24-ml-ablation-rerun.md).
 
 ### Registry: đăng ký, promote, rollback (T072)
 
@@ -598,6 +599,31 @@ Test: `test_monitor.py` (C16: PSI đúng). Thiết kế, ngưỡng, số đo:
 
 Test: `pipelines/orchestration/tests/test_ml_dags.py`, `test_registry.py`. Thiết kế, số đo:
 [log T083](../../docs/log/2026-12-21-ml-dags-t083.md).
+
+## Dựng lại số của báo cáo từ bản clone sạch (M6: T093)
+
+```bash
+uv sync --all-packages --frozen
+# 1. nến và danh mục mã của bản kéo 10/12/2026 (data_version sha256:f1b50df1…):
+#    data/interim/dnse_bars_1d_{stock,index}.parquet, data/raw/dnse/instruments.csv
+# 2. bảng sàn theo ngày → data/interim/ml_exchange_history_approx.parquet
+uv run jupyter execute notebooks/ds/20261211-dang-eda-01-data-quality.ipynb notebooks/ds/20261211-dang-eda-02-volatility.ipynb \
+  notebooks/ds/20261211-dang-eda-05-followups.ipynb notebooks/ds/20261212-dang-eda-06-exchange-history.ipynb
+# 3. bảng feature bằng Spark → data/processed/ml_features
+make build S=ml-features && make job J=ml-features
+# 4. mốc, HAR-log, LightGBM; MLflow ghi vào file SQLite riêng
+VNSTOCK__ML__TRACKING_URI=sqlite:///mlruns/tai_lap.db uv run python -m vnstock_ml.train challenger --work data/processed/tai_lap
+```
+
+- Đúng số khi bước 4 ra QLIKE test 0,629524 (`har`) và 0,583339 (`lgbm`) trong `data/processed/tai_lap/lgbm/lgbm_test.csv`.
+  Lần dựng lại ngày 24/12/2026 trùng tuyệt đối ở mọi ô: [log](../../docs/log/2026-12-24-ml-reproduce-t093.md).
+- Train trong image `vnstock/ml` (Linux) ra cùng bảng điểm tới 6 chữ số; dự báo lệch tương đối tối đa 1,3e-13. Thử với file SQLite thay cho
+  server MLflow thì phải gắn một thư mục ghi được vào `/opt/vnstock/mlruns`, vì user của image không có quyền ghi ở đó.
+- Bảng GARCH/GJR (50 mã) và phép xáo nhãn: thêm `train baselines --garch-top 50 --sanity --out <thư mục>`, cũng trùng tuyệt đối.
+- Không bỏ bước 3. Tính feature bằng pandas (`VNSTOCK__ML__FEATURES__SOURCE=compute`) thì HAR-log vẫn trùng tới 3e-14, còn
+  LightGBM chênh 4e-4 QLIKE, vì cây nhạy với sai khác ở bit cuối của đầu vào.
+- DVC đang giữ bản kéo 23/12/2026 (`make data-pull`), không phải bản của báo cáo. Train trên bản đó thì khoảng test dời 9 phiên
+  và ra khoảng 0,6258 / 0,5772; thứ tự mô hình không đổi. Bản 10/12 hỏi chủ khối ML, kiểm bằng `data_version` ở trên.
 
 ## Contract của khối ML (#57, ADR-0013 mục 3, 7–10)
 
