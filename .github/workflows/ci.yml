@@ -75,8 +75,15 @@ jobs:
               - 'pipelines/batch/**'
               - 'pipelines/speed/**'
               - 'pipelines/ml/pyproject.toml'   # image cài lõi vnstock-ml (job Spark ML, ADR-0013)
+              - 'pipelines/ml/src/**'
               - 'infra/docker/spark.Dockerfile'
               - 'configs/spark/**'
+            ml:
+              - 'libs/**'
+              - 'pipelines/batch/**'   # vnstock-ml dùng vnstock_batch.lake
+              - 'pipelines/ml/**'
+              - 'uv.lock'
+              - 'infra/docker/python-service.Dockerfile'
       - uses: docker/setup-buildx-action@v3
       - name: Build python-service (api)
         if: steps.changes.outputs.python == 'true'
@@ -84,3 +91,15 @@ jobs:
       - name: Build spark
         if: steps.changes.outputs.spark == 'true'
         run: docker build -f infra/docker/spark.Dockerfile -t vnstock/spark:ci .
+      - name: Spark khớp pandas trên nến giả (C11, trong image vừa build)
+        if: steps.changes.outputs.spark == 'true'
+        run: docker run --rm vnstock/spark:ci python -m vnstock_ml.features.job self-check
+      - name: Build ml
+        if: steps.changes.outputs.ml == 'true'
+        run: docker build -f infra/docker/python-service.Dockerfile --build-arg PACKAGE=vnstock-ml --build-arg EXTRAS=train -t vnstock/ml:ci .
+      - name: Lệnh của DAG và thư viện train nạp được trong image ml
+        if: steps.changes.outputs.ml == 'true'
+        run: |
+          docker run --rm vnstock/ml:ci sh -ec '
+            for m in train predict monitor features.job; do python -m vnstock_ml.$m --help > /dev/null; done
+            python -c "import arch, deltalake, lightgbm, mlflow, pymongo, statsmodels"'
