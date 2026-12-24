@@ -1,3 +1,5 @@
 *.ipynb filter=nbstripout
 *.zpln filter=nbstripout
 *.ipynb diff=ipynb
+# script chạy trong container Linux: giữ LF cả khi checkout trên Windows (core.autocrlf=true), không thì "bash\r" không tìm thấy
+*.sh text eol=lf
